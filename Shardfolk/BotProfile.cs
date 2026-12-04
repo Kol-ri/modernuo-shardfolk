@@ -85,6 +85,21 @@ public class BotProfile
         }
     }
 
+    /// <summary>
+    /// A copy for a world-save write, made on the game thread: every field, with its own
+    /// lists, so the writer thread can serialize it while the loop changes this profile.
+    /// HomeMap is resolved here, since its default reads BotConfig.DefaultFacet. A new
+    /// reference-type property must be copied here too (BotProfileStoreTests checks).
+    /// </summary>
+    public BotProfile CopyForSave()
+    {
+        var copy = (BotProfile)MemberwiseClone();
+        copy._homeMap = HomeMap;
+        copy.WantList = new List<string>(WantList);
+        copy.Memory = new List<string>(Memory);
+        return copy;
+    }
+
     // ---- Player-vendor spending (not saved: a restart starts a fresh hour) -------
 
     private const long SpendWindowMs = 60 * 60 * 1000L;
@@ -128,8 +143,9 @@ public class BotProfile
 }
 
 /// <summary>
-/// Reads and writes bots.json. Load and Save run on the game thread. WriteSnapshot runs on the
-/// world-save writer thread and only ever receives an already-serialized string.
+/// Reads and writes bots.json. Load and SaveAtShutdown run on the game thread. At a world
+/// save, Serialize, WriteFile and WriteSnapshot run on the world-save writer thread, on
+/// profile copies the loop made (BotProfile.CopyForSave).
 ///
 /// A save writes bots.json.tmp, flushes it to disk, then swaps it in with File.Replace,
 /// which keeps the previous file as bots.json.bak: a crash, kill or full disk mid-write
@@ -226,46 +242,6 @@ public static class BotProfileStore
         );
     }
 
-    // A save asked for while a world-save write was replacing bots.json; written once it is done.
-    private static List<BotProfile> _deferred;
-
-    /// <summary>Writes bots.json now. Game thread only.</summary>
-    public static void Save(List<BotProfile> profiles)
-    {
-        if (ReadOnly)
-        {
-            logger.Error("Shardfolk: not writing bots.json: read-only ({Reason})", ReadOnlyReason);
-            return;
-        }
-
-        // The writer thread may be replacing bots.json with the world-save copy right now: two
-        // writers would share bots.json.tmp, and the older copy could land last. Wait for it.
-        if (World.WorldState == WorldState.WritingSave)
-        {
-            if (_deferred == null)
-            {
-                Timer.DelayCall(TimeSpan.FromSeconds(1), SaveDeferred);
-            }
-
-            _deferred = profiles;
-            return;
-        }
-
-        _deferred = null;
-        WriteFile(Serialize(profiles));
-    }
-
-    private static void SaveDeferred()
-    {
-        var profiles = _deferred;
-        _deferred = null;
-
-        if (profiles != null)
-        {
-            Save(profiles);
-        }
-    }
-
     /// <summary>
     /// Writes bots.json at shutdown. Core has already waited for the world-save writer, but
     /// WorldState can still read WritingSave because the loop never ran FinishWorldSave.
@@ -277,20 +253,19 @@ public static class BotProfileStore
             return;
         }
 
-        _deferred = null;
         WriteFile(Serialize(profiles));
     }
 
     /// <summary>
     /// Writes <paramref name="json"/> as bots.json (tmp, flush, swap, previous kept as .bak).
-    /// Called on the game thread, or on the world-save writer thread while game-thread saves
-    /// are held back (see Save); touches files only.
+    /// Called on the world-save writer thread, or on the game thread at shutdown once Core has
+    /// waited for that writer; touches files only. False if nothing was written.
     /// </summary>
-    public static void WriteFile(string json)
+    public static bool WriteFile(string json)
     {
         if (ReadOnly)
         {
-            return;
+            return false;
         }
 
         try
@@ -306,15 +281,22 @@ public static class BotProfileStore
             {
                 File.Move(TmpPath, FilePath);
             }
+
+            return true;
         }
         catch (Exception ex)
         {
             logger.Error(ex, "Could not write {Path}", FilePath);
             TryDelete(TmpPath);
+            return false;
         }
     }
 
-    public static string Serialize(List<BotProfile> profiles) => JsonSerializer.Serialize(profiles, Options);
+    /// <summary>bots.json text for <paramref name="profiles"/>. Reads only the profiles given: call it on copies off the loop.</summary>
+    public static string Serialize(IReadOnlyList<BotProfile> profiles) => JsonSerializer.Serialize(profiles, Options);
+
+    /// <summary>Profiles from bots.json text; null if it holds no list.</summary>
+    public static List<BotProfile> Deserialize(string json) => JsonSerializer.Deserialize<List<BotProfile>>(json, Options);
 
     /// <summary>
     /// Writes one snapshot as Backups/Shardfolk/bots-yyyy-MM-dd-HH-mm-ss.json and keeps only
@@ -348,7 +330,7 @@ public static class BotProfileStore
     {
         try
         {
-            profiles = JsonSerializer.Deserialize<List<BotProfile>>(File.ReadAllText(path), Options);
+            profiles = Deserialize(File.ReadAllText(path));
 
             if (profiles != null)
             {

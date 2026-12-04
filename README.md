@@ -144,7 +144,7 @@ Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
 
 | File | Holds | Written by |
 |---|---|---|
-| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, whenever bots are created, deleted or moved, with every world save and at shutdown (safely, with `bots.json.bak`; see "Keeping bots.json safe") |
+| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, with every world save and at shutdown, in step with the bodies (safely, with `bots.json.bak`; see "Keeping bots.json safe") |
 | `spawnpoints.json` | Where new bots may appear | `[BotAddSpawn`, `[BotAddTownSpawns`, `[BotResetFacet`, `[BotRetireFacet` |
 | `waypoints.json` | Places bots go to work | `[BotAddWaypoint`, `[BotAutoWaypoints`, `[BotCheckWaypoints fix`, ... |
 | `roads-<facet>.bin` | A facet's road graph (see "Road graph") | `[BotRoads build` |
@@ -192,12 +192,14 @@ like any change, only lasts once the world has been saved.
   the file system's rename being atomic, as it is on local disks; on a network or union
   file system (an NFS/SMB share, a FUSE or pooled-disk mount mapped into a container),
   check that it is before trusting it.
-- **Saved with every world save.** Each world save writes the profiles as they are at that
-  moment to `bots.json` and, unless `shardfolk.profileBackups` is 0, to
+- **Saved with every world save, and only then.** Each world save writes the profiles as they
+  are at that moment to `bots.json` and, unless `shardfolk.profileBackups` is 0, to
   `Distribution/Backups/Shardfolk/bots-<date-time>.json`, keeping the newest
-  `shardfolk.profileBackups` (default 20). Both are written after the save, off the game
-  loop, so profiles and bodies can be restored from the same point in time. A normal
-  shutdown writes `bots.json` once more.
+  `shardfolk.profileBackups` (default 20). On the game loop the profiles are only copied;
+  the JSON is made and both files are written after the save, off the loop. Creating,
+  deleting or moving bots does not write `bots.json` at once: it waits for the next world
+  save, like the bodies, so after a crash profiles and bodies still match. A normal
+  shutdown writes `bots.json` once more. `[BotStats` shows the last writes and their times.
 - **Falling back.** If `bots.json` cannot be read at start-up, it is copied to
   `bots.json.broken-<date-time>`, `bots.json.bak` is loaded instead and put back as
   `bots.json`, and a warning is logged.
@@ -332,6 +334,9 @@ holds what you override. Keys named `playerBots.*` (from before the rename) are 
 | `removeOrphans` | `false` | At start-up, delete orphan bot bodies (bodies with no profile, see "Data files") instead of only logging them. Orphans that own a house are kept. |
 | `profileBackups` | `20` | Profile snapshots kept in `Backups/Shardfolk`, one written with every world save (see "Keeping bots.json safe"). 0 = off. |
 | `pauseWhenEmpty` | `true` | Bots freeze while no player is online. |
+| `resumeSpreadSeconds` | `10` | At start-up, and when the first player logs in to an empty shard, each bot waits a random 0 to this many seconds before it walks or plans again, so they don't all plan on the same tick. A bot a player can see resumes at once. 0 = no spread. |
+| `packFullPercent` | `85` | A bot whose backpack holds this share of its item or weight limit stops gathering, working and shopping: it sells its job's surplus (crafters keep their ingots, mages their reagents) and banks the takings, or carries the surplus and gold above twice its reserve to a banker; with nothing to unload it hangs out. See "Full packs". |
+| `statsLogMinutes` | `0` | Logs a one-line `[BotStats` summary every this many minutes. 0 = off. |
 | `thinkIntervalMs` | `400` | How often each bot thinks. |
 | `idleThinkMultiplier` | `10` | With no player within `playerNearbyRange`, think this many times less often. 0 = off. |
 | `playerNearbyRange` | `40` | Tiles. A player this near makes bots think at full rate (see `idleThinkMultiplier`). |
@@ -408,6 +413,20 @@ existing bots keep theirs. `[BotCreate <name> <job>` picks one.
 | mage | 10 | Magery 75, Eval Int 70, Meditation 65, Resisting Spells 50, Wrestling 40 | Hunts like an adventurer but casts, uses up reagents, and restocks them (`mageReagentsWanted` of each) at an NPC shop that sells them |
 | builder | 5 | Carpentry 65 | Saves up for a house deed and places it at a build site |
 | socialite | 3 | Musicianship 50, Peacemaking 40 | Hangs around town and window-shops; every job does this when it has nothing to do |
+
+### Full packs
+
+Before a bot plans gathering, work or shopping, and after each round of work, it checks its
+backpack. Over `packFullPercent` of the pack's item or weight limit, it drops the rest of the
+trip and unloads like a player would: it walks to an NPC vendor and sells its job's surplus
+(ore and ingots for a miner, its own goods for a crafter, gems for adventurers and mages,
+weapons and armor for a merchant), then banks the takings. If no vendor will buy, it walks to a
+banker and deposits the surplus and any gold above twice its reserve. With nothing to unload,
+or nowhere to take it, it hangs out instead of working, and its job's warning is logged once.
+
+Nothing is dropped on the ground. If an item still does not fit in the pack, it goes to the
+bot's bank box from wherever it stands, and if that is full too it is deleted; `[BotStats`
+counts both, and they should be rare.
 
 ### Job stats
 
@@ -729,6 +748,8 @@ once per kind of creature and master, and every gain is logged.
 | Command | Access | What it does |
 |---|---|---|
 | `[BotList` | GameMaster | Shows the Shardfolk version and lists active bots: job, location, facet. |
+| `[BotStats [reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, gold in and out, full-pack trips, think time (with the slowest bot of the last minute) and the last `bots.json` writes. `reset` clears the counters. |
+| `[BotWatch <name>` / `[BotWatch` / `[BotWatch off` | GameMaster | Records the last 20 decisions of one bot (plans, steps, walk legs and results, chat); `[BotWatch` shows them. One bot at a time; nothing is recorded for other bots. |
 | `[GoBot` | GameMaster | Teleports you to the nearest active bot. Only with `devCommands`. |
 | `[BotChatTest` | GameMaster | Checks which chat lines name which bot (see "Chat") against fixed cases and prints pass/fail for each. Only with `devCommands`. |
 | `[BotCreate <name> [job]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. Names are one word; an unknown job is refused, with the list of jobs. |

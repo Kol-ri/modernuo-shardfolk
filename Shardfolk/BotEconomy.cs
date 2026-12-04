@@ -110,6 +110,7 @@ public static class BotEconomy
 
         vendor.HoldGold += price; // The vendor holds the owner's takings.
         profile.RecordSpend(now, price);
+        BotStats.Add(BotStat.GoldPlayerVendors, price);
 
         profile.Remember($"Bought {chosen.Item.GetType().Name} for {price}gp from {vendor.Name}'s shop.");
         return true;
@@ -287,7 +288,8 @@ public static class BotEconomy
             return false;
         }
 
-        bot.AddToBackpack(new SmallBrickHouseDeed());
+        BotStats.Add(BotStat.GoldDeeds, cost);
+        GiveItem(bot, new SmallBrickHouseDeed());
         return true;
     }
 
@@ -310,18 +312,98 @@ public static class BotEconomy
     /// <summary>Applies BotConfig.GoldPayoutPercent. Use for every gold payout to a bot.</summary>
     public static int Scale(int gold) => (int)(gold * (long)BotConfig.GoldPayoutPercent / 100);
 
+    /// <summary>
+    /// Puts gold in the bot's pack; what the pack refuses is deposited in its bank instead
+    /// (Mobile.AddToBackpack would drop it on the ground). Gold the bank refuses too is lost
+    /// and counted.
+    /// </summary>
     public static void GiveGold(PlayerMobile bot, int amount)
     {
-        while (amount > 60000)
+        while (amount > 0)
         {
-            bot.AddToBackpack(new Gold(60000));
-            amount -= 60000;
+            var stack = Math.Min(amount, 60000);
+            amount -= stack;
+
+            var gold = new Gold(stack);
+
+            if (bot.Backpack?.TryDropItem(bot, gold, false) == true)
+            {
+                continue;
+            }
+
+            gold.Delete();
+
+            if (Banker.Deposit(bot, stack))
+            {
+                BotStats.Add(BotStat.ItemsBankedFromAfar);
+            }
+            else
+            {
+                BotStats.Add(BotStat.ItemsDeleted);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Puts <paramref name="item"/> in the bot's pack. Mobile.AddToBackpack drops what the pack
+    /// refuses on the ground; here it goes to the bot's bank box instead, and if that is full
+    /// too it is deleted. Both are counted in [BotStats: with the pack-full check
+    /// (BotJobs.PackFull) they should be rare. Returns false if the item was deleted.
+    /// </summary>
+    public static bool GiveItem(PlayerMobile bot, Item item)
+    {
+        if (bot.Backpack?.TryDropItem(bot, item, false) == true)
+        {
+            return true;
         }
 
-        if (amount > 0)
+        if (bot.BankBox?.TryDropItem(bot, item, false) == true)
         {
-            bot.AddToBackpack(new Gold(amount));
+            BotStats.Add(BotStat.ItemsBankedFromAfar);
+            return true;
         }
+
+        BotStats.Add(BotStat.ItemsDeleted);
+        item.Delete();
+        return false;
+    }
+
+    /// <summary>
+    /// At a banker: moves every pack item matching <paramref name="filter"/> into the bank box,
+    /// until the box is full. Returns how many items (stacks) were moved.
+    /// </summary>
+    public static int DepositGoods(PlayerMobile bot, Banker banker, Func<Item, bool> filter)
+    {
+        var pack = bot.Backpack;
+        var bank = bot.BankBox;
+
+        // A player deposits standing at the banker; so does a bot.
+        if (pack == null || bank == null || banker == null || banker.Deleted || banker.Map != bot.Map ||
+            !bot.InRange(banker.Location, BotConfig.ShopRange + 2))
+        {
+            return 0;
+        }
+
+        var items = new List<Item>(pack.Items); // Snapshot: the pack changes as items move.
+        var moved = 0;
+
+        foreach (var item in items)
+        {
+            if (item.Deleted || !item.Movable || !filter(item) || item is Container)
+            {
+                continue;
+            }
+
+            if (!bank.TryDropItem(bot, item, false))
+            {
+                break; // Bank full.
+            }
+
+            moved++;
+        }
+
+        BotStats.Add(BotStat.ItemsDepositedAtBank, moved);
+        return moved;
     }
 
     /// <summary>Would this vendor buy at least one pack item that matches <paramref name="filter"/>?</summary>
@@ -532,6 +614,7 @@ public static class BotEconomy
 
         if (total > 0)
         {
+            BotStats.Add(BotStat.GoldNpcSales, total);
             GiveGold(bot, total);
             bot.PlaySound(0x37); // Gold dropping
         }
@@ -580,7 +663,8 @@ public static class BotEconomy
 
             item.Amount = count;
             g.Amount -= count; // Vendor stock goes down; it restocks on its own timer.
-            bot.AddToBackpack(item);
+            BotStats.Add(BotStat.GoldNpcBuys, (long)count * g.Price);
+            GiveItem(bot, item);
             bot.PlaySound(0x37);
 
             return count;
@@ -651,9 +735,9 @@ public static class BotEconomy
 
         var fee = PackGold(bot) * BotConfig.ReviveGoldLossPercent / 100;
 
-        if (fee > 0)
+        if (fee > 0 && bot.Backpack.ConsumeTotal(typeof(Gold), fee))
         {
-            bot.Backpack.ConsumeTotal(typeof(Gold), fee);
+            BotStats.Add(BotStat.GoldReviveFees, fee);
         }
     }
 

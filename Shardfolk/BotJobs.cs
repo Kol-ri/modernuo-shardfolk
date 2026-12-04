@@ -60,6 +60,13 @@ public static class BotJobs
     {
         var profile = brain.Profile;
 
+        // A full pack first: no gathering, working or shopping until the surplus is gone.
+        if (PackFull(bot))
+        {
+            PlanFullPack(brain, bot, plan);
+            return;
+        }
+
         switch (profile.Job.ToLowerInvariant())
         {
             case "miner":
@@ -125,6 +132,114 @@ public static class BotJobs
     }
 
     // =================================================================================
+    //  FULL PACK
+    // =================================================================================
+
+    /// <summary>
+    /// Does the bot's backpack hold BotConfig.PackFullPercent of its item count or weight
+    /// limit? Then the next item may not fit, so the bot unloads before it gathers more.
+    /// </summary>
+    public static bool PackFull(PlayerMobile bot)
+    {
+        var pack = bot.Backpack;
+
+        if (pack == null)
+        {
+            return false;
+        }
+
+        var percent = BotConfig.PackFullPercent;
+        var maxItems = pack.MaxItems;
+        var maxWeight = pack.MaxWeight;
+
+        return (maxItems > 0 && pack.TotalItems * 100L >= (long)maxItems * percent) ||
+               (maxWeight > 0 && pack.TotalWeight * 100L >= (long)maxWeight * percent);
+    }
+
+    /// <summary>
+    /// What a full pack may get rid of, per job: the goods the job makes or gathers to sell.
+    /// What the job works with stays (a crafter's ingots, a mage's reagents). Null = nothing.
+    /// </summary>
+    private static Func<Item, bool> SurplusOf(BotBrain brain, PlayerMobile bot) =>
+        brain.Profile.Job.ToLowerInvariant() switch
+        {
+            "miner"                => IsMiningGoods,
+            "crafter"              => item => IsMadeBy(item, bot),
+            "merchant"             => IsTradeGood,
+            "adventurer" or "mage" => IsGem,
+            _                      => null
+        };
+
+    /// <summary>
+    /// The pack is full: sell the job's surplus to an NPC vendor (that trip banks the takings),
+    /// or if none will buy it, walk to a banker and deposit it, with any gold above twice the
+    /// bot's reserve (gold has weight too). With nothing to sell or bank, or nowhere to take
+    /// it, the bot does no work (it hangs out) until it can. Called by PlanNext and, mid-trip,
+    /// by the brain after a Work step's result.
+    /// </summary>
+    public static void PlanFullPack(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    {
+        var surplus = SurplusOf(brain, bot);
+        var hasGoods = surplus != null && CountOf(bot, surplus) > 0;
+        var keepGold = brain.Profile.GoldReserve * 2;
+        var extraGold = BotEconomy.PackGold(bot) > keepGold;
+
+        if (hasGoods && PlanSellTrip(brain, bot, plan, surplus))
+        {
+            BotStats.Add(BotStat.PackFullUnload);
+            return;
+        }
+
+        if ((hasGoods || extraGold) && PlanBankTrip(brain, bot, plan, hasGoods ? surplus : null, keepGold))
+        {
+            BotStats.Add(BotStat.PackFullBankTrip);
+            return;
+        }
+
+        BotStats.Add(BotStat.PackFullIdle);
+        WarnOnce(brain, "pack full and nothing to sell or bank (or nowhere to) - not working");
+        PlanSocialite(brain, bot, plan);
+    }
+
+    /// <summary>
+    /// Walk to a banker and deposit what matches <paramref name="filter"/> (null = no goods),
+    /// and gold above <paramref name="keepGold"/>, as a player would. False if no banker is in
+    /// reach, or nothing could be deposited on the last try (ten minutes ago or less).
+    /// </summary>
+    private static bool PlanBankTrip(
+        BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, Func<Item, bool> filter, int keepGold
+    )
+    {
+        if (Core.TickCount - brain.BankFullUntil < 0)
+        {
+            return false;
+        }
+
+        var banker = BotEconomy.FindBanker(bot.Map, brain.Home, BotConfig.VendorSearchRange, brain.IsTargetBlocked);
+
+        if (banker == null)
+        {
+            return false;
+        }
+
+        plan.Enqueue(BotStep.WalkTo("taking goods to the bank", bot.Map, banker, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.Do("depositing goods at the bank", b =>
+        {
+            var moved = filter != null ? BotEconomy.DepositGoods(b, banker, filter) : 0;
+            var goldBefore = BotEconomy.PackGold(b);
+            BotEconomy.DepositExtraGold(b, keepGold);
+
+            if (moved == 0 && BotEconomy.PackGold(b) >= goldBefore)
+            {
+                // Bank box full (or the banker wandered off): don't walk back every plan.
+                brain.BankFullUntil = Core.TickCount + 10 * 60 * 1000L;
+            }
+        }));
+
+        return true;
+    }
+
+    // =================================================================================
     //  MINER
     // =================================================================================
 
@@ -186,7 +301,7 @@ public static class BotJobs
                     // shadow iron, ...) would be a natural extension here.
                     var skill = b.Skills[SkillName.Mining].Base;
                     var amount = 1 + Utility.Random(2) + (skill >= 70.0 ? 1 : 0);
-                    b.AddToBackpack(new IronOre(amount));
+                    BotEconomy.GiveItem(b, new IronOre(amount));
                 }
             ));
         }
@@ -218,7 +333,7 @@ public static class BotJobs
 
                 if (count > 0 && b.Backpack.ConsumeTotal(typeof(IronOre), count))
                 {
-                    b.AddToBackpack(new IronIngot(count));
+                    BotEconomy.GiveItem(b, new IronIngot(count));
                 }
             }
         ));
@@ -367,7 +482,7 @@ public static class BotJobs
                 }
         }
 
-        bot.AddToBackpack(item);
+        BotEconomy.GiveItem(bot, item);
     }
 
     private static bool IsMadeBy(Item item, PlayerMobile bot) =>
@@ -478,12 +593,13 @@ public static class BotJobs
                     }
 
                     // Loot for the round. Gold is the economy faucet; tune it in BotConfig.
-                    var gold = Utility.RandomMinMax(BotConfig.AdventurerGoldMin, BotConfig.AdventurerGoldMax);
-                    BotEconomy.GiveGold(b, BotEconomy.Scale(gold));
+                    var gold = BotEconomy.Scale(Utility.RandomMinMax(BotConfig.AdventurerGoldMin, BotConfig.AdventurerGoldMax));
+                    BotStats.Add(BotStat.GoldLoot, gold);
+                    BotEconomy.GiveGold(b, gold);
 
                     if (Utility.Random(100) < 15)
                     {
-                        b.AddToBackpack(Utility.RandomBool() ? (Item)new Citrine() : new Amber());
+                        BotEconomy.GiveItem(b, Utility.RandomBool() ? new Citrine() : new Amber());
                     }
                 }
             ));
