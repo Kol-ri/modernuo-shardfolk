@@ -17,6 +17,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text;
 using Server.Items;
 using Server.Logging;
@@ -281,6 +282,20 @@ public sealed class BotBrain
     // ---- The think loop -----------------------------------------------------------
 
     private void Think()
+    {
+        var start = Stopwatch.GetTimestamp();
+
+        try
+        {
+            ThinkCore();
+        }
+        finally
+        {
+            BotManager.RecordThink(Stopwatch.GetTimestamp() - start);
+        }
+    }
+
+    private void ThinkCore()
     {
         var bot = Body;
 

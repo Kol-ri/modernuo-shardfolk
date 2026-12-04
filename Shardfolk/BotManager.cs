@@ -19,6 +19,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Server.Collections;
 using Server.Commands;
@@ -975,11 +976,89 @@ public static class BotManager
         return profile;
     }
 
+    // ---- Think time --------------------------------------------------------------
+
+    // One bucket per second for the last minute, reused when its second comes round again.
+    // _thinkSecond says which second (Core.TickCount / 1000) a bucket holds.
+    private const int ThinkWindowSeconds = 60;
+    private static readonly long[] _thinkSecond = NewSecondBuckets();
+    private static readonly int[] _thinkCalls = new int[ThinkWindowSeconds];
+    private static readonly long[] _thinkTicks = new long[ThinkWindowSeconds];
+    private static readonly long[] _thinkWorst = new long[ThinkWindowSeconds];
+
+    private static long[] NewSecondBuckets()
+    {
+        var a = new long[ThinkWindowSeconds];
+        Array.Fill(a, long.MinValue);
+        return a;
+    }
+
+    /// <summary>Adds one BotBrain.Think() call that took <paramref name="ticks"/> Stopwatch ticks.</summary>
+    internal static void RecordThink(long ticks)
+    {
+        var second = Core.TickCount / 1000;
+        var i = (int)((second % ThinkWindowSeconds + ThinkWindowSeconds) % ThinkWindowSeconds);
+
+        if (_thinkSecond[i] != second)
+        {
+            _thinkSecond[i] = second;
+            _thinkCalls[i] = 0;
+            _thinkTicks[i] = 0;
+            _thinkWorst[i] = 0;
+        }
+
+        _thinkCalls[i]++;
+        _thinkTicks[i] += ticks;
+
+        if (ticks > _thinkWorst[i])
+        {
+            _thinkWorst[i] = ticks;
+        }
+    }
+
+    /// <summary>
+    /// Think() over the last minute: calls, total time, the busiest second's total and the
+    /// slowest single call. Times in microseconds.
+    /// </summary>
+    internal static void ThinkLastMinute(out long calls, out long totalUs, out long worstSecondUs, out long worstCallUs)
+    {
+        var now = Core.TickCount / 1000;
+        long ticks = 0, worstSecond = 0, worstCall = 0;
+        calls = 0;
+
+        for (var i = 0; i < ThinkWindowSeconds; i++)
+        {
+            var second = _thinkSecond[i];
+
+            // Subtraction, so a tick count that wraps still ages buckets correctly.
+            if (second == long.MinValue || now - second < 0 || now - second >= ThinkWindowSeconds)
+            {
+                continue;
+            }
+
+            calls += _thinkCalls[i];
+            ticks += _thinkTicks[i];
+            worstSecond = Math.Max(worstSecond, _thinkTicks[i]);
+            worstCall = Math.Max(worstCall, _thinkWorst[i]);
+        }
+
+        totalUs = ToMicroseconds(ticks);
+        worstSecondUs = ToMicroseconds(worstSecond);
+        worstCallUs = ToMicroseconds(worstCall);
+    }
+
+    private static long ToMicroseconds(long ticks) => (long)(ticks * 1_000_000.0 / Stopwatch.Frequency);
+
     [Usage("BotList")]
     [Description("Lists all bots.")]
     private static void BotList_OnCommand(CommandEventArgs e)
     {
         e.Mobile.SendMessage($"Shardfolk {BotVersion.Version}: {Brains.Count} bots:");
+
+        ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs);
+        e.Mobile.SendMessage(
+            $"Think, last minute: {calls} calls, {totalUs / 1000.0:F1} ms total, avg {(calls > 0 ? totalUs / calls : 0)} us, busiest second {worstSecondUs / 1000.0:F1} ms, slowest call {worstCallUs / 1000.0:F1} ms"
+        );
 
         foreach (var brain in Brains.Values)
         {
