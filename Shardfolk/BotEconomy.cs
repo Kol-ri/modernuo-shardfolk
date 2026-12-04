@@ -368,6 +368,9 @@ public static class BotEconomy
         return false;
     }
 
+    // Banker.HandlesOnSpeech: "bank" works within 12 tiles of a banker.
+    private const int BankerRange = 12;
+
     /// <summary>
     /// At a banker: moves every pack item matching <paramref name="filter"/> into the bank box,
     /// until the box is full. Returns how many items (stacks) were moved.
@@ -377,9 +380,9 @@ public static class BotEconomy
         var pack = bot.Backpack;
         var bank = bot.BankBox;
 
-        // A player deposits standing at the banker; so does a bot.
+        // A player opens the bank within the banker's speech range; so does a bot.
         if (pack == null || bank == null || banker == null || banker.Deleted || banker.Map != bot.Map ||
-            !bot.InRange(banker.Location, BotConfig.ShopRange + 2))
+            !bot.InRange(banker.Location, BankerRange))
         {
             return 0;
         }

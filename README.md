@@ -418,11 +418,13 @@ existing bots keep theirs. `[BotCreate <name> <job>` picks one.
 
 Before a bot plans gathering, work or shopping, and after each round of work, it checks its
 backpack. Over `packFullPercent` of the pack's item or weight limit, it drops the rest of the
-trip and unloads like a player would: it walks to an NPC vendor and sells its job's surplus
-(ore and ingots for a miner, its own goods for a crafter, gems for adventurers and mages,
-weapons and armor for a merchant), then banks the takings. If no vendor will buy, it walks to a
-banker and deposits the surplus and any gold above twice its reserve. With nothing to unload,
-or nowhere to take it, it hangs out instead of working, and its job's warning is logged once.
+trip and unloads like a player would. A miner or crafter carrying ore first smelts it at a
+forge (ore is heavy, ingots light). Otherwise it walks to an NPC vendor and sells its job's
+surplus (ore and ingots for a miner, its own goods for a crafter, gems for adventurers and
+mages, weapons and armor for a merchant), then banks the takings. If no vendor will buy, it
+walks to a banker and deposits the surplus and any gold above twice its reserve. With nothing
+to unload, or nowhere to take it, it hangs out instead of working, and its job's warning is
+logged once.
 
 Nothing is dropped on the ground. If an item still does not fit in the pack, it goes to the
 bot's bank box from wherever it stands, and if that is full too it is deleted; `[BotStats`

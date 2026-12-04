@@ -171,14 +171,25 @@ public static class BotJobs
         };
 
     /// <summary>
-    /// The pack is full: sell the job's surplus to an NPC vendor (that trip banks the takings),
-    /// or if none will buy it, walk to a banker and deposit it, with any gold above twice the
-    /// bot's reserve (gold has weight too). With nothing to sell or bank, or nowhere to take
-    /// it, the bot does no work (it hangs out) until it can. Called by PlanNext and, mid-trip,
-    /// by the brain after a Work step's result.
+    /// The pack is full: a miner or crafter carrying ore smelts it first. Otherwise the bot
+    /// sells the job's surplus to an NPC vendor (that trip banks the takings), or if none will
+    /// buy it, walks to a banker and deposits it, with any gold above twice its reserve (gold
+    /// has weight too). With nothing to unload, or nowhere to take it, the bot does no work (it
+    /// hangs out) until it can. Called by PlanNext and, mid-trip, by the brain after a Work
+    /// step's result.
     /// </summary>
     public static void PlanFullPack(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
+        // Ore is heavy and its ingots light: a bot that smelts (miners, and crafters mining their
+        // own) unloads at the forge first, as its job would anyway.
+        var job = brain.Profile.Job.ToLowerInvariant();
+
+        if ((job is "miner" or "crafter") && bot.Backpack.GetAmount(typeof(IronOre)) > 0 && PlanSmelt(brain, bot, plan))
+        {
+            BotStats.Add(BotStat.PackFullSmelt);
+            return;
+        }
+
         var surplus = SurplusOf(brain, bot);
         var hasGoods = surplus != null && CountOf(bot, surplus) > 0;
         var keepGold = brain.Profile.GoldReserve * 2;
@@ -261,7 +272,11 @@ public static class BotJobs
         // 2. Plenty of ore: smelt it at a forge.
         if (ore >= BotConfig.OreToSmelt)
         {
-            PlanSmelt(brain, bot, plan);
+            if (!PlanSmelt(brain, bot, plan))
+            {
+                PlanSocialite(brain, bot, plan);
+            }
+
             return;
         }
 
@@ -310,7 +325,8 @@ public static class BotJobs
     }
 
     /// <summary>Walk to a forge and turn all ore into ingots.</summary>
-    private static void PlanSmelt(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    /// <summary>Plans smelting all ore at a forge. False (nothing planned) while every forge is out of reach.</summary>
+    private static bool PlanSmelt(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
         if (FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
         {
@@ -319,8 +335,7 @@ public static class BotJobs
         else if (allBlocked)
         {
             // Every forge is out of reach for now: don't smelt in the street, try again later.
-            PlanSocialite(brain, bot, plan);
-            return;
+            return false;
         }
 
         plan.Enqueue(BotStep.Work(
@@ -337,6 +352,8 @@ public static class BotJobs
                 }
             }
         ));
+
+        return true;
     }
 
     // =================================================================================
@@ -401,7 +418,10 @@ public static class BotJobs
             // Fallback: mine ore, then smelt it.
             if (pack.GetAmount(typeof(IronOre)) >= 12)
             {
-                PlanSmelt(brain, bot, plan);
+                if (!PlanSmelt(brain, bot, plan))
+                {
+                    PlanSocialite(brain, bot, plan);
+                }
             }
             else
             {
