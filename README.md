@@ -368,7 +368,7 @@ holds what you override. Keys named `playerBots.*` (from before the rename) are 
 | `walkTimeoutSeconds` | `150` | Give up a walk step and re-plan after this much walking, counted in think ticks (so a bot thinking 1 tick in N gets N times as long; fast-travel waits don't count). A goal that stays watched this long while its bot waits (no unseen spot to walk in from) is blocked for `walkBlockMinutes`. A walk with a road graph route gets the longer of this and 30 s + 0.6 s per route step (see "Road graph"). |
 | `walkLegTiles` | `20` | Walks farther than this go in legs of about this many tiles, each checked with the pathfinder first (it searches only 38 tiles, so keep this well under that). If the straight leg can't be reached, the bot tries turning up to 180°, then 10- and 6-tile legs, and doesn't double back to where an earlier leg started (after a give-up it may, to back out of a dead end). `0` = no legs. |
 | `walkStuckSeconds` | `10` | A walk gives up when it has not got a tile closer in this long (counted in think ticks, like `walkTimeoutSeconds`); the bot sidesteps and tries once more. A bot a player sees, stuck on the way to a goal more than `farTravelTiles` away, walks out of sight instead and fast-travels. |
-| `walkBlockMinutes` | `10` | A goal a bot still could not reach after sidestepping, or that stayed watched too long, is skipped by that bot for this long. |
+| `walkBlockMinutes` | `10` | A goal a bot still could not reach after sidestepping, that stayed watched too long, or that was too crowded with other mobiles to stand within 3 tiles of its range at the end of a fast trip, is skipped by that bot for this long. |
 | `walkLog` | `false` | Logs one line per walk event, with the step it belongs to (see "Walking and travel" for the lines). For diagnosing pathing. |
 | `roadGraph` | `true` | A bot a player sees, walking farther than `walkLegTiles`, follows a route over the facet's road graph. Off, or with no graph file for the facet, bots walk with legs alone. See "Road graph". |
 | `roadGridTiles` | `16` | One graph node per this many tiles. A file built with another value is not loaded: run `[BotRoads build` after changing it. |
@@ -611,6 +611,8 @@ After the last node the goal's own legs take over. Bots nobody sees fast-travel 
 | `door leg: could not open the door` | The door leg ended, but the door could not be opened (it was locked meanwhile, or is out of reach). |
 | `sidestep` | First give-up: stepping aside to try again. |
 | `blocked` | Second give-up: the goal (or NPC) is skipped for `walkBlockMinutes`. |
+| `arrived (fast travel, goal crowded)` | Other mobiles filled every tile in range of the goal: the bot stands up to 3 tiles further out. |
+| `blocked (goal crowded)` | Not even that was free (but the goal is standable): the goal is skipped for `walkBlockMinutes`, with no "outdated waypoint" warning. |
 | `blocked (goal recently unreachable)` | The plan went to a blocked goal; dropped. |
 | `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. |
 | `fast-travel cancelled (bot watched)` | A player saw the bot standing in for a fast trip. |

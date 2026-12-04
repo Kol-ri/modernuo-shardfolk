@@ -1034,20 +1034,73 @@ public sealed class BotBrain
             return false;
         }
 
+        var result = "arrived (fast travel)";
+
         if (!BotPopulator.TryFindSpot(map, step.Target.X, step.Target.Y, step.Target.Z, Math.Max(1, step.Range), out var spot, bot) &&
             !BotPopulator.TryFindNearestSpot(map, step.Target, Math.Max(2, step.Range), out spot, bot))
         {
-            // Nowhere to stand at the goal - e.g. a waypoint now inside a mountain.
-            // Never teleport into it; drop the plan and let the planner pick again.
-            BadGoal(step.Target, map);
-            AbortPlan();
-            PauseFor(TimeSpan.FromSeconds(10));
-            return true;
+            // Other mobiles count as blockers, so a busy mine or bank can fill every tile in
+            // range. Stand as far out as a walk would accept (CloseEnough) rather than fail.
+            if (BotPopulator.TryFindNearestSpot(map, step.Target, step.Range + 3, out spot, bot))
+            {
+                result = "arrived (fast travel, goal crowded)";
+            }
+            else if (StandableIgnoringMobiles(map, step.Target, step.Range + 3))
+            {
+                // Crowded, not broken: avoid it for a while so the planner picks another one.
+                BlockGoal(map, step.Target);
+                LogWalk(bot, "blocked (goal crowded)");
+                AbortPlan();
+                PauseFor(TimeSpan.FromSeconds(10));
+                return true;
+            }
+            else
+            {
+                // Nowhere to stand at the goal - e.g. a waypoint now inside a mountain.
+                // Never teleport into it; drop the plan and let the planner pick again.
+                BadGoal(step.Target, map);
+                AbortPlan();
+                PauseFor(TimeSpan.FromSeconds(10));
+                return true;
+            }
         }
 
         bot.MoveToWorld(spot, map);
-        Arrived(bot, "arrived (fast travel)");
+        Arrived(bot, result);
         return true;
+    }
+
+    /// <summary>Whether any tile within <paramref name="radius"/> of the goal would fit a mobile if no mobile stood there.</summary>
+    private static bool StandableIgnoringMobiles(Map map, Point3D goal, int radius)
+    {
+        for (var dx = -radius; dx <= radius; dx++)
+        {
+            for (var dy = -radius; dy <= radius; dy++)
+            {
+                var x = goal.X + dx;
+                var y = goal.Y + dy;
+
+                if (x < 0 || y < 0 || x >= map.Width || y >= map.Height)
+                {
+                    continue;
+                }
+
+                if (map.CanFit(x, y, goal.Z, 16, false, false))
+                {
+                    return true;
+                }
+
+                // Sloped ground: the tile's own height, if it is near the goal's.
+                var landZ = map.GetAverageZ(x, y);
+
+                if (Math.Abs(landZ - goal.Z) <= 15 && map.CanFit(x, y, landZ, 16, false, false))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
