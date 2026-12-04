@@ -737,20 +737,27 @@ public static class BotManager
     }
 
     /// <summary>
-    /// Copies of every profile for a world-save write (fields and lists, no JSON), so the
-    /// writer thread never reads a profile the loop is changing. Game thread.
+    /// Copies every profile into <paramref name="copies"/> for a world-save write (fields and
+    /// lists, no JSON), so the writer thread never reads a profile the loop is changing.
+    /// Copies already in the array are overwritten in place; the array grows if needed.
+    /// Returns how many entries hold profiles. Game thread.
     /// </summary>
-    internal static BotProfile[] CopyProfilesForSave()
+    internal static int CopyProfilesForSave(ref BotProfile[] copies)
     {
-        var copies = new BotProfile[Profiles.Count];
+        var count = Profiles.Count;
 
-        for (var i = 0; i < copies.Length; i++)
+        if (copies == null || copies.Length < count)
         {
-            copies[i] = Profiles[i].CopyForSave();
+            Array.Resize(ref copies, count);
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            Profiles[i].CopyInto(copies[i] ??= new BotProfile());
         }
 
         ProfilesDirtySince = null;
-        return copies;
+        return count;
     }
 
     /// <summary>True once bots.json was read at start-up. False while Shardfolk is disabled

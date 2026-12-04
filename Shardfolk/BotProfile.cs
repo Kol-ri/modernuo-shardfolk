@@ -85,19 +85,47 @@ public class BotProfile
         }
     }
 
-    /// <summary>
-    /// A copy for a world-save write, made on the game thread: every field, with its own
-    /// lists, so the writer thread can serialize it while the loop changes this profile.
-    /// HomeMap is resolved here, since its default reads BotConfig.DefaultFacet. A new
-    /// reference-type property must be copied here too (BotProfileStoreTests checks).
-    /// </summary>
+    /// <summary>A new copy for a world-save write; see <see cref="CopyInto"/>.</summary>
     public BotProfile CopyForSave()
     {
-        var copy = (BotProfile)MemberwiseClone();
-        copy._homeMap = HomeMap;
-        copy.WantList = new List<string>(WantList);
-        copy.Memory = new List<string>(Memory);
+        var copy = new BotProfile();
+        CopyInto(copy);
         return copy;
+    }
+
+    /// <summary>
+    /// Overwrites <paramref name="copy"/> with every stored property of this profile, for a
+    /// world-save write, on the game thread. The copy keeps its own lists (refilled, not
+    /// shared), so the writer thread can serialize it while the loop changes this profile,
+    /// and a copy reused from the last save allocates nothing. HomeMap is resolved here, since
+    /// its default reads BotConfig.DefaultFacet. A new stored property must be copied here
+    /// too: BotProfileStoreTests fails until it is.
+    /// </summary>
+    public void CopyInto(BotProfile copy)
+    {
+        copy.Serial = Serial;
+        copy.Name = Name;
+        copy.Persona = Persona;
+        copy.Job = Job;
+        copy.Chattiness = Chattiness;
+        copy.GoldReserve = GoldReserve;
+        copy.MaxPricePerItem = MaxPricePerItem;
+        copy.HomeX = HomeX;
+        copy.HomeY = HomeY;
+        copy.HomeZ = HomeZ;
+        copy._homeMap = HomeMap;
+        Refill(copy.WantList ??= new List<string>(), WantList);
+        Refill(copy.Memory ??= new List<string>(), Memory);
+    }
+
+    private static void Refill(List<string> into, List<string> from)
+    {
+        into.Clear();
+
+        if (from != null)
+        {
+            into.AddRange(from);
+        }
     }
 
     // ---- Player-vendor spending (not saved: a restart starts a fresh hour) -------

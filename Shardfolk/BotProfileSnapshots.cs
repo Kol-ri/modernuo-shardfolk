@@ -44,12 +44,21 @@ public static class BotProfileSnapshots
     private sealed class Pending
     {
         public BotProfile[] Profiles;
+        public int Count;
+        public bool Pooled;
         public DateTime At;
         public double LoopMs;
     }
 
     // The only hand-off between the two threads: set on the loop, taken by the writer thread.
     private static Pending _pending;
+
+    // Profile copies reused from save to save, so once they exist a world save allocates
+    // nothing on the loop. Only the loop touches _pool; _poolInUse is 1 from the copy until
+    // the writer thread has written them (or the loop drops a write the writer never took).
+    // A save that finds them in use copies into a new array instead.
+    private static BotProfile[] _pool;
+    private static int _poolInUse;
 
     public static void Configure()
     {
@@ -69,20 +78,37 @@ public static class BotProfileSnapshots
             return;
         }
 
+        // A write the writer thread never took is replaced by this one; its copies are free.
+        if (Interlocked.Exchange(ref _pending, null) is { Pooled: true })
+        {
+            Volatile.Write(ref _poolInUse, 0);
+        }
+
+        var pooled = Interlocked.CompareExchange(ref _poolInUse, 1, 0) == 0;
+        var copies = pooled ? _pool : null;
+
         var start = Stopwatch.GetTimestamp();
-        var copies = BotManager.CopyProfilesForSave();
+        var count = BotManager.CopyProfilesForSave(ref copies);
         var loopMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+
+        if (pooled)
+        {
+            _pool = copies;
+        }
 
         if (loopMs >= LoopWarnMs)
         {
             logger.Warning(
                 "Shardfolk: copying {Count} profiles for the world save took {Ms:F1} ms on the game loop",
-                copies.Length,
+                count,
                 loopMs
             );
         }
 
-        Volatile.Write(ref _pending, new Pending { Profiles = copies, At = DateTime.Now, LoopMs = loopMs });
+        Volatile.Write(
+            ref _pending,
+            new Pending { Profiles = copies, Count = count, Pooled = pooled, At = DateTime.Now, LoopMs = loopMs }
+        );
     }
 
     // World-save writer thread.
@@ -100,7 +126,7 @@ public static class BotProfileSnapshots
 
         try
         {
-            var json = BotProfileStore.Serialize(pending.Profiles);
+            var json = BotProfileStore.Serialize(new ArraySegment<BotProfile>(pending.Profiles, 0, pending.Count));
             written = BotProfileStore.WriteFile(json);
 
             if (BotConfig.ProfileBackups > 0)
@@ -113,17 +139,24 @@ public static class BotProfileSnapshots
             // Must not escape onto the writer thread; the next world save tries again.
             logger.Error(ex, "Shardfolk: could not serialize the bot profiles for the world save");
         }
+        finally
+        {
+            if (pending.Pooled)
+            {
+                Volatile.Write(ref _poolInUse, 0);
+            }
+        }
 
         var writerMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 
         logger.Information(
             "Shardfolk: bots.json for the world save: {Count} profiles, copy {LoopMs:F1} ms on the loop, serialize+write {WriterMs:F1} ms on the writer thread",
-            pending.Profiles.Length,
+            pending.Count,
             pending.LoopMs,
             writerMs
         );
 
-        BotStats.RecordSave(new BotStats.SaveTime(pending.At, pending.Profiles.Length, pending.LoopMs, writerMs, written));
+        BotStats.RecordSave(new BotStats.SaveTime(pending.At, pending.Count, pending.LoopMs, writerMs, written));
     }
 
     private static void OnShutdown()
