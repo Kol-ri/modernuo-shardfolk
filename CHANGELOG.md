@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.3.1 (2026-12-06)
+
 - Text only, no behaviour change: the start-up line is now `Shardfolk X.Y.Z loaded`, the
   read-only error names only `Backups/Shardfolk`, and the README moves the upgrade notes for
   shards set up before 2.0.0 to an appendix, "Upgrading from versions before 2.0.0". Old
