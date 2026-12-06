@@ -14,7 +14,7 @@
 //    [BotListWaypoints
 //    [BotRemoveWaypoint <number>             Number as shown by [BotListWaypoints
 //    [BotCheckWaypoints [fix]                Tests every waypoint on each facet it applies to;
-//                                            'fix' removes unusable ones (e.g. inside rock)
+//                                            'fix' removes unusable ones (inside rock, no forge)
 //
 //  Add "this" as a third word to limit the waypoint to your current facet. Otherwise a
 //  waypoint added on Felucca or Trammel is stored as "Both" and works on both, because mines
@@ -127,15 +127,26 @@ public static class BotWaypoints
     /// Adds a waypoint unless one of the same kind already exists within <paramref name="minGap"/>
     /// tiles on that facet. Does not save - call SaveNow() after a batch. Used by [BotAutoWaypoints.
     /// </summary>
-    internal static bool AddIfNew(string kind, Map map, Point3D p, string label, int minGap)
+    /// <summary>Whether a waypoint of <paramref name="kind"/> on this facet is within <paramref name="minGap"/> of <paramref name="p"/>.</summary>
+    internal static bool HasNear(string kind, Map map, Point3D p, int minGap)
     {
         foreach (var wp in All)
         {
             if (wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map) &&
                 BotEconomy.Distance(wp.Location, p) <= minGap)
             {
-                return false;
+                return true;
             }
+        }
+
+        return false;
+    }
+
+    internal static bool AddIfNew(string kind, Map map, Point3D p, string label, int minGap)
+    {
+        if (HasNear(kind, map, p, minGap))
+        {
+            return false;
         }
 
         All.Add(new Waypoint { Kind = kind, Map = map.Name, X = p.X, Y = p.Y, Z = p.Z, Label = label });
@@ -228,8 +239,11 @@ public static class BotWaypoints
 
         var pick = candidates[Utility.Random(pool)].Wp;
 
-        // Spread bots out a little around the waypoint.
-        if (!BotPopulator.TryFindSpot(map, pick.X, pick.Y, pick.Z, 2, out point))
+        // Spread bots out a little around the waypoint. Not at a forge: its waypoint is within
+        // BotForges.WaypointRange of the forge and the walk ends within that of the waypoint, so
+        // any spread could leave the bot out of reach (the walk range spreads them instead).
+        if (kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) ||
+            !BotPopulator.TryFindSpot(map, pick.X, pick.Y, pick.Z, 2, out point))
         {
             point = pick.Location;
         }
@@ -268,7 +282,6 @@ public static class BotWaypoints
             }
         }
 
-        var ore = Mining.System.OreAndStone;
         var toRemove = new List<Waypoint>();
         int bad = 0, narrowed = 0;
 
@@ -285,13 +298,15 @@ public static class BotWaypoints
                     continue;
                 }
 
-                if (Usable(w, map, ore, from))
+                var problem = Problem(w.Kind, map, w.Location, from);
+
+                if (problem == null)
                 {
                     good.Add(map);
                 }
                 else
                 {
-                    failed.Add(map.Name);
+                    failed.Add($"{map.Name} ({problem})");
                 }
             }
 
@@ -342,19 +357,34 @@ public static class BotWaypoints
     }
 
     /// <summary>
-    /// A waypoint works on a facet if a bot can stand at it (within 2 tiles), on its level (not
-    /// a roof), and walk away from there (<paramref name="walker"/> stands in for the bot), and,
-    /// for mines, rock is in reach.
+    /// Why a waypoint of <paramref name="kind"/> at <paramref name="p"/> does not work on a facet,
+    /// or null if it does: a bot must be able to stand at it (within 2 tiles), on its level (not
+    /// a roof), and walk away from there (<paramref name="walker"/> stands in for the bot); a mine
+    /// needs rock in reach, and a forge a workable forge (BotForges.HasWorkableForge: in sight, and a
+    /// walk of at most 3 steps away, not behind a wall) within <see cref="BotForges.WaypointRange"/>,
+    /// so a bot arriving within its walk range can smelt there. [BotCheckWaypoints and
+    /// [BotAutoWaypoints both use it, so one never adds what the other removes.
     /// </summary>
-    private static bool Usable(Waypoint w, Map map, HarvestDefinition ore, Mobile walker)
+    internal static string Problem(string kind, Map map, Point3D p, Mobile walker)
     {
-        if (!BotPopulator.TryFindNearestSpot(map, w.Location, 2, out _, walker))
+        if (!BotPopulator.TryFindNearestSpot(map, p, 2, out _, walker))
         {
-            return false;
+            return "nowhere to stand";
         }
 
-        return !w.Kind.Equals("Mine", StringComparison.OrdinalIgnoreCase) ||
-               BotAutoWaypoints.CountMineable(map, ore, w.X, w.Y, 2) > 0;
+        if (kind.Equals("Mine", StringComparison.OrdinalIgnoreCase) &&
+            BotAutoWaypoints.CountMineable(map, Mining.System.OreAndStone, p.X, p.Y, 2) == 0)
+        {
+            return "no mineable ground";
+        }
+
+        if (kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) &&
+            !BotForges.HasWorkableForge(map, p, BotForges.WaypointRange))
+        {
+            return $"no forge within {BotForges.WaypointRange} tile on this side of a wall";
+        }
+
+        return null;
     }
 
     [Usage("BotClearWaypoints <Mine|Forge|Tree|Dungeon|Hangout|BuildSite>")]
@@ -400,6 +430,12 @@ public static class BotWaypoints
         if (kind == null)
         {
             gm.SendMessage($"Unknown kind. Use one of: {string.Join(", ", Kinds)}");
+            return;
+        }
+
+        if (kind == "Forge" && !BotForges.HasWorkableForge(gm.Map, gm.Location, BotForges.WaypointRange))
+        {
+            gm.SendMessage(33, $"No forge within {BotForges.WaypointRange} tile of you on your side of any wall: bots could not smelt here. Stand next to a forge (and an anvil, for smiths).");
             return;
         }
 

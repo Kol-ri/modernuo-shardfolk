@@ -135,7 +135,7 @@ The start-up log then shows `Shardfolk: add-on Shardfolk.Parties loaded`.
 4. `[BotPopulate 20` creates bots, or set `shardfolk.autoPopulateTarget` (one total) or
    `shardfolk.autoPopulateFacets` (a target per facet) to keep a population topped up at
    start-up.
-5. `[BotCheckWaypoints` reports waypoints bots cannot use; `[BotCheckWaypoints fix` removes
+5. `[BotCheckWaypoints` reports waypoints bots cannot use (and why); `[BotCheckWaypoints fix` removes
    or narrows them.
 
 ### Data files
@@ -144,7 +144,7 @@ Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
 
 | File | Holds | Written by |
 |---|---|---|
-| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, whenever bots are created, deleted or moved, with every world save and at shutdown (safely, with `bots.json.bak`; see "Keeping bots.json safe") |
+| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, with every world save and at shutdown, in step with the bodies (safely, with `bots.json.bak`; see "Keeping bots.json safe") |
 | `spawnpoints.json` | Where new bots may appear | `[BotAddSpawn`, `[BotAddTownSpawns`, `[BotResetFacet`, `[BotRetireFacet` |
 | `waypoints.json` | Places bots go to work | `[BotAddWaypoint`, `[BotAutoWaypoints`, `[BotCheckWaypoints fix`, ... |
 | `roads-<facet>.bin` | A facet's road graph (see "Road graph") | `[BotRoads build` |
@@ -192,12 +192,14 @@ like any change, only lasts once the world has been saved.
   the file system's rename being atomic, as it is on local disks; on a network or union
   file system (an NFS/SMB share, a FUSE or pooled-disk mount mapped into a container),
   check that it is before trusting it.
-- **Saved with every world save.** Each world save writes the profiles as they are at that
-  moment to `bots.json` and, unless `shardfolk.profileBackups` is 0, to
+- **Saved with every world save, and only then.** Each world save writes the profiles as they
+  are at that moment to `bots.json` and, unless `shardfolk.profileBackups` is 0, to
   `Distribution/Backups/Shardfolk/bots-<date-time>.json`, keeping the newest
-  `shardfolk.profileBackups` (default 20). Both are written after the save, off the game
-  loop, so profiles and bodies can be restored from the same point in time. A normal
-  shutdown writes `bots.json` once more.
+  `shardfolk.profileBackups` (default 20). On the game loop the profiles are only copied;
+  the JSON is made and both files are written after the save, off the loop. Creating,
+  deleting or moving bots does not write `bots.json` at once: it waits for the next world
+  save, like the bodies, so after a crash profiles and bodies still match. A normal
+  shutdown writes `bots.json` once more. `[BotStats` shows the last writes and their times.
 - **Falling back.** If `bots.json` cannot be read at start-up, it is copied to
   `bots.json.broken-<date-time>`, `bots.json.bak` is loaded instead and put back as
   `bots.json`, and a warning is logged.
@@ -332,6 +334,9 @@ holds what you override. Keys named `playerBots.*` (from before the rename) are 
 | `removeOrphans` | `false` | At start-up, delete orphan bot bodies (bodies with no profile, see "Data files") instead of only logging them. Orphans that own a house are kept. |
 | `profileBackups` | `20` | Profile snapshots kept in `Backups/Shardfolk`, one written with every world save (see "Keeping bots.json safe"). 0 = off. |
 | `pauseWhenEmpty` | `true` | Bots freeze while no player is online. |
+| `resumeSpreadSeconds` | `10` | At start-up, and when the first player logs in to an empty shard, each bot waits a random 0 to this many seconds before it walks or plans again, so they don't all plan on the same tick. A bot a player can see resumes at once. 0 = no spread. |
+| `packFullPercent` | `85` | A bot whose backpack holds this share of its item or weight limit stops gathering, working and shopping: it sells its job's surplus (crafters keep their ingots, mages their reagents) and banks the takings, or carries the surplus and gold above twice its reserve to a banker; with nothing to unload it hangs out. See "Full packs". |
+| `statsLogMinutes` | `0` | Logs a one-line `[BotStats` summary every this many minutes. 0 = off. |
 | `thinkIntervalMs` | `400` | How often each bot thinks. |
 | `idleThinkMultiplier` | `10` | With no player within `playerNearbyRange`, think this many times less often. 0 = off. |
 | `playerNearbyRange` | `40` | Tiles. A player this near makes bots think at full rate (see `idleThinkMultiplier`). |
@@ -363,7 +368,7 @@ holds what you override. Keys named `playerBots.*` (from before the rename) are 
 | `walkTimeoutSeconds` | `150` | Give up a walk step and re-plan after this much walking, counted in think ticks (so a bot thinking 1 tick in N gets N times as long; fast-travel waits don't count). A goal that stays watched this long while its bot waits (no unseen spot to walk in from) is blocked for `walkBlockMinutes`. A walk with a road graph route gets the longer of this and 30 s + 0.6 s per route step (see "Road graph"). |
 | `walkLegTiles` | `20` | Walks farther than this go in legs of about this many tiles, each checked with the pathfinder first (it searches only 38 tiles, so keep this well under that). If the straight leg can't be reached, the bot tries turning up to 180°, then 10- and 6-tile legs, and doesn't double back to where an earlier leg started (after a give-up it may, to back out of a dead end). `0` = no legs. |
 | `walkStuckSeconds` | `10` | A walk gives up when it has not got a tile closer in this long (counted in think ticks, like `walkTimeoutSeconds`); the bot sidesteps and tries once more. A bot a player sees, stuck on the way to a goal more than `farTravelTiles` away, walks out of sight instead and fast-travels. |
-| `walkBlockMinutes` | `10` | A goal a bot still could not reach after sidestepping, or that stayed watched too long, is skipped by that bot for this long. |
+| `walkBlockMinutes` | `10` | A goal a bot still could not reach after sidestepping, that stayed watched too long, or that was too crowded with other mobiles to stand within 3 tiles of its range at the end of a fast trip, is skipped by that bot for this long. |
 | `walkLog` | `false` | Logs one line per walk event, with the step it belongs to (see "Walking and travel" for the lines). For diagnosing pathing. |
 | `roadGraph` | `true` | A bot a player sees, walking farther than `walkLegTiles`, follows a route over the facet's road graph. Off, or with no graph file for the facet, bots walk with legs alone. See "Road graph". |
 | `roadGridTiles` | `16` | One graph node per this many tiles. A file built with another value is not loaded: run `[BotRoads build` after changing it. |
@@ -408,6 +413,41 @@ existing bots keep theirs. `[BotCreate <name> <job>` picks one.
 | mage | 10 | Magery 75, Eval Int 70, Meditation 65, Resisting Spells 50, Wrestling 40 | Hunts like an adventurer but casts, uses up reagents, and restocks them (`mageReagentsWanted` of each) at an NPC shop that sells them |
 | builder | 5 | Carpentry 65 | Saves up for a house deed and places it at a build site |
 | socialite | 3 | Musicianship 50, Peacemaking 40 | Hangs around town and window-shops; every job does this when it has nothing to do |
+
+### Full packs
+
+Before a bot plans gathering, work or shopping, and after each round of work, it checks its
+backpack. Over `packFullPercent` of the pack's item or weight limit, it drops the rest of the
+trip and unloads like a player would. A miner or crafter carrying ore first smelts it at a
+forge (ore is heavy, ingots light). Otherwise it walks to an NPC vendor and sells its job's
+surplus (ore and ingots for a miner, its own goods for a crafter, gems for adventurers and
+mages, weapons and armor for a merchant), then banks the takings. If no vendor will buy, it
+walks to a banker and deposits the surplus and any gold above twice its reserve. With nothing
+to unload, or nowhere to take it, it hangs out instead of working, and its job's warning is
+logged once.
+
+Nothing is dropped on the ground. If an item still does not fit in the pack, it goes to the
+bot's bank box from wherever it stands, and if that is full too it is deleted; `[BotStats`
+counts both, and the log (and `[BotWatch`) names the bot, the item and the pack's load. Both
+should be rare.
+
+### Forges
+
+Bots smelt and smith under the player rule: a forge within 2 tiles to smelt, a forge and an
+anvil within 2 tiles to smith (ModernUO's own blacksmithing check, line of sight included).
+On top of that the forge must be on the bot's side of any wall: a walk of at most 3 steps
+reaches a tile next to it. Line of sight alone passes diagonally between two wall corners and
+over counters; the walk does not. Walls, closed doors and furniture block it, other mobiles
+do not. Forge waypoints, `[BotAutoWaypoints`, `[BotCheckWaypoints`, `[BotAddWaypoint Forge`
+and the smelt and smith steps all use this same rule.
+
+Forge waypoints therefore sit within 1 tile of a forge, and bots walk to within 1 tile of the
+waypoint itself (other kinds spread bots up to 2 tiles around theirs). Smiths only pick Forge
+waypoints with an anvil within 1 tile too. A bot that reaches a Forge waypoint and finds no
+forge (or anvil) in reach drops the plan and avoids that waypoint for `walkBlockMinutes`, and
+the server log names the waypoint once: it then uses another forge, or banks or sells its ore,
+or goes on mining. It never smelts or smiths without a forge. `[BotStats` counts these as
+"no forge in range".
 
 ### Job stats
 
@@ -590,6 +630,8 @@ After the last node the goal's own legs take over. Bots nobody sees fast-travel 
 | `door leg: could not open the door` | The door leg ended, but the door could not be opened (it was locked meanwhile, or is out of reach). |
 | `sidestep` | First give-up: stepping aside to try again. |
 | `blocked` | Second give-up: the goal (or NPC) is skipped for `walkBlockMinutes`. |
+| `arrived (fast travel, goal crowded)` | Other mobiles filled every tile in range of the goal: the bot stands up to 3 tiles further out. |
+| `blocked (goal crowded)` | Not even that was free (but the goal is standable): the goal is skipped for `walkBlockMinutes`, with no "outdated waypoint" warning. |
 | `blocked (goal recently unreachable)` | The plan went to a blocked goal; dropped. |
 | `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. |
 | `fast-travel cancelled (bot watched)` | A player saw the bot standing in for a fast trip. |
@@ -729,21 +771,23 @@ once per kind of creature and master, and every gain is logged.
 | Command | Access | What it does |
 |---|---|---|
 | `[BotList` | GameMaster | Shows the Shardfolk version and lists active bots: job, location, facet. |
-| `[GoBot` | GameMaster | Teleports you to the nearest active bot. Only with `devCommands`. |
+| `[BotStats [reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, gold in and out, full-pack trips, think time (with the slowest bot of the last minute) and the last `bots.json` writes. `reset` clears the counters. |
+| `[BotWatch <name>` / `[BotWatch` / `[BotWatch off` | GameMaster | Records the last 20 decisions of one bot (plans, steps, walk legs and results, chat); `[BotWatch` shows them. One bot at a time; nothing is recorded for other bots. |
+| `[GoBot [name]` | GameMaster | Teleports you to the named bot (the nearest one if several share the name), or with no name to the nearest active bot. Only with `devCommands`. |
 | `[BotChatTest` | GameMaster | Checks which chat lines name which bot (see "Chat") against fixed cases and prints pass/fail for each. Only with `devCommands`. |
 | `[BotCreate <name> [job]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. Names are one word; an unknown job is refused, with the list of jobs. |
 | `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points (by facet target if `autoPopulateFacets` is set), or around you. |
-| `[BotDelete <name>` | GameMaster | Deletes a bot and its body. |
+| `[BotDelete <name>` | GameMaster | Deletes a bot and its body. A running bot whose body is deleted another way (`[remove`, `[Delete`) is removed the same way at its next think, and the log says so. |
 | `[BotUnstick [range]` | GameMaster | Sends bots near you home. |
 | `[BotAddSpawn [radius]` | GameMaster | Adds your location as a spawn point. |
 | `[BotAddTownSpawns [radius]` | GameMaster | Adds a spawn point at every town on your facet. |
-| `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite): "Both" on Felucca or Trammel unless `this`, this facet only elsewhere. |
+| `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite): "Both" on Felucca or Trammel unless `this`, this facet only elsewhere. A Forge needs a forge within 1 tile of you, on your side of any wall. |
 | `[BotListWaypoints` / `[BotRemoveWaypoint <n>` / `[BotClearWaypoints <kind>` | GameMaster | Manage waypoints. |
-| `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint: a bot must be able to stand there (not on a roof) and walk away from it. |
+| `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint and says why one fails: a bot must be able to stand there (not on a roof) and walk away from it, a Mine needs mineable ground and a Forge a forge within 1 tile on its side of any wall (see "Forges"). `fix` removes failing ones (or limits a "Both" one to the facet where it works). |
 | `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart, and any back-off still running. `on` also ends a back-off, e.g. after starting the LLM server. |
 | `[BotDeleteFacet [confirm]` | Administrator | Deletes every bot, active or idle, on your facet. Without `confirm` it only counts. |
 | `[BotOrphans [delete]` | GameMaster (`delete`: Administrator) | Lists bot bodies with no profile (name, serial, location, facet, house owner). `delete` removes them, except house owners; refused if `bots.json` looks broken. |
-| `[BotAutoWaypoints` | Administrator | Builds waypoints from the world. |
+| `[BotAutoWaypoints` | Administrator | Builds waypoints from the world: a hangout at each banker, a Forge waypoint within 1 tile of the forge nearest each smith (within 30 tiles), mines and dungeon entrances. Never adds one close to an existing waypoint of the same kind, nor one `[BotCheckWaypoints` would reject (it runs the same check, and lists the spots it skipped with the reason). |
 | `[BotRoads build [facet]` | Administrator | Builds the road graph of a facet (all facets in `facets` without one), reporting progress; see "Road graph". |
 | `[BotRoads info` / `[BotRoads route` / `[BotRoads tile` | GameMaster | What road graphs are loaded; the route from you to a target, shown with markers for 60 s; the land tile id and name under you. |
 | `[BotRetireFacet <facet>` | Administrator | Deletes a facet's bots, waypoints and spawn points. Retiring Felucca or Trammel limits "Both" entries to the other one. |

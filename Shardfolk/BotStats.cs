@@ -1,0 +1,477 @@
+// =====================================================================================
+//  Shardfolk / BotStats.cs
+//
+//  Counters for [BotStats: what the bots did over the last 60 minutes and since start-up
+//  (or the last [BotStats reset). Each counter is a plain long, bumped on the game loop where
+//  the event already happens; the last hour is kept as 60 one-minute rows. Once a minute every
+//  brain's state (walking, working, ...) is sampled, which gives the activity shares.
+//
+//  COMMANDS (GameMaster+)
+//    [BotStats [reset]            Show the counters, or clear them
+//    [BotWatch <name> | off       Keep the last 20 decisions of one bot; [BotWatch shows them
+// =====================================================================================
+
+using System;
+using System.Collections.Generic;
+using Server.Commands;
+using Server.Logging;
+
+namespace Server.Shardfolk;
+
+/// <summary>A counted event. The Activity* entries are once-a-minute samples of brain states.</summary>
+public enum BotStat
+{
+    WalkStarted,
+    WalkFinished,
+    WalkGiveUp,
+    Sidestep,
+    GoalBlocked,
+    RescueDeferred,
+    RescueDone,
+    FastTravel,
+    FastTravelCancelled,
+    RoutePlanned,
+    RouteFailed,
+
+    ChatHeard,
+    ChatAnswered,
+    LlmOk,
+    LlmTimeout,
+    LlmFailed,
+    LlmFiltered,
+    LlmBackoff,
+    LlmBusy,
+    CannedReply,
+    Greeting,
+
+    Death,
+    Revive,
+
+    GoldLoot,
+    GoldNpcSales,
+    GoldNpcBuys,
+    GoldPlayerVendors,
+    GoldReviveFees,
+    GoldDeeds,
+
+    PackFullUnload,
+    PackFullSmelt,
+    PackFullBankTrip,
+    PackFullIdle,
+    ItemsDepositedAtBank,
+    ItemsBankedFromAfar,
+    ItemsDeleted,
+    NoForgeInRange,
+
+    ActivityWalking,
+    ActivityWorking,
+    ActivityWaiting,
+    ActivityFastTravel,
+    ActivityDead,
+    ActivityPaused,
+    ActivityAddonControl,
+}
+
+/// <summary>What a brain is doing, for the activity samples.</summary>
+public enum BotActivity
+{
+    Walking,
+    Working,
+    Waiting,
+    FastTravel,
+    Dead,
+    Paused,
+    AddonControl,
+}
+
+public static class BotStats
+{
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotStats));
+
+    private static readonly int StatCount = Enum.GetValues<BotStat>().Length;
+
+    private const int WindowMinutes = 60;
+
+    private static readonly long[] _total = new long[StatCount];
+    private static readonly long[,] _minutes = new long[WindowMinutes, StatCount];
+    private static readonly long[] _minuteOf = NewMinuteRows();
+    private static DateTime _since = DateTime.UtcNow;
+
+    private static long[] NewMinuteRows()
+    {
+        var a = new long[WindowMinutes];
+        Array.Fill(a, long.MinValue);
+        return a;
+    }
+
+    /// <summary>One bots.json write at a world save: loop part (copy) and writer part (serialize + write).</summary>
+    public sealed record SaveTime(DateTime At, int Profiles, double LoopMs, double WriterMs, bool Written);
+
+    // Set on the world-save writer thread, read on the loop: an immutable array swapped whole.
+    private static volatile SaveTime[] _saves = Array.Empty<SaveTime>();
+    private const int SavesKept = 5;
+
+    public static void Configure()
+    {
+        CommandSystem.Register("BotStats", AccessLevel.GameMaster, BotStats_OnCommand);
+        CommandSystem.Register("BotWatch", AccessLevel.GameMaster, BotWatch_OnCommand);
+    }
+
+    public static void Initialize()
+    {
+        if (!BotConfig.Enabled)
+        {
+            return;
+        }
+
+        Timer.StartTimer(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), SampleActivity);
+
+        if (BotConfig.StatsLogMinutes > 0)
+        {
+            var every = TimeSpan.FromMinutes(BotConfig.StatsLogMinutes);
+            Timer.StartTimer(every, every, LogSummary);
+        }
+    }
+
+    /// <summary>Counts <paramref name="n"/> of <paramref name="stat"/>. Game thread.</summary>
+    public static void Add(BotStat stat, long n = 1)
+    {
+        if (n == 0)
+        {
+            return;
+        }
+
+        var row = Row();
+        _minutes[row, (int)stat] += n;
+        _total[(int)stat] += n;
+    }
+
+    private static int Row()
+    {
+        var minute = Core.TickCount / 60000;
+        var row = (int)((minute % WindowMinutes + WindowMinutes) % WindowMinutes);
+
+        if (_minuteOf[row] != minute)
+        {
+            _minuteOf[row] = minute;
+
+            for (var s = 0; s < StatCount; s++)
+            {
+                _minutes[row, s] = 0;
+            }
+        }
+
+        return row;
+    }
+
+    /// <summary>The last 60 minutes' count of <paramref name="stat"/>.</summary>
+    public static long LastHour(BotStat stat)
+    {
+        var now = Core.TickCount / 60000;
+        long sum = 0;
+
+        for (var row = 0; row < WindowMinutes; row++)
+        {
+            var minute = _minuteOf[row];
+
+            // Subtraction, so a wrapping tick count still ages rows correctly.
+            if (minute != long.MinValue && now - minute >= 0 && now - minute < WindowMinutes)
+            {
+                sum += _minutes[row, (int)stat];
+            }
+        }
+
+        return sum;
+    }
+
+    public static long SinceStart(BotStat stat) => _total[(int)stat];
+
+    private static void Reset()
+    {
+        Array.Clear(_total);
+        Array.Clear(_minutes);
+        Array.Fill(_minuteOf, long.MinValue);
+        _since = DateTime.UtcNow;
+    }
+
+    /// <summary>World-save writer thread: records one bots.json write.</summary>
+    internal static void RecordSave(SaveTime save)
+    {
+        var old = _saves;
+        var keep = Math.Min(old.Length, SavesKept - 1);
+        var next = new SaveTime[keep + 1];
+        next[0] = save;
+        Array.Copy(old, 0, next, 1, keep);
+        _saves = next;
+    }
+
+    private static void SampleActivity()
+    {
+        foreach (var brain in BotManager.AllBrains)
+        {
+            Add(
+                brain.CurrentActivity switch
+                {
+                    BotActivity.Walking    => BotStat.ActivityWalking,
+                    BotActivity.Working    => BotStat.ActivityWorking,
+                    BotActivity.FastTravel => BotStat.ActivityFastTravel,
+                    BotActivity.Dead       => BotStat.ActivityDead,
+                    BotActivity.Paused     => BotStat.ActivityPaused,
+                    BotActivity.AddonControl => BotStat.ActivityAddonControl,
+                    _                      => BotStat.ActivityWaiting
+                }
+            );
+        }
+    }
+
+    // ---- Output -------------------------------------------------------------------
+
+    private static readonly (BotStat Stat, string Name)[] ActivityNames =
+    {
+        (BotStat.ActivityWalking, "walking"), (BotStat.ActivityWorking, "working"), (BotStat.ActivityWaiting, "waiting"),
+        (BotStat.ActivityFastTravel, "fast travel"), (BotStat.ActivityDead, "dead"), (BotStat.ActivityPaused, "paused"),
+        (BotStat.ActivityAddonControl, "add-on control")
+    };
+
+    private static string Pair(BotStat stat) => $"{LastHour(stat)}/{SinceStart(stat)}";
+
+    private static string Shares(bool lastHour)
+    {
+        long all = 0;
+
+        foreach (var (stat, _) in ActivityNames)
+        {
+            all += lastHour ? LastHour(stat) : SinceStart(stat);
+        }
+
+        if (all == 0)
+        {
+            return "no samples yet";
+        }
+
+        var parts = new List<string>();
+
+        foreach (var (stat, name) in ActivityNames)
+        {
+            var n = lastHour ? LastHour(stat) : SinceStart(stat);
+
+            if (n > 0)
+            {
+                parts.Add($"{name} {n * 100.0 / all:F0}%");
+            }
+        }
+
+        return string.Join(", ", parts);
+    }
+
+    private static string FacetCounts()
+    {
+        var counts = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var brain in BotManager.AllBrains)
+        {
+            var name = brain.Body?.Map?.Name ?? "(none)";
+            counts[name] = counts.TryGetValue(name, out var n) ? n + 1 : 1;
+        }
+
+        var parts = new List<string>(counts.Count);
+
+        foreach (var (facet, n) in counts)
+        {
+            parts.Add($"{facet} {n}");
+        }
+
+        return parts.Count > 0 ? string.Join(", ", parts) : "none";
+    }
+
+    private static string Since()
+    {
+        var span = DateTime.UtcNow - _since;
+        return span.TotalHours >= 1 ? $"{(int)span.TotalHours}h {span.Minutes}m" : $"{span.Minutes}m";
+    }
+
+    [Usage("BotStats [reset]")]
+    [Description("Shows what the bots did in the last 60 minutes and since start-up (or the last reset).")]
+    private static void BotStats_OnCommand(CommandEventArgs e)
+    {
+        var m = e.Mobile;
+
+        if (e.Length > 0 && e.GetString(0).Equals("reset", StringComparison.OrdinalIgnoreCase))
+        {
+            Reset();
+            m.SendMessage("Shardfolk stats cleared.");
+            return;
+        }
+
+        m.SendMessage($"Shardfolk {BotVersion.Version} stats, each as last 60 min / since start ({Since()}):");
+        m.SendMessage($"Bots: {BotManager.BotCount} ({FacetCounts()}); players online {BotManager.PlayersOnline}");
+        m.SendMessage($"Activity, last 60 min: {Shares(true)}");
+        m.SendMessage($"Activity, since start: {Shares(false)}");
+        m.SendMessage(
+            $"Walks: started {Pair(BotStat.WalkStarted)}, finished {Pair(BotStat.WalkFinished)}, give-ups {Pair(BotStat.WalkGiveUp)}, sidesteps {Pair(BotStat.Sidestep)}, goal blocks {Pair(BotStat.GoalBlocked)}"
+        );
+        m.SendMessage(
+            $"Rescues: deferred {Pair(BotStat.RescueDeferred)}, done {Pair(BotStat.RescueDone)}. Fast travel {Pair(BotStat.FastTravel)}, cancelled {Pair(BotStat.FastTravelCancelled)}. Road routes planned {Pair(BotStat.RoutePlanned)}, failed {Pair(BotStat.RouteFailed)}"
+        );
+        m.SendMessage(
+            $"Chat: heard {Pair(BotStat.ChatHeard)}, answered {Pair(BotStat.ChatAnswered)}, greetings {Pair(BotStat.Greeting)}, canned {Pair(BotStat.CannedReply)}"
+        );
+        m.SendMessage(
+            $"LLM: ok {Pair(BotStat.LlmOk)}, timeout {Pair(BotStat.LlmTimeout)}, failed {Pair(BotStat.LlmFailed)}, filtered {Pair(BotStat.LlmFiltered)}, back-off {Pair(BotStat.LlmBackoff)}, busy {Pair(BotStat.LlmBusy)}"
+        );
+        m.SendMessage($"Deaths {Pair(BotStat.Death)}, revives {Pair(BotStat.Revive)}");
+        m.SendMessage(
+            $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)}, player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}"
+        );
+        m.SendMessage(
+            $"Pack full: smelting {Pair(BotStat.PackFullSmelt)}, sell trips {Pair(BotStat.PackFullUnload)}, bank trips {Pair(BotStat.PackFullBankTrip)}, no trip possible {Pair(BotStat.PackFullIdle)}; items deposited at a bank {Pair(BotStat.ItemsDepositedAtBank)}, banked from afar (pack refused) {Pair(BotStat.ItemsBankedFromAfar)}, deleted (bank full too) {Pair(BotStat.ItemsDeleted)}; no forge in range {Pair(BotStat.NoForgeInRange)}"
+        );
+
+        BotManager.ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs, out var slowest);
+        m.SendMessage(
+            $"Think, last minute: {BotManager.BotCount} brains, {calls} calls, {totalUs / 1000.0:F1} ms, avg {(calls > 0 ? (double)totalUs / calls : 0):F1} us, busiest second {worstSecondUs / 1000.0:F1} ms, slowest call {worstCallUs / 1000.0:F1} ms"
+        );
+
+        if (slowest.Name != null)
+        {
+            m.SendMessage($"  slowest: {slowest.Name} ({slowest.Job}), '{slowest.StepBefore}' -> '{slowest.StepAfter}'");
+        }
+
+        var saves = _saves;
+
+        if (saves.Length == 0)
+        {
+            m.SendMessage("bots.json: not written by a world save yet");
+        }
+
+        foreach (var s in saves)
+        {
+            m.SendMessage(
+                $"bots.json at {s.At:HH:mm:ss}: {s.Profiles} profiles, copy {s.LoopMs:F1} ms on the loop, serialize+write {s.WriterMs:F1} ms off it{(s.Written ? "" : " (NOT written, see log)")}"
+            );
+        }
+
+        var dirtySince = BotManager.ProfilesDirtySince;
+
+        if (dirtySince != null)
+        {
+            m.SendMessage($"Bot changes since {dirtySince:HH:mm:ss} wait for the next world save");
+        }
+    }
+
+    private static void LogSummary()
+    {
+        BotManager.ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs, out _);
+        var saves = _saves;
+
+        logger.Information(
+            "Shardfolk stats (last 60 min): {Bots} bots, {Players} players; walks {Walks} started, {GiveUps} give-ups, {Rescues} rescues; " +
+            "fast travel {Fast}; chat {Heard} heard, {Answered} answered, LLM {LlmOk} ok/{LlmTimeout} timeout; deaths {Deaths}; " +
+            "gold in {GoldIn}, out {GoldOut}; items banked from afar {Banked}, deleted {Deleted}; " +
+            "think last minute {Calls} calls, {ThinkMs:F1} ms, busiest second {WorstSecond:F1} ms, slowest {WorstCall:F1} ms; " +
+            "last bots.json save {SaveLoop:F1} ms loop / {SaveWriter:F1} ms writer",
+            BotManager.BotCount, BotManager.PlayersOnline, LastHour(BotStat.WalkStarted), LastHour(BotStat.WalkGiveUp),
+            LastHour(BotStat.RescueDone), LastHour(BotStat.FastTravel), LastHour(BotStat.ChatHeard), LastHour(BotStat.ChatAnswered),
+            LastHour(BotStat.LlmOk), LastHour(BotStat.LlmTimeout), LastHour(BotStat.Death),
+            LastHour(BotStat.GoldLoot) + LastHour(BotStat.GoldNpcSales),
+            LastHour(BotStat.GoldNpcBuys) + LastHour(BotStat.GoldPlayerVendors) + LastHour(BotStat.GoldReviveFees) + LastHour(BotStat.GoldDeeds),
+            LastHour(BotStat.ItemsBankedFromAfar), LastHour(BotStat.ItemsDeleted),
+            calls, totalUs / 1000.0, worstSecondUs / 1000.0, worstCallUs / 1000.0,
+            saves.Length > 0 ? saves[0].LoopMs : 0, saves.Length > 0 ? saves[0].WriterMs : 0
+        );
+    }
+
+    // ---- [BotWatch -----------------------------------------------------------------
+
+    private static BotBrain _watched;
+
+    [Usage("BotWatch [<name> | off]")]
+    [Description("Keeps the last 20 decisions of one bot. With no argument, shows them.")]
+    private static void BotWatch_OnCommand(CommandEventArgs e)
+    {
+        var m = e.Mobile;
+
+        if (e.Length == 0)
+        {
+            if (_watched?.Watch == null)
+            {
+                m.SendMessage("No bot is watched. Use [BotWatch <name>.");
+                return;
+            }
+
+            m.SendMessage($"{_watched.Profile.Name} ({_watched.Profile.Job}), now '{_watched.Activity}', last decisions:");
+            _watched.Watch.SendTo(m);
+            return;
+        }
+
+        var arg = e.ArgString.Trim();
+
+        if (arg.Equals("off", StringComparison.OrdinalIgnoreCase))
+        {
+            StopWatching();
+            m.SendMessage("Watch off.");
+            return;
+        }
+
+        var brain = BotManager.FindBrainByName(arg);
+
+        if (brain == null)
+        {
+            m.SendMessage($"No bot named '{arg}'.");
+            return;
+        }
+
+        StopWatching();
+        _watched = brain;
+        brain.Watch = new BotWatchLog();
+        m.SendMessage($"Watching {brain.Profile.Name}. Use [BotWatch to see its last 20 decisions, [BotWatch off to stop.");
+    }
+
+    private static void StopWatching()
+    {
+        if (_watched != null)
+        {
+            _watched.Watch = null;
+            _watched = null;
+        }
+    }
+
+    /// <summary>The watched brain is gone (deleted bot): stop watching it.</summary>
+    internal static void OnBrainStopped(BotBrain brain)
+    {
+        if (_watched == brain)
+        {
+            StopWatching();
+        }
+    }
+}
+
+/// <summary>The last 20 decisions of a watched bot. Only exists while it is watched.</summary>
+public sealed class BotWatchLog
+{
+    private const int Size = 20;
+    private readonly string[] _lines = new string[Size];
+    private int _next;
+    private int _count;
+
+    public void Add(string line)
+    {
+        _lines[_next] = $"{DateTime.Now:HH:mm:ss} {line}";
+        _next = (_next + 1) % Size;
+        _count = Math.Min(_count + 1, Size);
+    }
+
+    public void SendTo(Mobile m)
+    {
+        if (_count == 0)
+        {
+            m.SendMessage("  (nothing yet)");
+            return;
+        }
+
+        for (var i = 0; i < _count; i++)
+        {
+            m.SendMessage($"  {_lines[(_next - _count + i + Size) % Size]}");
+        }
+    }
+}

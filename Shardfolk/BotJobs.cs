@@ -60,6 +60,13 @@ public static class BotJobs
     {
         var profile = brain.Profile;
 
+        // A full pack first: no gathering, working or shopping until the surplus is gone.
+        if (PackFull(bot))
+        {
+            PlanFullPack(brain, bot, plan);
+            return;
+        }
+
         switch (profile.Job.ToLowerInvariant())
         {
             case "miner":
@@ -125,6 +132,125 @@ public static class BotJobs
     }
 
     // =================================================================================
+    //  FULL PACK
+    // =================================================================================
+
+    /// <summary>
+    /// Does the bot's backpack hold BotConfig.PackFullPercent of its item count or weight
+    /// limit? Then the next item may not fit, so the bot unloads before it gathers more.
+    /// </summary>
+    public static bool PackFull(PlayerMobile bot)
+    {
+        var pack = bot.Backpack;
+
+        if (pack == null)
+        {
+            return false;
+        }
+
+        var percent = BotConfig.PackFullPercent;
+        var maxItems = pack.MaxItems;
+        var maxWeight = pack.MaxWeight;
+
+        return (maxItems > 0 && pack.TotalItems * 100L >= (long)maxItems * percent) ||
+               (maxWeight > 0 && pack.TotalWeight * 100L >= (long)maxWeight * percent);
+    }
+
+    /// <summary>
+    /// What a full pack may get rid of, per job: the goods the job makes or gathers to sell.
+    /// What the job works with stays (a crafter's ingots, a mage's reagents). Null = nothing.
+    /// </summary>
+    private static Func<Item, bool> SurplusOf(BotBrain brain, PlayerMobile bot) =>
+        brain.Profile.Job.ToLowerInvariant() switch
+        {
+            "miner"                => IsMiningGoods,
+            "crafter"              => item => IsMadeBy(item, bot),
+            "merchant"             => IsTradeGood,
+            "adventurer" or "mage" => IsGem,
+            _                      => null
+        };
+
+    /// <summary>
+    /// The pack is full: a miner or crafter carrying ore smelts it first. Otherwise the bot
+    /// sells the job's surplus to an NPC vendor (that trip banks the takings), or if none will
+    /// buy it, walks to a banker and deposits it, with any gold above twice its reserve (gold
+    /// has weight too). With nothing to unload, or nowhere to take it, the bot does no work (it
+    /// hangs out) until it can. Called by PlanNext and, mid-trip, by the brain after a Work
+    /// step's result.
+    /// </summary>
+    public static void PlanFullPack(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    {
+        // Ore is heavy and its ingots light: a bot that smelts (miners, and crafters mining their
+        // own) unloads at the forge first, as its job would anyway.
+        var job = brain.Profile.Job.ToLowerInvariant();
+
+        if ((job is "miner" or "crafter") && bot.Backpack.GetAmount(typeof(IronOre)) > 0 && PlanSmelt(brain, bot, plan))
+        {
+            BotStats.Add(BotStat.PackFullSmelt);
+            return;
+        }
+
+        var surplus = SurplusOf(brain, bot);
+        var hasGoods = surplus != null && CountOf(bot, surplus) > 0;
+        var keepGold = brain.Profile.GoldReserve * 2;
+        var extraGold = BotEconomy.PackGold(bot) > keepGold;
+
+        if (hasGoods && PlanSellTrip(brain, bot, plan, surplus))
+        {
+            BotStats.Add(BotStat.PackFullUnload);
+            return;
+        }
+
+        if ((hasGoods || extraGold) && PlanBankTrip(brain, bot, plan, hasGoods ? surplus : null, keepGold))
+        {
+            BotStats.Add(BotStat.PackFullBankTrip);
+            return;
+        }
+
+        BotStats.Add(BotStat.PackFullIdle);
+        WarnOnce(brain, "pack full and nothing to sell or bank (or nowhere to) - not working");
+        PlanSocialite(brain, bot, plan);
+    }
+
+    /// <summary>
+    /// Walk to a banker and deposit what matches <paramref name="filter"/> (null = no goods),
+    /// and gold above <paramref name="keepGold"/>, as a player would. False if no banker is in
+    /// reach, or nothing could be deposited on the last try (ten minutes ago or less).
+    /// </summary>
+    private static bool PlanBankTrip(
+        BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, Func<Item, bool> filter, int keepGold
+    )
+    {
+        if (Core.TickCount - brain.BankFullUntil < 0)
+        {
+            return false;
+        }
+
+        var banker = BotEconomy.FindBanker(bot.Map, brain.Home, BotConfig.VendorSearchRange, brain.IsTargetBlocked);
+
+        if (banker == null)
+        {
+            return false;
+        }
+
+        plan.Enqueue(BotStep.WalkTo("taking goods to the bank", bot.Map, banker, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.Do("depositing goods at the bank", b =>
+        {
+            var moved = filter != null ? BotEconomy.DepositGoods(b, banker, filter) : 0;
+            var goldBefore = BotEconomy.PackGold(b);
+            BotEconomy.DepositExtraGold(b, keepGold);
+
+            if (moved == 0 && BotEconomy.PackGold(b) >= goldBefore)
+            {
+                // Bank box full (or the banker wandered off): don't walk back every plan.
+                brain.BankFullUntil = Core.TickCount + 10 * 60 * 1000L;
+            }
+        }));
+
+        return true;
+    }
+
+    // =================================================================================
     //  MINER
     // =================================================================================
 
@@ -144,13 +270,13 @@ public static class BotJobs
         }
 
         // 2. Plenty of ore: smelt it at a forge.
-        if (ore >= BotConfig.OreToSmelt)
+        if (ore >= BotConfig.OreToSmelt && PlanSmelt(brain, bot, plan))
         {
-            PlanSmelt(brain, bot, plan);
             return;
         }
 
-        // 3. Otherwise: go mining.
+        // 3. Otherwise, or with no forge in reach: go mining. A pack that fills up meanwhile
+        // goes to the bank (PlanFullPack).
         PlanMining(brain, bot, plan, BotConfig.MinerCyclesPerTrip);
     }
 
@@ -186,7 +312,7 @@ public static class BotJobs
                     // shadow iron, ...) would be a natural extension here.
                     var skill = b.Skills[SkillName.Mining].Base;
                     var amount = 1 + Utility.Random(2) + (skill >= 70.0 ? 1 : 0);
-                    b.AddToBackpack(new IronOre(amount));
+                    BotEconomy.GiveItem(b, new IronOre(amount));
                 }
             ));
         }
@@ -194,21 +320,26 @@ public static class BotJobs
         return true;
     }
 
-    /// <summary>Walk to a forge and turn all ore into ingots.</summary>
-    private static void PlanSmelt(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    /// <summary>
+    /// Plans walking to a Forge waypoint and smelting all ore there. False (nothing planned) if
+    /// no forge is in reach: none in range, or every one blocked. A bot never smelts without a
+    /// forge, as a player cannot.
+    /// </summary>
+    private static bool PlanSmelt(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
-        if (FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
+        if (!FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
         {
-            plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, 2));
-        }
-        else if (allBlocked)
-        {
-            // Every forge is out of reach for now: don't smelt in the street, try again later.
-            PlanSocialite(brain, bot, plan);
-            return;
+            if (!allBlocked)
+            {
+                WarnOnce(brain, "no Forge waypoint in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge");
+            }
+
+            return false;
         }
 
-        plan.Enqueue(BotStep.Work(
+        plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, BotForges.WaypointRange));
+
+        var smelt = BotStep.Work(
             "smelting ore into ingots",
             8000,
             b => b.PlaySound(SoundAnvil),
@@ -218,10 +349,15 @@ public static class BotJobs
 
                 if (count > 0 && b.Backpack.ConsumeTotal(typeof(IronOre), count))
                 {
-                    b.AddToBackpack(new IronIngot(count));
+                    BotEconomy.GiveItem(b, new IronIngot(count));
                 }
             }
-        ));
+        );
+        smelt.Needs = BotStation.Forge;
+        smelt.Site = forge;
+        plan.Enqueue(smelt);
+
+        return true;
     }
 
     // =================================================================================
@@ -286,7 +422,10 @@ public static class BotJobs
             // Fallback: mine ore, then smelt it.
             if (pack.GetAmount(typeof(IronOre)) >= 12)
             {
-                PlanSmelt(brain, bot, plan);
+                if (!PlanSmelt(brain, bot, plan))
+                {
+                    PlanSocialite(brain, bot, plan);
+                }
             }
             else
             {
@@ -296,20 +435,29 @@ public static class BotJobs
             return;
         }
 
-        // 3. Craft at a forge.
-        if (FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
+        // 3. Craft at a forge with an anvil, as a player must. Forge waypoints need only a forge
+        // (enough to smelt), so a smith passes over those without an anvil in reach.
+        var map = bot.Map;
+
+        if (!FindWaypoint(
+                brain, bot, "Forge", p => !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange),
+                out var forge, out var allBlocked
+            ))
         {
-            plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, 2));
-        }
-        else if (allBlocked)
-        {
+            if (!allBlocked)
+            {
+                WarnOnce(brain, "no Forge waypoint with an anvil in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge and anvil");
+            }
+
             PlanSocialite(brain, bot, plan);
             return;
         }
 
+        plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, BotForges.WaypointRange));
+
         for (var i = 0; i < BotConfig.CrafterCyclesPerTrip; i++)
         {
-            plan.Enqueue(BotStep.Work(
+            var work = BotStep.Work(
                 "smithing at the forge",
                 BotConfig.WorkCycleSeconds * 1000,
                 b =>
@@ -318,7 +466,10 @@ public static class BotJobs
                     b.PlaySound(SoundAnvil);
                 },
                 CraftOne
-            ));
+            );
+            work.Needs = BotStation.ForgeAndAnvil;
+            work.Site = forge;
+            plan.Enqueue(work);
         }
     }
 
@@ -367,7 +518,7 @@ public static class BotJobs
                 }
         }
 
-        bot.AddToBackpack(item);
+        BotEconomy.GiveItem(bot, item);
     }
 
     private static bool IsMadeBy(Item item, PlayerMobile bot) =>
@@ -478,12 +629,13 @@ public static class BotJobs
                     }
 
                     // Loot for the round. Gold is the economy faucet; tune it in BotConfig.
-                    var gold = Utility.RandomMinMax(BotConfig.AdventurerGoldMin, BotConfig.AdventurerGoldMax);
-                    BotEconomy.GiveGold(b, BotEconomy.Scale(gold));
+                    var gold = BotEconomy.Scale(Utility.RandomMinMax(BotConfig.AdventurerGoldMin, BotConfig.AdventurerGoldMax));
+                    BotStats.Add(BotStat.GoldLoot, gold);
+                    BotEconomy.GiveGold(b, gold);
 
                     if (Utility.Random(100) < 15)
                     {
-                        b.AddToBackpack(Utility.RandomBool() ? (Item)new Citrine() : new Amber());
+                        BotEconomy.GiveItem(b, Utility.RandomBool() ? new Citrine() : new Amber());
                     }
                 }
             ));
@@ -715,17 +867,27 @@ public static class BotJobs
     /// reach. <paramref name="allBlocked"/> is true when there are waypoints of that kind but
     /// every one is blocked for this bot.
     /// </summary>
-    private static bool FindWaypoint(BotBrain brain, PlayerMobile bot, string kind, out Point3D point, out bool allBlocked)
+    private static bool FindWaypoint(BotBrain brain, PlayerMobile bot, string kind, out Point3D point, out bool allBlocked) =>
+        FindWaypoint(brain, bot, kind, null, out point, out allBlocked);
+
+    /// <summary>
+    /// A waypoint of <paramref name="kind"/> this bot has not recently given up on. Waypoints
+    /// <paramref name="unsuitable"/> rejects (this bot can never use them) count as missing, so
+    /// <paramref name="allBlocked"/> is true only when suitable ones exist but all are blocked.
+    /// </summary>
+    private static bool FindWaypoint(
+        BotBrain brain, PlayerMobile bot, string kind, Predicate<Point3D> unsuitable, out Point3D point, out bool allBlocked
+    )
     {
         var map = bot.Map;
 
-        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), out point))
+        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p) || unsuitable?.Invoke(p) == true, out point))
         {
             allBlocked = false;
             return true;
         }
 
-        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, out _);
+        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, unsuitable, out _);
         return false;
     }
 

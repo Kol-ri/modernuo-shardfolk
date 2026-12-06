@@ -19,7 +19,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using ModernUO.CodeGeneratedEvents;
 using Server.Collections;
 using Server.Commands;
 using Server.Items;
@@ -120,19 +122,85 @@ public static class BotManager
     /// <summary>How many real players (clients with a character) are online. Bots freeze at 0.</summary>
     public static int PlayersOnline { get; private set; }
 
+    // Online real players, rebuilt in place by CountPlayers. Brains check them instead of a
+    // range scan: with few players online that is a few comparisons instead of a sector walk.
+    private static PlayerMobile[] _players = new PlayerMobile[16];
+    private static int _playerCount;
+
+    /// <summary>
+    /// Players with a client, as of the last CountPlayers (every 2 s, and at every login and
+    /// logout). An entry may have lost its client since: check NetState before use.
+    /// </summary>
+    internal static ReadOnlySpan<PlayerMobile> OnlinePlayers => _players.AsSpan(0, _playerCount);
+
     private static void CountPlayers()
     {
         var n = 0;
+        var players = 0;
 
         foreach (var ns in NetState.Instances)
         {
-            if (ns.Mobile != null)
+            if (ns.Mobile == null)
             {
-                n++;
+                continue;
+            }
+
+            n++;
+
+            if (ns.Mobile is PlayerMobile pm)
+            {
+                if (players == _players.Length)
+                {
+                    Array.Resize(ref _players, _players.Length * 2);
+                }
+
+                _players[players++] = pm;
             }
         }
 
+        // Clear the tail so a player who left is not held on to.
+        Array.Clear(_players, players, _playerCount - players > 0 ? _playerCount - players : 0);
+        _playerCount = players;
+
+        var wasEmpty = PlayersOnline == 0;
         PlayersOnline = n;
+
+        if (wasEmpty && n > 0 && BotConfig.PauseWhenEmpty)
+        {
+            SpreadResumes();
+        }
+    }
+
+    [OnEvent(nameof(PlayerMobile.PlayerLoginEvent))]
+    public static void OnPlayerLogin(PlayerMobile pm)
+    {
+        if (BotConfig.Enabled)
+        {
+            CountPlayers();
+        }
+    }
+
+    // A logging-out player's client may still be listed; brains check NetState, and the 2 s
+    // count drops the entry.
+    private static void OnLogout(Mobile m) => CountPlayers();
+
+    /// <summary>
+    /// Each brain waits a random 0..resumeSpreadSeconds before it walks or plans again, so a
+    /// whole population does not plan on the same tick. A bot a player can see starts at once.
+    /// </summary>
+    private static void SpreadResumes()
+    {
+        var spreadMs = BotConfig.ResumeSpreadSeconds * 1000;
+
+        if (spreadMs <= 0)
+        {
+            return;
+        }
+
+        foreach (var brain in Brains.Values)
+        {
+            brain.ResumeAfter(Utility.Random(spreadMs));
+        }
     }
 
     public static void Initialize()
@@ -218,6 +286,8 @@ public static class BotManager
         // Hook player speech. This fires for client chat only; bot Say() does not trigger it,
         // so bots will not talk to each other unless you add that explicitly (see OnSpeech).
         EventSink.Speech += OnSpeech;
+        EventSink.Logout += OnLogout;
+        EventSink.Disconnected += OnLogout;
 
         logger.Information("Shardfolk {Version} loaded (formerly PlayerBots)", BotVersion.Version);
         logger.Information("Shardfolk: {Count} bots started", Brains.Count);
@@ -272,6 +342,27 @@ public static class BotManager
         var brain = new BotBrain(profile);
         Brains[profile.Serial] = brain;
         brain.Start(staggerMs);
+
+        if (BotConfig.ResumeSpreadSeconds > 0)
+        {
+            brain.ResumeAfter(Utility.Random(BotConfig.ResumeSpreadSeconds * 1000));
+        }
+    }
+
+    /// <summary>Every brain, for a pass over the population (stats sampling). Game thread; do not start or stop brains while iterating.</summary>
+    internal static Dictionary<uint, BotBrain>.ValueCollection AllBrains => Brains.Values;
+
+    internal static BotBrain FindBrainByName(string name)
+    {
+        foreach (var brain in Brains.Values)
+        {
+            if (brain.Profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return brain;
+            }
+        }
+
+        return null;
     }
 
     // ---- Speech -------------------------------------------------------------------
@@ -366,6 +457,11 @@ public static class BotManager
             }
 
             candidates.Add(brain);
+        }
+
+        if (candidates.Count > 0)
+        {
+            BotStats.Add(BotStat.ChatHeard);
         }
 
         if (named != null)
@@ -623,9 +719,46 @@ public static class BotManager
         return false;
     }
 
-    public static void SaveProfiles() => BotProfileStore.Save(Profiles);
+    /// <summary>
+    /// Marks the profiles changed. bots.json is written with every world save and at shutdown,
+    /// in step with the world file that holds the bodies: a profile written sooner would not
+    /// match the bodies after a crash (a new bot without a body, or a deleted one back as an
+    /// orphan).
+    /// </summary>
+    public static void SaveProfiles() => ProfilesDirtySince ??= DateTime.Now;
 
-    internal static void SaveProfilesAtShutdown() => BotProfileStore.SaveAtShutdown(Profiles);
+    /// <summary>When the profiles were first marked changed since the last bots.json write; null if not.</summary>
+    internal static DateTime? ProfilesDirtySince { get; private set; }
+
+    internal static void SaveProfilesAtShutdown()
+    {
+        BotProfileStore.SaveAtShutdown(Profiles);
+        ProfilesDirtySince = null;
+    }
+
+    /// <summary>
+    /// Copies every profile into <paramref name="copies"/> for a world-save write (fields and
+    /// lists, no JSON), so the writer thread never reads a profile the loop is changing.
+    /// Copies already in the array are overwritten in place; the array grows if needed.
+    /// Returns how many entries hold profiles. Game thread.
+    /// </summary>
+    internal static int CopyProfilesForSave(ref BotProfile[] copies)
+    {
+        var count = Profiles.Count;
+
+        if (copies == null || copies.Length < count)
+        {
+            Array.Resize(ref copies, count);
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            Profiles[i].CopyInto(copies[i] ??= new BotProfile());
+        }
+
+        ProfilesDirtySince = null;
+        return count;
+    }
 
     /// <summary>True once bots.json was read at start-up. False while Shardfolk is disabled
     /// or if the file could not be read: then no body can be judged an orphan.</summary>
@@ -645,9 +778,6 @@ public static class BotManager
 
         return counts;
     }
-
-    /// <summary>The profiles as bots.json text. Game thread only.</summary>
-    internal static string SerializeProfiles() => BotProfileStore.Serialize(Profiles);
 
     /// <summary>The body serials that have a bot profile, dormant bots included.</summary>
     internal static HashSet<uint> ProfileSerials()
@@ -867,7 +997,8 @@ public static class BotManager
         BotPopulator.SaveSpawnPoints();
 
         // 3. New waypoints from the new map's bankers, smiths, mountains and dungeons.
-        var summary = BotAutoWaypoints.Generate(new List<Map> { map });
+        var skipped = new List<string>();
+        var summary = BotAutoWaypoints.Generate(new List<Map> { map }, from, skipped);
 
         // 4. Rehome the bots in the new towns.
         var moved = 0;
@@ -883,6 +1014,12 @@ public static class BotManager
         SaveProfiles();
 
         from.SendMessage(66, $"{facet} reset: {towns} town spawn points; {summary.ToLowerInvariant()}");
+
+        foreach (var line in skipped)
+        {
+            from.SendMessage(33, line);
+        }
+
         from.SendMessage(66, $"{moved} of {bots.Count} bots moved to new homes. {wpBoth} 'Both' waypoints and {spBoth} 'Both' spawn points {bothTo}.");
 
         if (towns == 0)
@@ -975,11 +1112,128 @@ public static class BotManager
         return profile;
     }
 
+    // ---- Think time --------------------------------------------------------------
+
+    // One bucket per second for the last minute, reused when its second comes round again.
+    // _thinkSecond says which second (Core.TickCount / 1000) a bucket holds.
+    private const int ThinkWindowSeconds = 60;
+    private static readonly long[] _thinkSecond = NewSecondBuckets();
+    private static readonly int[] _thinkCalls = new int[ThinkWindowSeconds];
+    private static readonly long[] _thinkTicks = new long[ThinkWindowSeconds];
+    private static readonly long[] _thinkWorst = new long[ThinkWindowSeconds];
+    private static readonly SlowThink[] _thinkWorstBot = new SlowThink[ThinkWindowSeconds];
+
+    /// <summary>The bot behind a second's slowest Think() call, and its step before and after the call.</summary>
+    internal readonly record struct SlowThink(long Second, long Us, string Name, string Job, string StepBefore, string StepAfter);
+
+    private static long[] NewSecondBuckets()
+    {
+        var a = new long[ThinkWindowSeconds];
+        Array.Fill(a, long.MinValue);
+        return a;
+    }
+
+    /// <summary>Adds one BotBrain.Think() call that took <paramref name="ticks"/> Stopwatch ticks.</summary>
+    internal static void RecordThink(long ticks, BotBrain brain, string stepBefore)
+    {
+        var second = Core.TickCount / 1000;
+        var i = (int)((second % ThinkWindowSeconds + ThinkWindowSeconds) % ThinkWindowSeconds);
+
+        if (_thinkSecond[i] != second)
+        {
+            _thinkSecond[i] = second;
+            _thinkCalls[i] = 0;
+            _thinkTicks[i] = 0;
+            _thinkWorst[i] = 0;
+        }
+
+        _thinkCalls[i]++;
+        _thinkTicks[i] += ticks;
+
+        if (ticks > _thinkWorst[i])
+        {
+            _thinkWorst[i] = ticks;
+
+            // References to strings the brain already holds: nothing is allocated.
+            _thinkWorstBot[i] = new SlowThink(second, 0, brain.Profile.Name, brain.Profile.Job, stepBefore, brain.Activity);
+        }
+    }
+
+    /// <summary>Each second of the last minute whose slowest Think() call took at least <paramref name="minUs"/>, oldest first.</summary>
+    internal static List<SlowThink> SlowThinks(long minUs)
+    {
+        var now = Core.TickCount / 1000;
+        var list = new List<SlowThink>();
+
+        for (var i = 0; i < ThinkWindowSeconds; i++)
+        {
+            var second = _thinkSecond[i];
+            var us = ToMicroseconds(_thinkWorst[i]);
+
+            if (second != long.MinValue && now - second >= 0 && now - second < ThinkWindowSeconds && us >= minUs)
+            {
+                list.Add(_thinkWorstBot[i] with { Us = us });
+            }
+        }
+
+        list.Sort((a, b) => (a.Second - b.Second).CompareTo(0L));
+        return list;
+    }
+
+    /// <summary>
+    /// Think() over the last minute: calls, total time, the busiest second's total and the
+    /// slowest single call. Times in microseconds.
+    /// </summary>
+    internal static void ThinkLastMinute(out long calls, out long totalUs, out long worstSecondUs, out long worstCallUs) =>
+        ThinkLastMinute(out calls, out totalUs, out worstSecondUs, out worstCallUs, out _);
+
+    internal static void ThinkLastMinute(
+        out long calls, out long totalUs, out long worstSecondUs, out long worstCallUs, out SlowThink slowest
+    )
+    {
+        var now = Core.TickCount / 1000;
+        long ticks = 0, worstSecond = 0, worstCall = 0;
+        calls = 0;
+        slowest = default;
+
+        for (var i = 0; i < ThinkWindowSeconds; i++)
+        {
+            var second = _thinkSecond[i];
+
+            // Subtraction, so a tick count that wraps still ages buckets correctly.
+            if (second == long.MinValue || now - second < 0 || now - second >= ThinkWindowSeconds)
+            {
+                continue;
+            }
+
+            calls += _thinkCalls[i];
+            ticks += _thinkTicks[i];
+            worstSecond = Math.Max(worstSecond, _thinkTicks[i]);
+
+            if (_thinkWorst[i] > worstCall)
+            {
+                worstCall = _thinkWorst[i];
+                slowest = _thinkWorstBot[i];
+            }
+        }
+
+        totalUs = ToMicroseconds(ticks);
+        worstSecondUs = ToMicroseconds(worstSecond);
+        worstCallUs = ToMicroseconds(worstCall);
+    }
+
+    private static long ToMicroseconds(long ticks) => (long)(ticks * 1_000_000.0 / Stopwatch.Frequency);
+
     [Usage("BotList")]
     [Description("Lists all bots.")]
     private static void BotList_OnCommand(CommandEventArgs e)
     {
         e.Mobile.SendMessage($"Shardfolk {BotVersion.Version}: {Brains.Count} bots:");
+
+        ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs);
+        e.Mobile.SendMessage(
+            $"Think, last minute: {calls} calls, {totalUs / 1000.0:F1} ms total, avg {(calls > 0 ? totalUs / calls : 0)} us, busiest second {worstSecondUs / 1000.0:F1} ms, slowest call {worstCallUs / 1000.0:F1} ms"
+        );
 
         foreach (var brain in Brains.Values)
         {
@@ -1043,14 +1297,17 @@ public static class BotManager
         }
     }
 
-    [Usage("GoBot")]
-    [Description("Teleports you to the nearest active bot (any facet if none is on yours).")]
+    [Usage("GoBot [name]")]
+    [Description("Teleports you to the named bot (the nearest one, if several share the name), or with no name to the nearest active bot (any facet if none is on yours).")]
     private static void GoBot_OnCommand(CommandEventArgs e)
     {
         var from = e.Mobile;
+        var name = e.ArgString.Trim();
+        var named = name.Length > 0;
         Mobile best = null;
         var bestDist = double.MaxValue;
         var bestSameMap = false;
+        var matches = 0;
 
         foreach (var brain in Brains.Values)
         {
@@ -1061,6 +1318,12 @@ public static class BotManager
                 continue;
             }
 
+            if (named && !brain.Profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            matches++;
             var sameMap = body.Map == from.Map;
 
             if (bestSameMap && !sameMap)
@@ -1080,12 +1343,28 @@ public static class BotManager
 
         if (best == null)
         {
-            from.SendMessage("There are no active bots in the world.");
+            if (named)
+            {
+                from.SendMessage($"No active bot named {name}.");
+            }
+            else
+            {
+                from.SendMessage("There are no active bots in the world.");
+            }
+
             return;
         }
 
         from.MoveToWorld(best.Location, best.Map);
-        from.SendMessage($"Moved to {best.Name} at {best.Location} on {best.Map}.");
+
+        if (matches > 1 && named)
+        {
+            from.SendMessage($"Moved to {best.Name} at {best.Location} on {best.Map} (the nearest of {matches} bots with that name).");
+        }
+        else
+        {
+            from.SendMessage($"Moved to {best.Name} at {best.Location} on {best.Map}.");
+        }
     }
 
     [Usage("BotDelete <name>")]
@@ -1116,12 +1395,35 @@ public static class BotManager
             brain.Body?.Delete();
             Brains.Remove(serial);
             Profiles.Remove(brain.Profile);
-            BotProfileStore.Save(Profiles);
+            SaveProfiles();
             e.Mobile.SendMessage($"Deleted {name}.");
             return; // We modified the collection; stop enumerating.
         }
 
         e.Mobile.SendMessage($"No bot named {name}.");
+    }
+
+    /// <summary>
+    /// A running bot whose body was deleted some other way ([remove, [Delete, a script): drop
+    /// its brain and profile as [BotDelete does, so it is not counted or saved any more.
+    /// Called from the brain's own think (its timer), never while Brains is enumerated.
+    /// </summary>
+    internal static void ForgetDeletedBot(BotBrain brain)
+    {
+        var serial = brain.Profile.Serial;
+
+        if (!Brains.TryGetValue(serial, out var known) || known != brain)
+        {
+            return;
+        }
+
+        Brains.Remove(serial);
+        Profiles.Remove(brain.Profile);
+        SaveProfiles();
+        logger.Information(
+            "Shardfolk: {Name} ({Serial}): body deleted outside [BotDelete; bot and profile removed",
+            brain.Profile.Name, (Serial)serial
+        );
     }
 
     [Usage("BotDeleteFacet [confirm]")]

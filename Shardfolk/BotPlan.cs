@@ -51,6 +51,12 @@ public sealed class BotStep
     public Action<PlayerMobile> OnTick;      // Animation + sound
     public Action<PlayerMobile> Action;      // Runs when a Work step finishes, or immediately for Do
 
+    /// <summary>What a Work step needs in reach when it starts, as a player would (BotForges).</summary>
+    public BotStation Needs;
+
+    /// <summary>The waypoint the step works at: blocked for this bot if <see cref="Needs"/> is not met there.</summary>
+    public Point3D Site;
+
     public static BotStep WalkTo(string description, Map map, Point3D target, int range = 1) =>
         new() { Kind = StepKind.Walk, Description = description, Map = map, Target = target, Range = range };
 

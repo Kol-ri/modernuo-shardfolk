@@ -268,6 +268,20 @@ public static class BotConfig
     /// CPU, stops the economy drifting unwatched) and resume when someone logs in.</summary>
     public static readonly bool PauseWhenEmpty = Bool("pauseWhenEmpty", true);
 
+    /// <summary>shardfolk.resumeSpreadSeconds: at start-up, and when the first player logs in
+    /// to an empty shard, each bot waits a random 0 to this many seconds before it walks or
+    /// plans again, so they don't all plan on the same tick. A bot a player can see resumes
+    /// at once. 0 = no spread.</summary>
+    public static readonly int ResumeSpreadSeconds = Math.Max(0, Int("resumeSpreadSeconds", 10));
+
+    /// <summary>shardfolk.packFullPercent: a bot whose backpack holds this share of its item
+    /// or weight limit stops gathering and working, and sells or banks its surplus first.</summary>
+    public static readonly int PackFullPercent = Math.Clamp(Int("packFullPercent", 85), 1, 100);
+
+    /// <summary>shardfolk.statsLogMinutes: logs a one-line [BotStats summary every this many
+    /// minutes. 0 = off.</summary>
+    public static readonly int StatsLogMinutes = Math.Max(0, Int("statsLogMinutes", 0));
+
     /// <summary>shardfolk.farTravelTiles / farTravelMsPerTile: trips longer than this are
     /// "fast travel" if nobody can see the bot leave or arrive: it waits roughly the walking
     /// time, then appears at the goal. If a player is watching, the bot really walks.</summary>

@@ -17,6 +17,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text;
 using Server.Items;
 using Server.Logging;
@@ -161,6 +162,7 @@ public sealed class BotBrain
     private long _nextReplyAt;
     private long _nextShopAt;
     private long _deadSince;
+    private long _resumeAt;
 
     private bool _playersNear = true;
     private int _skipTicks;
@@ -203,6 +205,9 @@ public sealed class BotBrain
     /// <summary>Tick count until which a mage should stop trying to buy reagents (no shop, or empty).</summary>
     public long ReagentShortageUntil = Core.TickCount;
 
+    /// <summary>Tick count until which a full-pack bank trip is not tried again (the bank box was full).</summary>
+    public long BankFullUntil = Core.TickCount;
+
     /// <summary>Set once a planner has logged a configuration warning, so logs don't flood.</summary>
     public bool WarnedOnce;
 
@@ -218,11 +223,54 @@ public sealed class BotBrain
 
     public void PauseFor(TimeSpan time) => _pauseUntil = Core.TickCount + (long)time.TotalMilliseconds;
 
+    /// <summary>Holds walking and planning for <paramref name="ms"/> (see BotConfig.ResumeSpreadSeconds).</summary>
+    internal void ResumeAfter(int ms) => _resumeAt = Core.TickCount + ms;
+
+    /// <summary>Set by [BotWatch while this bot is watched; null otherwise, so nothing is recorded.</summary>
+    internal BotWatchLog Watch;
+
+    /// <summary>What the bot is doing, for the [BotStats activity samples.</summary>
+    public BotActivity CurrentActivity
+    {
+        get
+        {
+            if (IsControlled)
+            {
+                return BotActivity.AddonControl;
+            }
+
+            if (_deadSince != 0)
+            {
+                return BotActivity.Dead;
+            }
+
+            var now = Core.TickCount;
+
+            if ((BotConfig.PauseWhenEmpty && BotManager.PlayersOnline == 0) || now - _pauseUntil < 0 || now - _resumeAt < 0)
+            {
+                return BotActivity.Paused;
+            }
+
+            if (_travelDoneAt != 0)
+            {
+                return BotActivity.FastTravel;
+            }
+
+            return _current?.Kind switch
+            {
+                StepKind.Walk                => BotActivity.Walking,
+                StepKind.Work or StepKind.Do => BotActivity.Working,
+                _                            => BotActivity.Waiting
+            };
+        }
+    }
+
     public BotBrain(BotProfile profile)
     {
         Profile = profile;
         _serial = (Serial)profile.Serial;
         _nextGreetCheck = Core.TickCount;
+        _resumeAt = Core.TickCount;
     }
 
     /// <summary>The body. Null if it was deleted (e.g. by a GM).</summary>
@@ -252,6 +300,7 @@ public sealed class BotBrain
             addon.OnBrainStopped(this);
         }
 
+        BotStats.OnBrainStopped(this);
         IsControlled = false;
     }
 
@@ -282,11 +331,27 @@ public sealed class BotBrain
 
     private void Think()
     {
+        var start = Stopwatch.GetTimestamp();
+        var stepBefore = Activity;
+
+        try
+        {
+            ThinkCore();
+        }
+        finally
+        {
+            BotManager.RecordThink(Stopwatch.GetTimestamp() - start, this, stepBefore);
+        }
+    }
+
+    private void ThinkCore()
+    {
         var bot = Body;
 
         if (bot == null || bot.Deleted)
         {
             Stop();
+            BotManager.ForgetDeletedBot(this);
             return;
         }
 
@@ -317,6 +382,18 @@ public sealed class BotBrain
         if (BotConfig.PauseWhenEmpty && BotManager.PlayersOnline == 0)
         {
             return;
+        }
+
+        // Resuming (start-up, or the first player logged in): wait this bot's turn, unless a
+        // player can see it standing frozen.
+        if (Core.TickCount - _resumeAt < 0)
+        {
+            if (!PlayerSees(bot.Map, bot.Location))
+            {
+                return;
+            }
+
+            _resumeAt = Core.TickCount;
         }
 
         // Every 30 s: is the bot standing somewhere it can't fit (inside a mountain or a
@@ -418,6 +495,8 @@ public sealed class BotBrain
                 {
                     _plan.Enqueue(BotStep.Wait("standing around", Utility.RandomMinMax(5000, 15000)));
                 }
+
+                Watch?.Add($"plan: {DescribePlan()}");
             }
 
             _current = _plan.Dequeue();
@@ -427,12 +506,71 @@ public sealed class BotBrain
             _idleAnchored = false;
             ResetWalk();
             Activity = _current.Description;
+            Watch?.Add($"step: {_current.Kind} '{_current.Description}'");
+
+            if (!BotForges.CanUseHere(bot, _current.Needs))
+            {
+                NoStation(bot, _current);
+                return;
+            }
         }
 
-        if (StepFinished(bot, _current))
+        var step = _current;
+
+        if (StepFinished(bot, step))
         {
-            _current = null;
+            // A step that aborted the plan has already cleared _current.
+            if (_current == step)
+            {
+                Watch?.Add($"done: '{step.Description}'");
+                _current = null;
+            }
         }
+    }
+
+    /// <summary>The queued plan as one line, for [BotWatch. Only called while watched.</summary>
+    private string DescribePlan()
+    {
+        var parts = new List<string>(_plan.Count);
+
+        foreach (var s in _plan)
+        {
+            parts.Add(s.Description);
+        }
+
+        return string.Join(" > ", parts);
+    }
+
+    /// <summary>
+    /// After a Work step's result: a full pack ends the trip. The rest of the work is dropped
+    /// and the job's sell or bank trip planned instead (BotJobs.PlanFullPack).
+    /// </summary>
+    private void CheckPackAfterWork(PlayerMobile bot)
+    {
+        if (!BotJobs.PackFull(bot))
+        {
+            return;
+        }
+
+        var moreWork = false;
+
+        foreach (var s in _plan)
+        {
+            if (s.Kind == StepKind.Work)
+            {
+                moreWork = true;
+                break;
+            }
+        }
+
+        if (!moreWork)
+        {
+            return;
+        }
+
+        _plan.Clear();
+        BotJobs.PlanFullPack(this, bot, _plan);
+        Watch?.Add($"pack full: work dropped; plan: {DescribePlan()}");
     }
 
     /// <summary>Runs one tick of a step. Returns true when the step is complete.</summary>
@@ -457,6 +595,7 @@ public sealed class BotBrain
                     if (Core.TickCount - _stepStart >= step.DurationMs)
                     {
                         step.Action?.Invoke(bot);
+                        CheckPackAfterWork(bot);
                         return true;
                     }
 
@@ -497,6 +636,7 @@ public sealed class BotBrain
         {
             if (_pendingRescue == null)
             {
+                BotStats.Add(BotStat.RescueDeferred);
                 LogWalk(bot, $"rescue deferred ({reason})");
             }
 
@@ -507,6 +647,7 @@ public sealed class BotBrain
         }
 
         _pendingRescue = null;
+        BotStats.Add(BotStat.RescueDone);
         LogWalk(bot, $"rescue done ({reason})");
         AbortPlan();
 
@@ -596,9 +737,42 @@ public sealed class BotBrain
         }
     }
 
+    // Work sites already reported as missing their forge (or anvil); game thread only.
+    private static readonly HashSet<(Map, Point3D)> _noStationWarned = new();
+
+    /// <summary>
+    /// A Work step that needs a forge (and anvil) started out of reach of one, as a player
+    /// could not work there either. The site is blocked for this bot for walkBlockMinutes, so
+    /// the planner picks another forge or, with none left, a bank trip or other work: the bot
+    /// returns at most once per block, never every few seconds.
+    /// </summary>
+    private void NoStation(PlayerMobile bot, BotStep step)
+    {
+        BotStats.Add(BotStat.NoForgeInRange);
+        var map = bot.Map;
+
+        if (_noStationWarned.Add((map, step.Site)))
+        {
+            logger.Warning(
+                "Shardfolk: {Name} ({Activity}): no {Needs} within {Range} tiles at {Location} on {Map} (waypoint {Site}). Check [BotCheckWaypoints",
+                Profile.Name, step.Description, step.Needs == BotStation.ForgeAndAnvil ? "forge and anvil" : "forge",
+                BotForges.UseRange, bot.Location, map?.Name, step.Site
+            );
+        }
+
+        Watch?.Add($"no {(step.Needs == BotStation.ForgeAndAnvil ? "forge and anvil" : "forge")} in range at {bot.Location}: waypoint {step.Site} blocked");
+        BlockGoal(map, step.Site);
+        AbortPlan();
+    }
+
     /// <summary>Throw away the rest of the plan so the job planner starts fresh next tick.</summary>
     private void AbortPlan()
     {
+        if (_current != null)
+        {
+            Watch?.Add($"dropped: '{_current.Description}'{(_plan.Count > 0 ? $" and {_plan.Count} more steps" : "")}");
+        }
+
         _plan.Clear();
         _current = null;
         _travelDoneAt = 0;
@@ -612,6 +786,8 @@ public sealed class BotBrain
     {
         if (_deadSince == 0)
         {
+            BotStats.Add(BotStat.Death);
+            Watch?.Add("died");
             _deadSince = Math.Max(1, Core.TickCount);
             Activity = "dead";
             AbortPlan();
@@ -624,6 +800,8 @@ public sealed class BotBrain
         }
 
         BotEconomy.ReviveAtHealer(bot, Profile);
+        BotStats.Add(BotStat.Revive);
+        Watch?.Add($"revived at {bot.Location}");
         _deadSince = 0;
         _pendingRescue = null; // Reviving moved it to a healer.
 
@@ -747,6 +925,7 @@ public sealed class BotBrain
 
                 var travelTiles = BotEconomy.Distance(bot.Location, _travelTo);
                 _travelDoneAt = Math.Max(1, Core.TickCount + (long)travelTiles * BotConfig.FarTravelMsPerTile);
+                BotStats.Add(BotStat.FastTravel);
                 _nextTravelSightCheck = Core.TickCount + TravelSightCheckMs;
             }
 
@@ -793,6 +972,7 @@ public sealed class BotBrain
                 return true;
             }
 
+            BotStats.Add(BotStat.WalkGiveUp);
             LogWalk(bot, "gave up (timeout)");
             AbortPlan(); // Took far too long: re-plan from scratch.
             return true;
@@ -828,6 +1008,7 @@ public sealed class BotBrain
     private void BeginWalk(PlayerMobile bot, Point3D goal)
     {
         ResetWalk();
+        BotStats.Add(BotStat.WalkStarted);
         _hasWalk = true;
         _walkGoal = goal;
         _walkFrom = bot.Location;
@@ -888,20 +1069,73 @@ public sealed class BotBrain
             return false;
         }
 
+        var result = "arrived (fast travel)";
+
         if (!BotPopulator.TryFindSpot(map, step.Target.X, step.Target.Y, step.Target.Z, Math.Max(1, step.Range), out var spot, bot) &&
             !BotPopulator.TryFindNearestSpot(map, step.Target, Math.Max(2, step.Range), out spot, bot))
         {
-            // Nowhere to stand at the goal - e.g. a waypoint now inside a mountain.
-            // Never teleport into it; drop the plan and let the planner pick again.
-            BadGoal(step.Target, map);
-            AbortPlan();
-            PauseFor(TimeSpan.FromSeconds(10));
-            return true;
+            // Other mobiles count as blockers, so a busy mine or bank can fill every tile in
+            // range. Stand as far out as a walk would accept (CloseEnough) rather than fail.
+            if (BotPopulator.TryFindNearestSpot(map, step.Target, step.Range + 3, out spot, bot))
+            {
+                result = "arrived (fast travel, goal crowded)";
+            }
+            else if (StandableIgnoringMobiles(map, step.Target, step.Range + 3))
+            {
+                // Crowded, not broken: avoid it for a while so the planner picks another one.
+                BlockGoal(map, step.Target);
+                LogWalk(bot, "blocked (goal crowded)");
+                AbortPlan();
+                PauseFor(TimeSpan.FromSeconds(10));
+                return true;
+            }
+            else
+            {
+                // Nowhere to stand at the goal - e.g. a waypoint now inside a mountain.
+                // Never teleport into it; drop the plan and let the planner pick again.
+                BadGoal(step.Target, map);
+                AbortPlan();
+                PauseFor(TimeSpan.FromSeconds(10));
+                return true;
+            }
         }
 
         bot.MoveToWorld(spot, map);
-        Arrived(bot, "arrived (fast travel)");
+        Arrived(bot, result);
         return true;
+    }
+
+    /// <summary>Whether any tile within <paramref name="radius"/> of the goal would fit a mobile if no mobile stood there.</summary>
+    private static bool StandableIgnoringMobiles(Map map, Point3D goal, int radius)
+    {
+        for (var dx = -radius; dx <= radius; dx++)
+        {
+            for (var dy = -radius; dy <= radius; dy++)
+            {
+                var x = goal.X + dx;
+                var y = goal.Y + dy;
+
+                if (x < 0 || y < 0 || x >= map.Width || y >= map.Height)
+                {
+                    continue;
+                }
+
+                if (map.CanFit(x, y, goal.Z, 16, false, false))
+                {
+                    return true;
+                }
+
+                // Sloped ground: the tile's own height, if it is near the goal's.
+                var landZ = map.GetAverageZ(x, y);
+
+                if (Math.Abs(landZ - goal.Z) <= 15 && map.CanFit(x, y, landZ, 16, false, false))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -914,6 +1148,7 @@ public sealed class BotBrain
         _travelApproach = false;
         _walkedSinceSeen = true;
         _path = null;
+        BotStats.Add(BotStat.FastTravelCancelled);
         LogWalk(bot, "fast-travel cancelled (bot watched)");
     }
 
@@ -1022,6 +1257,7 @@ public sealed class BotBrain
 
     private void Arrived(PlayerMobile bot, string result)
     {
+        BotStats.Add(BotStat.WalkFinished);
         _giveUps = 0;
         LogWalk(bot, result);
         ResetWalk();
@@ -1126,6 +1362,8 @@ public sealed class BotBrain
             return WalkResult.CloseEnough;
         }
 
+        BotStats.Add(BotStat.WalkGiveUp);
+
         // A watched bot stuck on the way to a far goal doesn't need the direct route, only a
         // way out of sight, from where it fast-travels.
         if (!_escapingSight && CanEscapeSight(bot, goal))
@@ -1165,6 +1403,7 @@ public sealed class BotBrain
             _sidestepping = true;
             _legOnRoute = false;
             SetLeg(bot, side);
+            BotStats.Add(BotStat.Sidestep);
             LogWalk(bot, "sidestep");
             return WalkResult.Walking;
         }
@@ -1183,6 +1422,7 @@ public sealed class BotBrain
 
     private void SetLeg(PlayerMobile bot, Point3D leg)
     {
+        Watch?.Add($"leg {_walkLegs + 1}: {bot.Location} -> {leg}{(_legOnRoute ? " (road)" : "")}{(_sidestepping ? " (sidestep)" : "")}");
         _legTarget = leg;
         _path = new PathFollower(bot, leg) { Mover = (d, _) => StepOrOpenDoor(bot, d) };
         _bestDist = BotEconomy.Distance(bot.Location, leg);
@@ -1471,6 +1711,7 @@ public sealed class BotBrain
         {
             case RouteOutcome.Found:
                 {
+                    BotStats.Add(BotStat.RoutePlanned);
                     _route = plan.Nodes;
                     _routeGraph = graph;
                     _routeNext = 0;
@@ -1489,11 +1730,13 @@ public sealed class BotBrain
                 }
             case RouteOutcome.DifferentPieces:
                 {
+                    BotStats.Add(BotStat.RouteFailed);
                     LogWalk(bot, "no route (different pieces)");
                     break;
                 }
             default:
                 {
+                    BotStats.Add(BotStat.RouteFailed);
                     LogWalk(bot, $"no route ({plan.Outcome}, {plan.Expanded} expanded)");
                     break;
                 }
@@ -1729,7 +1972,9 @@ public sealed class BotBrain
     }
 
     /// <summary>Blocks <paramref name="goal"/>, and the NPC the current step walks to, if any.</summary>
-    private void BlockGoal(Map map, Point3D goal) =>
+    private void BlockGoal(Map map, Point3D goal)
+    {
+        BotStats.Add(BotStat.GoalBlocked);
         _blocked.Add(
             new BlockedGoal(
                 map,
@@ -1738,9 +1983,12 @@ public sealed class BotBrain
                 Core.TickCount + BotConfig.WalkBlockMinutes * 60000L
             )
         );
+    }
 
     private void LogWalk(PlayerMobile bot, string result)
     {
+        Watch?.Add($"walk: {result}");
+
         if (!BotConfig.WalkLog)
         {
             return;
@@ -1759,10 +2007,20 @@ public sealed class BotBrain
         }
     }
 
-    // ---- Queries (spatial queries only - never iterate World.Mobiles) ---------------
+    // ---- Queries (never iterate World.Mobiles) --------------------------------------
+    // Player checks go through BotManager.OnlinePlayers, not a range scan: there are few
+    // players and many bots, so a short list beats walking map sectors full of bots.
 
     /// <summary>Could a real player see this spot (one within BotConfig.PlayerSightRange)?</summary>
     private static bool PlayerSees(Map map, Point3D location) => PlayersWithin(map, location, BotConfig.PlayerSightRange);
+
+    /// <summary>
+    /// Is <paramref name="m"/> a real player (one with a client) on <paramref name="map"/>
+    /// within <paramref name="range"/> tiles of <paramref name="location"/>? The same square
+    /// that map.GetMobilesInRange covers.
+    /// </summary>
+    private static bool InRangeOnline(PlayerMobile m, Map map, Point3D location, int range) =>
+        m.NetState != null && !m.Deleted && m.Map == map && BotEconomy.Distance(location, m.Location) <= Math.Max(0, range);
 
     /// <summary>Where the nearest real player within <paramref name="range"/> tiles of this spot stands.</summary>
     private static bool TryNearestPlayer(Map map, Point3D location, int range, out Point3D player)
@@ -1776,9 +2034,9 @@ public sealed class BotBrain
 
         var best = int.MaxValue;
 
-        foreach (var m in map.GetMobilesInRange<PlayerMobile>(location, range))
+        foreach (var m in BotManager.OnlinePlayers)
         {
-            if (m.NetState == null)
+            if (!InRangeOnline(m, map, location, range))
             {
                 continue;
             }
@@ -1803,10 +2061,9 @@ public sealed class BotBrain
             return false;
         }
 
-        // Real players have a NetState; bots do not.
-        foreach (var m in map.GetMobilesInRange<PlayerMobile>(location, range))
+        foreach (var m in BotManager.OnlinePlayers)
         {
-            if (m.NetState != null)
+            if (InRangeOnline(m, map, location, range))
             {
                 return true;
             }
@@ -1954,9 +2211,10 @@ public sealed class BotBrain
             return;
         }
 
-        foreach (var m in map.GetMobilesInRange<PlayerMobile>(bot.Location, BotConfig.GreetRange))
+        foreach (var m in BotManager.OnlinePlayers)
         {
-            if (m.NetState == null || !m.Alive || m.Hidden || WasGreeted(m.Serial, now) || !bot.CanSee(m) || !bot.InLOS(m))
+            if (!InRangeOnline(m, map, bot.Location, BotConfig.GreetRange) || !m.Alive || m.Hidden ||
+                WasGreeted(m.Serial, now) || !bot.CanSee(m) || !bot.InLOS(m))
             {
                 continue;
             }
@@ -1980,6 +2238,8 @@ public sealed class BotBrain
 
     private void Greet(PlayerMobile bot, PlayerMobile player)
     {
+        BotStats.Add(BotStat.Greeting);
+        Watch?.Add($"greets {player.Name}");
         var greeting = GreetingReplies[Utility.Random(GreetingReplies.Length)];
         var name = player.Name ?? "";
         var space = name.IndexOf(' ');
@@ -2113,6 +2373,8 @@ public sealed class BotBrain
         var bot = Body;
         _nextReplyAt = Core.TickCount + BotConfig.ReplyCooldownSeconds * 1000L;
         BotManager.NoteAnswer(speaker, bot);
+        BotStats.Add(BotStat.ChatAnswered);
+        Watch?.Add($"heard {speaker.Name}: {text}");
 
         // Party companions keep facing where their add-on points them.
         if (!IsControlled && _current?.Kind != StepKind.Walk)
@@ -2160,11 +2422,20 @@ public sealed class BotBrain
         if (BotChat.SameLine(reply, heard))
         {
             logger.Debug("LLM reply rejected (echoes the player): {Text}", reply);
+            BotStats.Add(BotStat.LlmFiltered);
             reply = null;
         }
 
         // LLM failed, timed out or its reply was dropped -> a canned line so the bot isn't silent.
-        reply ??= CannedReply(heard);
+        var canned = reply == null;
+
+        if (canned)
+        {
+            BotStats.Add(BotStat.CannedReply);
+            reply = CannedReply(heard);
+        }
+
+        Watch?.Add($"says{(canned ? " (canned)" : "")}: {reply}");
 
         // Fake typing time so the answer isn't instant.
         var delay = TimeSpan.FromMilliseconds(Math.Min(reply.Length * BotConfig.TypingMsPerChar, 6000));

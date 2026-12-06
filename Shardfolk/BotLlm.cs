@@ -77,6 +77,7 @@ public static class BotLlm
         {
             if (Core.TickCount - _backoffUntil < 0)
             {
+                BotStats.Add(BotStat.LlmBackoff);
                 onReply(null);
                 return;
             }
@@ -92,12 +93,17 @@ public static class BotLlm
     {
         string reply = null;
         string error = null;
+        var timedOut = false;
 
         // If every slot is busy, drop the request instead of queueing stale chatter.
         // (Players expect an answer within seconds, not minutes.)
         if (!await Gate.WaitAsync(0).ConfigureAwait(false))
         {
-            Core.LoopContext.Post(() => onReply(null));
+            Core.LoopContext.Post(() =>
+            {
+                BotStats.Add(BotStat.LlmBusy);
+                onReply(null);
+            });
             return;
         }
 
@@ -134,6 +140,9 @@ public static class BotLlm
         catch (Exception ex)
         {
             error = ex.Message;
+
+            // HttpClient reports its Timeout as a cancelled task.
+            timedOut = ex is TaskCanceledException or TimeoutException;
         }
         finally
         {
@@ -146,6 +155,11 @@ public static class BotLlm
         // still alive? still near the speaker?) because the world moved on while we waited.
         Core.LoopContext.Post(() =>
         {
+            BotStats.Add(
+                error != null ? timedOut ? BotStat.LlmTimeout : BotStat.LlmFailed :
+                cleaned == null ? BotStat.LlmFiltered : BotStat.LlmOk
+            );
+
             if (error != null)
             {
                 OnRequestFailed(error);
