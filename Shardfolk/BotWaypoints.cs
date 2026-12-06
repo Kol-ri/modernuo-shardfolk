@@ -14,7 +14,7 @@
 //    [BotListWaypoints
 //    [BotRemoveWaypoint <number>             Number as shown by [BotListWaypoints
 //    [BotCheckWaypoints [fix]                Tests every waypoint on each facet it applies to;
-//                                            'fix' removes unusable ones (e.g. inside rock)
+//                                            'fix' removes unusable ones (inside rock, no forge)
 //
 //  Add "this" as a third word to limit the waypoint to your current facet. Otherwise a
 //  waypoint added on Felucca or Trammel is stored as "Both" and works on both, because mines
@@ -285,13 +285,15 @@ public static class BotWaypoints
                     continue;
                 }
 
-                if (Usable(w, map, ore, from))
+                var problem = Problem(w, map, ore, from);
+
+                if (problem == null)
                 {
                     good.Add(map);
                 }
                 else
                 {
-                    failed.Add(map.Name);
+                    failed.Add($"{map.Name} ({problem})");
                 }
             }
 
@@ -342,19 +344,32 @@ public static class BotWaypoints
     }
 
     /// <summary>
-    /// A waypoint works on a facet if a bot can stand at it (within 2 tiles), on its level (not
-    /// a roof), and walk away from there (<paramref name="walker"/> stands in for the bot), and,
-    /// for mines, rock is in reach.
+    /// Why a waypoint does not work on a facet, or null if it does: a bot must be able to stand
+    /// at it (within 2 tiles), on its level (not a roof), and walk away from there
+    /// (<paramref name="walker"/> stands in for the bot); a mine needs rock in reach, and a forge
+    /// a forge within <see cref="BotForges.WaypointRange"/>, so a bot arriving within its walk
+    /// range can smelt there.
     /// </summary>
-    private static bool Usable(Waypoint w, Map map, HarvestDefinition ore, Mobile walker)
+    private static string Problem(Waypoint w, Map map, HarvestDefinition ore, Mobile walker)
     {
         if (!BotPopulator.TryFindNearestSpot(map, w.Location, 2, out _, walker))
         {
-            return false;
+            return "nowhere to stand";
         }
 
-        return !w.Kind.Equals("Mine", StringComparison.OrdinalIgnoreCase) ||
-               BotAutoWaypoints.CountMineable(map, ore, w.X, w.Y, 2) > 0;
+        if (w.Kind.Equals("Mine", StringComparison.OrdinalIgnoreCase) &&
+            BotAutoWaypoints.CountMineable(map, ore, w.X, w.Y, 2) == 0)
+        {
+            return "no mineable ground";
+        }
+
+        if (w.Kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) &&
+            !BotForges.HasForgeNear(map, w.Location, BotForges.WaypointRange))
+        {
+            return $"no forge within {BotForges.WaypointRange} tile";
+        }
+
+        return null;
     }
 
     [Usage("BotClearWaypoints <Mine|Forge|Tree|Dungeon|Hangout|BuildSite>")]
@@ -400,6 +415,12 @@ public static class BotWaypoints
         if (kind == null)
         {
             gm.SendMessage($"Unknown kind. Use one of: {string.Join(", ", Kinds)}");
+            return;
+        }
+
+        if (kind == "Forge" && !BotForges.HasForgeNear(gm.Map, gm.Location, BotForges.WaypointRange))
+        {
+            gm.SendMessage(33, $"No forge within {BotForges.WaypointRange} tile of you: bots could not smelt here. Stand next to a forge (and an anvil, for smiths).");
             return;
         }
 

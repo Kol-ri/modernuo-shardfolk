@@ -135,7 +135,7 @@ The start-up log then shows `Shardfolk: add-on Shardfolk.Parties loaded`.
 4. `[BotPopulate 20` creates bots, or set `shardfolk.autoPopulateTarget` (one total) or
    `shardfolk.autoPopulateFacets` (a target per facet) to keep a population topped up at
    start-up.
-5. `[BotCheckWaypoints` reports waypoints bots cannot use; `[BotCheckWaypoints fix` removes
+5. `[BotCheckWaypoints` reports waypoints bots cannot use (and why); `[BotCheckWaypoints fix` removes
    or narrows them.
 
 ### Data files
@@ -772,9 +772,9 @@ once per kind of creature and master, and every gain is logged.
 | `[BotUnstick [range]` | GameMaster | Sends bots near you home. |
 | `[BotAddSpawn [radius]` | GameMaster | Adds your location as a spawn point. |
 | `[BotAddTownSpawns [radius]` | GameMaster | Adds a spawn point at every town on your facet. |
-| `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite): "Both" on Felucca or Trammel unless `this`, this facet only elsewhere. |
+| `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite): "Both" on Felucca or Trammel unless `this`, this facet only elsewhere. A Forge needs a forge within 1 tile of you. |
 | `[BotListWaypoints` / `[BotRemoveWaypoint <n>` / `[BotClearWaypoints <kind>` | GameMaster | Manage waypoints. |
-| `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint: a bot must be able to stand there (not on a roof) and walk away from it. |
+| `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint and says why one fails: a bot must be able to stand there (not on a roof) and walk away from it, a Mine needs mineable ground and a Forge a forge within 1 tile. `fix` removes failing ones (or limits a "Both" one to the facet where it works). |
 | `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart, and any back-off still running. `on` also ends a back-off, e.g. after starting the LLM server. |
 | `[BotDeleteFacet [confirm]` | Administrator | Deletes every bot, active or idle, on your facet. Without `confirm` it only counts. |
 | `[BotOrphans [delete]` | GameMaster (`delete`: Administrator) | Lists bot bodies with no profile (name, serial, location, facet, house owner). `delete` removes them, except house owners; refused if `bots.json` looks broken. |
