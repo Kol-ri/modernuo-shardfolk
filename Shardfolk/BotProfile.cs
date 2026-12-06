@@ -264,8 +264,7 @@ public static class BotProfileStore
         logger.Error(
             "Shardfolk: READ-ONLY: {Reason}. No bots run and bots.json is not written, so nothing is " +
             "overwritten. Stop the server, restore Data/Shardfolk/bots.json from a snapshot in " +
-            "Backups/Shardfolk (the one matching the world save you run; snapshots from before 2.0.0 are in " +
-            "Backups/PlayerBots) or repair it, then start again.",
+            "Backups/Shardfolk (the one matching the world save you run) or repair it, then start again.",
             reason
         );
     }

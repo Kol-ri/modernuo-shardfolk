@@ -1,6 +1,6 @@
 # modernuo-shardfolk
 
-Shardfolk (formerly PlayerBots): a player-bot module for ModernUO. It has no project file of its own: it is compiled as part
+Shardfolk: a player-bot module for ModernUO. It has no project file of its own: it is compiled as part
 of `UOContent.dll` from inside a ModernUO checkout, usually as the git submodule at
 `Projects/UOContent/Custom/Shardfolk`. Build, run and test it from that checkout, and
 follow ModernUO's own `CLAUDE.md` and `dev-docs/` (code standards, threading model) for
@@ -86,10 +86,13 @@ A release:
 Never move, delete or re-push an existing tag. A mistake in a release gets a new PATCH
 version, not a changed tag.
 
-## The PlayerBots name
+## Legacy names
 
-The module was called PlayerBots up to v1.7.0. Three places still name it on purpose, so
-shards set up before the rename keep working: `ShardfolkSettings` falls back to
-`playerBots.*` keys, `ShardfolkPaths` copies `Data/PlayerBots/` to `Data/Shardfolk/` once,
-and the start-up line says "(formerly PlayerBots)". Keep them unless a MAJOR release drops
-the upgrade path; the CHANGELOG entries for v1.7.0 and earlier keep the old names.
+Shards set up before 2.0.0 used an older module name, setting prefix and data folder. The
+upgrade path that still reads them (old setting keys when the `shardfolk.*` key is missing,
+and a one-time copy of the old data folder to `Data/Shardfolk/`) lives only in
+`Shardfolk/ShardfolkLegacy.cs`; the old name otherwise appears only in `CHANGELOG.md` entries
+for v2.0.0 and earlier and in the README appendix "Upgrading from versions before 2.0.0".
+Keep all three until a MAJOR release drops the upgrade path, and test it
+(`ShardfolkLegacyTests` in the shard). New code, comments, log lines and CHANGELOG entries
+use the name Shardfolk only.

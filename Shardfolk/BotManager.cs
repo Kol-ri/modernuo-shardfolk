@@ -289,7 +289,7 @@ public static class BotManager
         EventSink.Logout += OnLogout;
         EventSink.Disconnected += OnLogout;
 
-        logger.Information("Shardfolk {Version} loaded (formerly PlayerBots)", BotVersion.Version);
+        logger.Information("Shardfolk {Version} loaded", BotVersion.Version);
         logger.Information("Shardfolk: {Count} bots started", Brains.Count);
 
         // Now rather than on the first shopping trip, so the cost and the count are at start-up.
