@@ -96,6 +96,13 @@ public static class BotForges
         }
     }
 
+    /// <summary>Whether a forge and an anvil are both within <paramref name="range"/> of <paramref name="p"/> (see FindNear).</summary>
+    public static bool HasForgeAndAnvilNear(Map map, Point3D p, int range)
+    {
+        FindNear(map, p, range, out var forge, out var anvil);
+        return forge && anvil;
+    }
+
     /// <summary>Whether a forge is within <paramref name="range"/> of <paramref name="p"/> (see FindNear).</summary>
     public static bool HasForgeNear(Map map, Point3D p, int range)
     {

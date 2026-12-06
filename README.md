@@ -436,10 +436,12 @@ should be rare.
 Bots smelt and smith under the player rule: a forge within 2 tiles to smelt, a forge and an
 anvil within 2 tiles to smith (ModernUO's own blacksmithing check, line of sight included).
 Forge waypoints therefore sit within 1 tile of a forge, and bots walk to within 1 tile of the
-waypoint. A bot that reaches a Forge waypoint and finds no forge (or anvil) in reach drops the
-plan and avoids that waypoint for `walkBlockMinutes`, and the server log names the waypoint
-once: it then uses another forge, or banks or sells its ore, or goes on mining. It never
-smelts or smiths without a forge. `[BotStats` counts these as "no forge in range".
+waypoint itself (other kinds spread bots up to 2 tiles around theirs). Smiths only pick Forge
+waypoints with an anvil within 1 tile too. A bot that reaches a Forge waypoint and finds no
+forge (or anvil) in reach drops the plan and avoids that waypoint for `walkBlockMinutes`, and
+the server log names the waypoint once: it then uses another forge, or banks or sells its ore,
+or goes on mining. It never smelts or smiths without a forge. `[BotStats` counts these as
+"no forge in range".
 
 ### Job stats
 

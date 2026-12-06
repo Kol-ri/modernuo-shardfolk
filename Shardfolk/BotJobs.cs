@@ -435,12 +435,18 @@ public static class BotJobs
             return;
         }
 
-        // 3. Craft at a forge with an anvil, as a player must.
-        if (!FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
+        // 3. Craft at a forge with an anvil, as a player must. Forge waypoints need only a forge
+        // (enough to smelt), so a smith passes over those without an anvil in reach.
+        var map = bot.Map;
+
+        if (!FindWaypoint(
+                brain, bot, "Forge", p => !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange),
+                out var forge, out var allBlocked
+            ))
         {
             if (!allBlocked)
             {
-                WarnOnce(brain, "no Forge waypoint in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge and anvil");
+                WarnOnce(brain, "no Forge waypoint with an anvil in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge and anvil");
             }
 
             PlanSocialite(brain, bot, plan);
@@ -861,17 +867,27 @@ public static class BotJobs
     /// reach. <paramref name="allBlocked"/> is true when there are waypoints of that kind but
     /// every one is blocked for this bot.
     /// </summary>
-    private static bool FindWaypoint(BotBrain brain, PlayerMobile bot, string kind, out Point3D point, out bool allBlocked)
+    private static bool FindWaypoint(BotBrain brain, PlayerMobile bot, string kind, out Point3D point, out bool allBlocked) =>
+        FindWaypoint(brain, bot, kind, null, out point, out allBlocked);
+
+    /// <summary>
+    /// A waypoint of <paramref name="kind"/> this bot has not recently given up on. Waypoints
+    /// <paramref name="unsuitable"/> rejects (this bot can never use them) count as missing, so
+    /// <paramref name="allBlocked"/> is true only when suitable ones exist but all are blocked.
+    /// </summary>
+    private static bool FindWaypoint(
+        BotBrain brain, PlayerMobile bot, string kind, Predicate<Point3D> unsuitable, out Point3D point, out bool allBlocked
+    )
     {
         var map = bot.Map;
 
-        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), out point))
+        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p) || unsuitable?.Invoke(p) == true, out point))
         {
             allBlocked = false;
             return true;
         }
 
-        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, out _);
+        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, unsuitable, out _);
         return false;
     }
 

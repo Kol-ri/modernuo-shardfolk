@@ -228,8 +228,11 @@ public static class BotWaypoints
 
         var pick = candidates[Utility.Random(pool)].Wp;
 
-        // Spread bots out a little around the waypoint.
-        if (!BotPopulator.TryFindSpot(map, pick.X, pick.Y, pick.Z, 2, out point))
+        // Spread bots out a little around the waypoint. Not at a forge: its waypoint is within
+        // BotForges.WaypointRange of the forge and the walk ends within that of the waypoint, so
+        // any spread could leave the bot out of reach (the walk range spreads them instead).
+        if (kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) ||
+            !BotPopulator.TryFindSpot(map, pick.X, pick.Y, pick.Z, 2, out point))
         {
             point = pick.Location;
         }
