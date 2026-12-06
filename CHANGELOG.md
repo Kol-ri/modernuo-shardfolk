@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.3.0 (2026-12-06)
+
 - `[BotStats [reset]` (GameMaster): what the bots did in the last 60 minutes and since start-up:
   bots per facet, activity shares, walks, rescues, fast travel, road routes, chat and LLM,
   banking, think time, and the bots.json save times. New setting `statsLogMinutes` logs a
