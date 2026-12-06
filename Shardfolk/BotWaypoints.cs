@@ -360,8 +360,9 @@ public static class BotWaypoints
     /// Why a waypoint of <paramref name="kind"/> at <paramref name="p"/> does not work on a facet,
     /// or null if it does: a bot must be able to stand at it (within 2 tiles), on its level (not
     /// a roof), and walk away from there (<paramref name="walker"/> stands in for the bot); a mine
-    /// needs rock in reach, and a forge a forge within <see cref="BotForges.WaypointRange"/>, so a
-    /// bot arriving within its walk range can smelt there. [BotCheckWaypoints and
+    /// needs rock in reach, and a forge a workable forge (BotForges.HasWorkableForge: in sight, and a
+    /// walk of at most 3 steps away, not behind a wall) within <see cref="BotForges.WaypointRange"/>,
+    /// so a bot arriving within its walk range can smelt there. [BotCheckWaypoints and
     /// [BotAutoWaypoints both use it, so one never adds what the other removes.
     /// </summary>
     internal static string Problem(string kind, Map map, Point3D p, Mobile walker)
@@ -378,9 +379,9 @@ public static class BotWaypoints
         }
 
         if (kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) &&
-            !BotForges.HasForgeNear(map, p, BotForges.WaypointRange))
+            !BotForges.HasWorkableForge(map, p, BotForges.WaypointRange))
         {
-            return $"no forge within {BotForges.WaypointRange} tile";
+            return $"no forge within {BotForges.WaypointRange} tile on this side of a wall";
         }
 
         return null;
@@ -432,9 +433,9 @@ public static class BotWaypoints
             return;
         }
 
-        if (kind == "Forge" && !BotForges.HasForgeNear(gm.Map, gm.Location, BotForges.WaypointRange))
+        if (kind == "Forge" && !BotForges.HasWorkableForge(gm.Map, gm.Location, BotForges.WaypointRange))
         {
-            gm.SendMessage(33, $"No forge within {BotForges.WaypointRange} tile of you: bots could not smelt here. Stand next to a forge (and an anvil, for smiths).");
+            gm.SendMessage(33, $"No forge within {BotForges.WaypointRange} tile of you on your side of any wall: bots could not smelt here. Stand next to a forge (and an anvil, for smiths).");
             return;
         }
 

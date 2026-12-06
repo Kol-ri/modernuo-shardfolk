@@ -435,6 +435,12 @@ should be rare.
 
 Bots smelt and smith under the player rule: a forge within 2 tiles to smelt, a forge and an
 anvil within 2 tiles to smith (ModernUO's own blacksmithing check, line of sight included).
+On top of that the forge must be on the bot's side of any wall: a walk of at most 3 steps
+reaches a tile next to it. Line of sight alone passes diagonally between two wall corners and
+over counters; the walk does not. Walls, closed doors and furniture block it, other mobiles
+do not. Forge waypoints, `[BotAutoWaypoints`, `[BotCheckWaypoints`, `[BotAddWaypoint Forge`
+and the smelt and smith steps all use this same rule.
+
 Forge waypoints therefore sit within 1 tile of a forge, and bots walk to within 1 tile of the
 waypoint itself (other kinds spread bots up to 2 tiles around theirs). Smiths only pick Forge
 waypoints with an anvil within 1 tile too. A bot that reaches a Forge waypoint and finds no
@@ -775,9 +781,9 @@ once per kind of creature and master, and every gain is logged.
 | `[BotUnstick [range]` | GameMaster | Sends bots near you home. |
 | `[BotAddSpawn [radius]` | GameMaster | Adds your location as a spawn point. |
 | `[BotAddTownSpawns [radius]` | GameMaster | Adds a spawn point at every town on your facet. |
-| `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite): "Both" on Felucca or Trammel unless `this`, this facet only elsewhere. A Forge needs a forge within 1 tile of you. |
+| `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite): "Both" on Felucca or Trammel unless `this`, this facet only elsewhere. A Forge needs a forge within 1 tile of you, on your side of any wall. |
 | `[BotListWaypoints` / `[BotRemoveWaypoint <n>` / `[BotClearWaypoints <kind>` | GameMaster | Manage waypoints. |
-| `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint and says why one fails: a bot must be able to stand there (not on a roof) and walk away from it, a Mine needs mineable ground and a Forge a forge within 1 tile. `fix` removes failing ones (or limits a "Both" one to the facet where it works). |
+| `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint and says why one fails: a bot must be able to stand there (not on a roof) and walk away from it, a Mine needs mineable ground and a Forge a forge within 1 tile on its side of any wall (see "Forges"). `fix` removes failing ones (or limits a "Both" one to the facet where it works). |
 | `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart, and any back-off still running. `on` also ends a back-off, e.g. after starting the LLM server. |
 | `[BotDeleteFacet [confirm]` | Administrator | Deletes every bot, active or idle, on your facet. Without `confirm` it only counts. |
 | `[BotOrphans [delete]` | GameMaster (`delete`: Administrator) | Lists bot bodies with no profile (name, serial, location, facet, house owner). `delete` removes them, except house owners; refused if `bots.json` looks broken. |
