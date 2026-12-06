@@ -8,7 +8,8 @@
 //  facet's own world (entries are stored for that facet, never as "Both"):
 //
 //    Hangout  next to every Banker NPC
-//    Forge    next to every Blacksmith / Weaponsmith NPC (their shops have forges)
+//    Forge    within 1 tile of the forge nearest to each Blacksmith / Weaponsmith NPC
+//             (within ForgeSearchRadius; a smith with no forge nearby adds none)
 //    Mine     the nearest mineable mountain/cave tile to each banker and Miner NPC
 //    Dungeon  the entrance of every dungeon region that has one defined
 //
@@ -33,6 +34,9 @@ namespace Server.Shardfolk;
 public static class BotAutoWaypoints
 {
     private const int MineSearchRadius = 120; // How far from a town to look for mountains
+
+    // How far from a smith to look for its forge: a smithy, not the next town.
+    private const int ForgeSearchRadius = 30;
 
     // Of the 49 tiles in a 7x7 square, how many must be mineable to count as a mountainside.
     private const int MinMineableCluster = 20;
@@ -97,7 +101,8 @@ public static class BotAutoWaypoints
                     }
                 case Blacksmith or Weaponsmith:
                     {
-                        if (TryAddNear("Forge", m.Map, m.Location, $"{town} smithy", 15))
+                        if (BotForges.TryFindForgeSpot(m.Map, m.Location, ForgeSearchRadius, out var forgeSpot) &&
+                            BotWaypoints.AddIfNew("Forge", m.Map, forgeSpot, $"{town} smithy", 15))
                         {
                             forges++;
                         }

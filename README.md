@@ -778,7 +778,7 @@ once per kind of creature and master, and every gain is logged.
 | `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart, and any back-off still running. `on` also ends a back-off, e.g. after starting the LLM server. |
 | `[BotDeleteFacet [confirm]` | Administrator | Deletes every bot, active or idle, on your facet. Without `confirm` it only counts. |
 | `[BotOrphans [delete]` | GameMaster (`delete`: Administrator) | Lists bot bodies with no profile (name, serial, location, facet, house owner). `delete` removes them, except house owners; refused if `bots.json` looks broken. |
-| `[BotAutoWaypoints` | Administrator | Builds waypoints from the world. |
+| `[BotAutoWaypoints` | Administrator | Builds waypoints from the world: a hangout at each banker, a Forge waypoint within 1 tile of the forge nearest each smith (within 30 tiles), mines and dungeon entrances. Never adds one close to an existing waypoint of the same kind. |
 | `[BotRoads build [facet]` | Administrator | Builds the road graph of a facet (all facets in `facets` without one), reporting progress; see "Road graph". |
 | `[BotRoads info` / `[BotRoads route` / `[BotRoads tile` | GameMaster | What road graphs are loaded; the route from you to a target, shown with markers for 60 s; the land tile id and name under you. |
 | `[BotRetireFacet <facet>` | Administrator | Deletes a facet's bots, waypoints and spawn points. Retiring Felucca or Trammel limits "Both" entries to the other one. |
