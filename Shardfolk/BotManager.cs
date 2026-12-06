@@ -333,7 +333,7 @@ public static class BotManager
             return false;
         }
 
-        from.SendMessage(33, $"Shardfolk is read-only: {BotProfileStore.ReadOnlyReason}. See the server log.");
+        BotReply.Send(from, 33, $"Shardfolk is read-only: {BotProfileStore.ReadOnlyReason}. See the server log.");
         return true;
     }
 
@@ -615,13 +615,13 @@ public static class BotManager
 
         if (e.Length < 1)
         {
-            gm.SendMessage("Usage: [BotCreate <name> [job]");
+            BotReply.Send(gm, "Usage: [BotCreate <name> [job]");
             return;
         }
 
         if (Brains.Count >= BotConfig.MaxBots)
         {
-            gm.SendMessage($"Bot limit ({BotConfig.MaxBots}) reached.");
+            BotReply.Send(gm, $"Bot limit ({BotConfig.MaxBots}) reached.");
             return;
         }
 
@@ -632,7 +632,7 @@ public static class BotManager
         // A name with a space ("Hank Adams") would otherwise make "Adams" the job.
         if (template == null)
         {
-            gm.SendMessage($"Unknown job '{job}'. Jobs: {BotPopulator.JobNames}. Names are one word: [BotCreate <name> [job].");
+            BotReply.Send(gm, $"Unknown job '{job}'. Jobs: {BotPopulator.JobNames}. Names are one word: [BotCreate <name> [job].");
             return;
         }
 
@@ -641,13 +641,13 @@ public static class BotManager
 
         if (profile == null)
         {
-            gm.SendMessage("No spot near you that a bot could walk away from (inside a wall or a sealed nook?). Bot not created.");
+            BotReply.Send(gm, "No spot near you that a bot could walk away from (inside a wall or a sealed nook?). Bot not created.");
             return;
         }
 
         SaveProfiles();
 
-        gm.SendMessage($"Created bot {name} ({job}). To customise its persona, edit Data/Shardfolk/bots.json while the server is stopped (keep a copy: a JSON mistake makes the file unreadable).");
+        BotReply.Send(gm, $"Created bot {name} ({job}). To customise its persona, edit Data/Shardfolk/bots.json while the server is stopped (keep a copy: a JSON mistake makes the file unreadable).");
     }
 
     [Usage("BotPopulate <count> [here [radius]]")]
@@ -663,7 +663,7 @@ public static class BotManager
 
         if (e.Length < 1 || e.GetInt32(0) < 1)
         {
-            gm.SendMessage("Usage: [BotPopulate <count> [here [radius]]");
+            BotReply.Send(gm, "Usage: [BotPopulate <count> [here [radius]]");
             return;
         }
 
@@ -671,7 +671,7 @@ public static class BotManager
 
         if (count < 1)
         {
-            gm.SendMessage($"Bot limit ({BotConfig.MaxBots}) reached.");
+            BotReply.Send(gm, $"Bot limit ({BotConfig.MaxBots}) reached.");
             return;
         }
 
@@ -680,16 +680,16 @@ public static class BotManager
 
         var made = BotPopulator.Populate(count, here ? gm : null, radius);
 
-        gm.SendMessage($"Created {made} of {count} bots. Total now {BotCount}.");
+        BotReply.Send(gm, $"Created {made} of {count} bots. Total now {BotCount}.");
 
         if (!here && made == 0 && BotPopulator.SpawnPoints.Count == 0)
         {
-            gm.SendMessage("There are no spawn points yet: add them with [BotAddTownSpawns or [BotAddSpawn.");
+            BotReply.Send(gm, "There are no spawn points yet: add them with [BotAddTownSpawns or [BotAddSpawn.");
         }
 
         if (made < count)
         {
-            gm.SendMessage("Some spawn attempts failed (no valid tiles). Check spawnpoints.json or use [BotAddSpawn.");
+            BotReply.Send(gm, "Some spawn attempts failed (no valid tiles). Check spawnpoints.json or use [BotAddSpawn.");
         }
     }
 
@@ -699,7 +699,7 @@ public static class BotManager
     {
         var radius = e.Length > 0 ? Math.Clamp(e.GetInt32(0), 1, 50) : 10;
         BotPopulator.AddSpawnPoint(e.Mobile, radius, $"Added by {e.Mobile.Name}");
-        e.Mobile.SendMessage($"Spawn point added at {e.Mobile.Location} (radius {radius}). {BotPopulator.SpawnPoints.Count} total.");
+        BotReply.Send(e.Mobile, $"Spawn point added at {e.Mobile.Location} (radius {radius}). {BotPopulator.SpawnPoints.Count} total.");
     }
 
     // ---- Spawning (used by [BotCreate and BotPopulator) ------------------------------
@@ -805,26 +805,25 @@ public static class BotManager
 
         if (e.Length < 1)
         {
-            e.Mobile.SendMessage("Usage: [BotRetireFacet <facet>   e.g. [BotRetireFacet Felucca");
+            BotReply.Send(e.Mobile, "Usage: [BotRetireFacet <facet>   e.g. [BotRetireFacet Felucca");
             return;
         }
 
         var facet = e.GetString(0);
 
+        // Only a map's own name: Map.TryParse also takes numbers, which no entry is stored under.
+        if (!Map.TryParse(facet, null, out var retired) || retired == null || retired == Map.Internal ||
+            !retired.Name.Equals(facet, StringComparison.OrdinalIgnoreCase))
+        {
+            BotReply.Send(e.Mobile, 33, $"Unknown facet '{facet}'.");
+            return;
+        }
+
         // "Both" entries now point at the other facet of the pair, if bots live there.
         var other = BotConfig.OtherBothFacet(facet);
 
         // 1. Bots living on that facet.
-        var doomed = new List<(uint Serial, BotBrain Brain)>();
-        foreach (var (serial, brain) in Brains)
-        {
-            var body = brain.Body;
-            if (brain.Profile.HomeMap.Equals(facet, StringComparison.OrdinalIgnoreCase) ||
-                body?.Map?.Name.Equals(facet, StringComparison.OrdinalIgnoreCase) == true)
-            {
-                doomed.Add((serial, brain));
-            }
-        }
+        var doomed = BotsToRetire(facet);
 
         foreach (var (serial, brain) in doomed)
         {
@@ -862,11 +861,53 @@ public static class BotManager
 
         BotPopulator.SaveSpawnPoints();
 
-        e.Mobile.SendMessage(
+        BotReply.Send(
+            e.Mobile,
             66,
             $"{facet}: deleted {doomed.Count} bots, {wpRemoved} waypoints and {spRemoved} spawn points; " +
             $"{wpChanged} 'Both' waypoints now {other ?? "unchanged"}."
         );
+    }
+
+    /// <summary>The running bots [BotRetireFacet deletes: home on that facet, or standing on it.</summary>
+    internal static List<(uint Serial, BotBrain Brain)> BotsToRetire(string facet)
+    {
+        var doomed = new List<(uint Serial, BotBrain Brain)>();
+        foreach (var (serial, brain) in Brains)
+        {
+            var body = brain.Body;
+            if (brain.Profile.HomeMap.Equals(facet, StringComparison.OrdinalIgnoreCase) ||
+                body?.Map?.Name.Equals(facet, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                doomed.Add((serial, brain));
+            }
+        }
+
+        return doomed;
+    }
+
+    /// <summary>What [BotRetireFacet would delete on <paramref name="facet"/>: bots, waypoints, spawn points.</summary>
+    internal static (int Bots, int Waypoints, int SpawnPoints) RetireCounts(string facet)
+    {
+        var waypoints = 0;
+        foreach (var w in BotWaypoints.All)
+        {
+            if (w.Map.Equals(facet, StringComparison.OrdinalIgnoreCase))
+            {
+                waypoints++;
+            }
+        }
+
+        var spawnPoints = 0;
+        foreach (var s in BotPopulator.SpawnPoints)
+        {
+            if (s.Map.Equals(facet, StringComparison.OrdinalIgnoreCase))
+            {
+                spawnPoints++;
+            }
+        }
+
+        return (BotsToRetire(facet).Count, waypoints, spawnPoints);
     }
 
     [Usage("BotUnstick [range]")]
@@ -887,7 +928,7 @@ public static class BotManager
             }
         }
 
-        from.SendMessage(moved > 0 ? 66 : 0, $"Sent {moved} bot(s) within {range} tiles home.");
+        BotReply.Send(from, moved > 0 ? 66 : 0, $"Sent {moved} bot(s) within {range} tiles home.");
     }
 
     [Usage("BotResetFacet <facet> [confirm]")]
@@ -903,7 +944,7 @@ public static class BotManager
 
         if (e.Length < 1)
         {
-            from.SendMessage("Usage: [BotResetFacet <facet> [confirm]   e.g. [BotResetFacet Felucca");
+            BotReply.Send(from, "Usage: [BotResetFacet <facet> [confirm]   e.g. [BotResetFacet Felucca");
             return;
         }
 
@@ -919,7 +960,7 @@ public static class BotManager
 
         if (map == null || map == Map.Internal)
         {
-            from.SendMessage(33, $"Unknown facet '{e.GetString(0)}'.");
+            BotReply.Send(from, 33, $"Unknown facet '{e.GetString(0)}'.");
             return;
         }
 
@@ -953,12 +994,12 @@ public static class BotManager
 
         if (!confirm)
         {
-            from.SendMessage($"[BotResetFacet {facet}] would:");
-            from.SendMessage($"  remove {wpFacet} {facet} waypoints and {spFacet} {facet} spawn points (made for the old map);");
-            from.SendMessage($"  {bothTo}: {wpBoth} 'Both' waypoints and {spBoth} 'Both' spawn points;");
-            from.SendMessage($"  add spawn points at every {facet} town and rebuild its waypoints from its NPCs, mines and dungeons;");
-            from.SendMessage($"  give {bots.Count} bots a new home in those towns and move them there. No bots are deleted.");
-            from.SendMessage($"Run [BotResetFacet {facet} confirm to do it.");
+            BotReply.Send(from, $"[BotResetFacet {facet}] would:");
+            BotReply.Send(from, $"  remove {wpFacet} {facet} waypoints and {spFacet} {facet} spawn points (made for the old map);");
+            BotReply.Send(from, $"  {bothTo}: {wpBoth} 'Both' waypoints and {spBoth} 'Both' spawn points;");
+            BotReply.Send(from, $"  add spawn points at every {facet} town and rebuild its waypoints from its NPCs, mines and dungeons;");
+            BotReply.Send(from, $"  give {bots.Count} bots a new home in those towns and move them there. No bots are deleted.");
+            BotReply.Send(from, $"Run [BotResetFacet {facet} confirm to do it.");
             return;
         }
 
@@ -1013,18 +1054,18 @@ public static class BotManager
 
         SaveProfiles();
 
-        from.SendMessage(66, $"{facet} reset: {towns} town spawn points; {summary.ToLowerInvariant()}");
+        BotReply.Send(from, 66, $"{facet} reset: {towns} town spawn points; {summary.ToLowerInvariant()}");
 
         foreach (var line in skipped)
         {
-            from.SendMessage(33, line);
+            BotReply.Send(from, 33, line);
         }
 
-        from.SendMessage(66, $"{moved} of {bots.Count} bots moved to new homes. {wpBoth} 'Both' waypoints and {spBoth} 'Both' spawn points {bothTo}.");
+        BotReply.Send(from, 66, $"{moved} of {bots.Count} bots moved to new homes. {wpBoth} 'Both' waypoints and {spBoth} 'Both' spawn points {bothTo}.");
 
         if (towns == 0)
         {
-            from.SendMessage(33, $"No town regions found on {facet} - bots couldn't be moved. Are the new map's regions loaded?");
+            BotReply.Send(from, 33, $"No town regions found on {facet} - bots couldn't be moved. Are the new map's regions loaded?");
         }
     }
 
@@ -1052,7 +1093,7 @@ public static class BotManager
         }
 
         BotPopulator.SaveSpawnPoints();
-        e.Mobile.SendMessage($"Added {added} town spawn points on {map.Name}.");
+        BotReply.Send(e.Mobile, $"Added {added} town spawn points on {map.Name}.");
     }
 
     /// <summary>
@@ -1224,39 +1265,46 @@ public static class BotManager
 
     private static long ToMicroseconds(long ticks) => (long)(ticks * 1_000_000.0 / Stopwatch.Frequency);
 
+    /// <summary>What the first add-on with something to say reports about this bot, or null ([BotList, [Bots).</summary>
+    internal static string AddonText(BotBrain brain)
+    {
+        foreach (var addon in BotAddons.All)
+        {
+            var extra = addon.Describe(brain);
+
+            if (extra != null)
+            {
+                return extra;
+            }
+        }
+
+        return null;
+    }
+
     [Usage("BotList")]
     [Description("Lists all bots.")]
     private static void BotList_OnCommand(CommandEventArgs e)
     {
-        e.Mobile.SendMessage($"Shardfolk {BotVersion.Version}: {Brains.Count} bots:");
+        BotReply.Send(e.Mobile, $"Shardfolk {BotVersion.Version}: {Brains.Count} bots:");
 
         ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs);
-        e.Mobile.SendMessage(
+        BotReply.Send(
+            e.Mobile,
             $"Think, last minute: {calls} calls, {totalUs / 1000.0:F1} ms total, avg {(calls > 0 ? totalUs / calls : 0)} us, busiest second {worstSecondUs / 1000.0:F1} ms, slowest call {worstCallUs / 1000.0:F1} ms"
         );
 
         foreach (var brain in Brains.Values)
         {
             var body = brain.Body;
-            string extra = null;
-
-            foreach (var addon in BotAddons.All)
-            {
-                extra = addon.Describe(brain);
-
-                if (extra != null)
-                {
-                    break;
-                }
-            }
+            var extra = AddonText(brain);
 
             if (extra != null)
             {
-                e.Mobile.SendMessage($"  {brain.Profile.Name} ({brain.Profile.Job}) at {body?.Location} on {body?.Map} - {extra}");
+                BotReply.Send(e.Mobile, $"  {brain.Profile.Name} ({brain.Profile.Job}) at {body?.Location} on {body?.Map} - {extra}");
             }
             else
             {
-                e.Mobile.SendMessage($"  {brain.Profile.Name} ({brain.Profile.Job}) at {body?.Location} on {body?.Map}");
+                BotReply.Send(e.Mobile, $"  {brain.Profile.Name} ({brain.Profile.Job}) at {body?.Location} on {body?.Map}");
             }
         }
     }
@@ -1282,18 +1330,18 @@ public static class BotManager
                     }
                 default:
                     {
-                        e.Mobile.SendMessage("Usage: [BotLlm [on|off]");
+                        BotReply.Send(e.Mobile, "Usage: [BotLlm [on|off]");
                         return;
                     }
             }
         }
 
-        e.Mobile.SendMessage($"Bot LLM chat is {(BotConfig.LlmEnabled ? "on" : "off")} (until restart; default from shardfolk.llmEnabled).");
+        BotReply.Send(e.Mobile, $"Bot LLM chat is {(BotConfig.LlmEnabled ? "on" : "off")} (until restart; default from shardfolk.llmEnabled).");
 
         var backoff = BotLlm.BackoffSecondsLeft;
         if (BotConfig.LlmEnabled && backoff > 0)
         {
-            e.Mobile.SendMessage($"The LLM server failed: canned lines for {backoff} more seconds. [BotLlm on retries now.");
+            BotReply.Send(e.Mobile, $"The LLM server failed: canned lines for {backoff} more seconds. [BotLlm on retries now.");
         }
     }
 
@@ -1345,11 +1393,11 @@ public static class BotManager
         {
             if (named)
             {
-                from.SendMessage($"No active bot named {name}.");
+                BotReply.Send(from, $"No active bot named {name}.");
             }
             else
             {
-                from.SendMessage("There are no active bots in the world.");
+                BotReply.Send(from, "There are no active bots in the world.");
             }
 
             return;
@@ -1359,11 +1407,11 @@ public static class BotManager
 
         if (matches > 1 && named)
         {
-            from.SendMessage($"Moved to {best.Name} at {best.Location} on {best.Map} (the nearest of {matches} bots with that name).");
+            BotReply.Send(from, $"Moved to {best.Name} at {best.Location} on {best.Map} (the nearest of {matches} bots with that name).");
         }
         else
         {
-            from.SendMessage($"Moved to {best.Name} at {best.Location} on {best.Map}.");
+            BotReply.Send(from, $"Moved to {best.Name} at {best.Location} on {best.Map}.");
         }
     }
 
@@ -1378,7 +1426,7 @@ public static class BotManager
 
         if (e.Length < 1)
         {
-            e.Mobile.SendMessage("Usage: [BotDelete <name>");
+            BotReply.Send(e.Mobile, "Usage: [BotDelete <name>");
             return;
         }
 
@@ -1391,16 +1439,31 @@ public static class BotManager
                 continue;
             }
 
-            brain.Stop();
-            brain.Body?.Delete();
-            Brains.Remove(serial);
-            Profiles.Remove(brain.Profile);
-            SaveProfiles();
-            e.Mobile.SendMessage($"Deleted {name}.");
+            DeleteBot(serial);
+            BotReply.Send(e.Mobile, $"Deleted {name}.");
             return; // We modified the collection; stop enumerating.
         }
 
-        e.Mobile.SendMessage($"No bot named {name}.");
+        BotReply.Send(e.Mobile, $"No bot named {name}.");
+    }
+
+    /// <summary>
+    /// Deletes the running bot with this body serial, its body and profile, as [BotDelete does.
+    /// False if no running bot has that serial. It changes the brains: a caller enumerating them must stop right after.
+    /// </summary>
+    internal static bool DeleteBot(uint serial)
+    {
+        if (!Brains.TryGetValue(serial, out var brain))
+        {
+            return false;
+        }
+
+        brain.Stop();
+        brain.Body?.Delete();
+        Brains.Remove(serial);
+        Profiles.Remove(brain.Profile);
+        SaveProfiles();
+        return true;
     }
 
     /// <summary>
@@ -1440,26 +1503,17 @@ public static class BotManager
 
         if (map == null || map == Map.Internal)
         {
-            from.SendMessage("You must be on a facet.");
+            BotReply.Send(from, "You must be on a facet.");
             return;
         }
 
         var confirm = e.Length > 0 && e.GetString(0).Equals("confirm", StringComparison.OrdinalIgnoreCase);
 
-        // Dormant bots (over shardfolk.maxActive) have a profile and body but no brain, so
-        // walk the profiles rather than the brains.
-        var doomed = new List<(BotProfile Profile, Mobile Body)>();
-        foreach (var profile in Profiles)
-        {
-            if (World.FindMobile((Serial)profile.Serial) is { Deleted: false } body && body.Map == map)
-            {
-                doomed.Add((profile, body));
-            }
-        }
+        var doomed = BotsOnFacet(map);
 
         if (!confirm)
         {
-            from.SendMessage($"{doomed.Count} bots are on {map}. Type [BotDeleteFacet confirm to delete them.");
+            BotReply.Send(from, $"{doomed.Count} bots are on {map}. Type [BotDeleteFacet confirm to delete them.");
             return;
         }
 
@@ -1477,7 +1531,24 @@ public static class BotManager
         SaveProfiles();
 
         logger.Information("{Staff} deleted {Count} bots on {Map}", from.Name, doomed.Count, map);
-        from.SendMessage($"Deleted {doomed.Count} bots on {map}. {Profiles.Count} bots remain.");
+        BotReply.Send(from, $"Deleted {doomed.Count} bots on {map}. {Profiles.Count} bots remain.");
+    }
+
+    /// <summary>Every bot whose body stands on <paramref name="map"/>, dormant bots included ([BotDeleteFacet, [Bots).</summary>
+    internal static List<(BotProfile Profile, Mobile Body)> BotsOnFacet(Map map)
+    {
+        // Dormant bots (over shardfolk.maxActive) have a profile and body but no brain, so
+        // walk the profiles rather than the brains.
+        var doomed = new List<(BotProfile Profile, Mobile Body)>();
+        foreach (var profile in Profiles)
+        {
+            if (World.FindMobile((Serial)profile.Serial) is { Deleted: false } body && body.Map == map)
+            {
+                doomed.Add((profile, body));
+            }
+        }
+
+        return doomed;
     }
 
     // ---- Body creation ------------------------------------------------------------

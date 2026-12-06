@@ -109,6 +109,9 @@ public static class BotStats
 
     // Set on the world-save writer thread, read on the loop: an immutable array swapped whole.
     private static volatile SaveTime[] _saves = Array.Empty<SaveTime>();
+
+    /// <summary>The newest bots.json write at a world save, or null if none yet.</summary>
+    internal static SaveTime LastSave => _saves is { Length: > 0 } s ? s[0] : null;
     private const int SavesKept = 5;
 
     public static void Configure()
@@ -299,54 +302,65 @@ public static class BotStats
         if (e.Length > 0 && e.GetString(0).Equals("reset", StringComparison.OrdinalIgnoreCase))
         {
             Reset();
-            m.SendMessage("Shardfolk stats cleared.");
+            BotReply.Send(m, "Shardfolk stats cleared.");
             return;
         }
 
-        m.SendMessage($"Shardfolk {BotVersion.Version} stats, each as last 60 min / since start ({Since()}):");
-        m.SendMessage($"Bots: {BotManager.BotCount} ({FacetCounts()}); players online {BotManager.PlayersOnline}");
-        m.SendMessage($"Activity, last 60 min: {Shares(true)}");
-        m.SendMessage($"Activity, since start: {Shares(false)}");
-        m.SendMessage(
+        foreach (var line in ReportLines())
+        {
+            BotReply.Send(m, line);
+        }
+    }
+
+    /// <summary>The [BotStats report, one entry per line ([BotStats, [Bots).</summary>
+    internal static List<string> ReportLines()
+    {
+        var lines = new List<string>(20);
+
+        lines.Add($"Shardfolk {BotVersion.Version} stats, each as last 60 min / since start ({Since()}):");
+        lines.Add($"Bots: {BotManager.BotCount} ({FacetCounts()}); players online {BotManager.PlayersOnline}");
+        lines.Add($"Activity, last 60 min: {Shares(true)}");
+        lines.Add($"Activity, since start: {Shares(false)}");
+        lines.Add(
             $"Walks: started {Pair(BotStat.WalkStarted)}, finished {Pair(BotStat.WalkFinished)}, give-ups {Pair(BotStat.WalkGiveUp)}, sidesteps {Pair(BotStat.Sidestep)}, goal blocks {Pair(BotStat.GoalBlocked)}"
         );
-        m.SendMessage(
+        lines.Add(
             $"Rescues: deferred {Pair(BotStat.RescueDeferred)}, done {Pair(BotStat.RescueDone)}. Fast travel {Pair(BotStat.FastTravel)}, cancelled {Pair(BotStat.FastTravelCancelled)}. Road routes planned {Pair(BotStat.RoutePlanned)}, failed {Pair(BotStat.RouteFailed)}"
         );
-        m.SendMessage(
+        lines.Add(
             $"Chat: heard {Pair(BotStat.ChatHeard)}, answered {Pair(BotStat.ChatAnswered)}, greetings {Pair(BotStat.Greeting)}, canned {Pair(BotStat.CannedReply)}"
         );
-        m.SendMessage(
+        lines.Add(
             $"LLM: ok {Pair(BotStat.LlmOk)}, timeout {Pair(BotStat.LlmTimeout)}, failed {Pair(BotStat.LlmFailed)}, filtered {Pair(BotStat.LlmFiltered)}, back-off {Pair(BotStat.LlmBackoff)}, busy {Pair(BotStat.LlmBusy)}"
         );
-        m.SendMessage($"Deaths {Pair(BotStat.Death)}, revives {Pair(BotStat.Revive)}");
-        m.SendMessage(
+        lines.Add($"Deaths {Pair(BotStat.Death)}, revives {Pair(BotStat.Revive)}");
+        lines.Add(
             $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)}, player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}"
         );
-        m.SendMessage(
+        lines.Add(
             $"Pack full: smelting {Pair(BotStat.PackFullSmelt)}, sell trips {Pair(BotStat.PackFullUnload)}, bank trips {Pair(BotStat.PackFullBankTrip)}, no trip possible {Pair(BotStat.PackFullIdle)}; items deposited at a bank {Pair(BotStat.ItemsDepositedAtBank)}, banked from afar (pack refused) {Pair(BotStat.ItemsBankedFromAfar)}, deleted (bank full too) {Pair(BotStat.ItemsDeleted)}; no forge in range {Pair(BotStat.NoForgeInRange)}"
         );
 
         BotManager.ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs, out var slowest);
-        m.SendMessage(
+        lines.Add(
             $"Think, last minute: {BotManager.BotCount} brains, {calls} calls, {totalUs / 1000.0:F1} ms, avg {(calls > 0 ? (double)totalUs / calls : 0):F1} us, busiest second {worstSecondUs / 1000.0:F1} ms, slowest call {worstCallUs / 1000.0:F1} ms"
         );
 
         if (slowest.Name != null)
         {
-            m.SendMessage($"  slowest: {slowest.Name} ({slowest.Job}), '{slowest.StepBefore}' -> '{slowest.StepAfter}'");
+            lines.Add($"  slowest: {slowest.Name} ({slowest.Job}), '{slowest.StepBefore}' -> '{slowest.StepAfter}'");
         }
 
         var saves = _saves;
 
         if (saves.Length == 0)
         {
-            m.SendMessage("bots.json: not written by a world save yet");
+            lines.Add("bots.json: not written by a world save yet");
         }
 
         foreach (var s in saves)
         {
-            m.SendMessage(
+            lines.Add(
                 $"bots.json at {s.At:HH:mm:ss}: {s.Profiles} profiles, copy {s.LoopMs:F1} ms on the loop, serialize+write {s.WriterMs:F1} ms off it{(s.Written ? "" : " (NOT written, see log)")}"
             );
         }
@@ -355,8 +369,10 @@ public static class BotStats
 
         if (dirtySince != null)
         {
-            m.SendMessage($"Bot changes since {dirtySince:HH:mm:ss} wait for the next world save");
+            lines.Add($"Bot changes since {dirtySince:HH:mm:ss} wait for the next world save");
         }
+
+        return lines;
     }
 
     private static void LogSummary()
@@ -395,11 +411,11 @@ public static class BotStats
         {
             if (_watched?.Watch == null)
             {
-                m.SendMessage("No bot is watched. Use [BotWatch <name>.");
+                BotReply.Send(m, "No bot is watched. Use [BotWatch <name>.");
                 return;
             }
 
-            m.SendMessage($"{_watched.Profile.Name} ({_watched.Profile.Job}), now '{_watched.Activity}', last decisions:");
+            BotReply.Send(m, $"{_watched.Profile.Name} ({_watched.Profile.Job}), now '{_watched.Activity}', last decisions:");
             _watched.Watch.SendTo(m);
             return;
         }
@@ -409,7 +425,7 @@ public static class BotStats
         if (arg.Equals("off", StringComparison.OrdinalIgnoreCase))
         {
             StopWatching();
-            m.SendMessage("Watch off.");
+            BotReply.Send(m, "Watch off.");
             return;
         }
 
@@ -417,15 +433,24 @@ public static class BotStats
 
         if (brain == null)
         {
-            m.SendMessage($"No bot named '{arg}'.");
+            BotReply.Send(m, $"No bot named '{arg}'.");
             return;
         }
 
+        Watch(brain);
+        BotReply.Send(m, $"Watching {brain.Profile.Name}. Use [BotWatch to see its last 20 decisions, [BotWatch off to stop.");
+    }
+
+    /// <summary>Starts recording <paramref name="brain"/>'s decisions, ending any other watch ([BotWatch, [Bots).</summary>
+    internal static void Watch(BotBrain brain)
+    {
         StopWatching();
         _watched = brain;
         brain.Watch = new BotWatchLog();
-        m.SendMessage($"Watching {brain.Profile.Name}. Use [BotWatch to see its last 20 decisions, [BotWatch off to stop.");
     }
+
+    /// <summary>The bot [BotWatch records, or null.</summary>
+    internal static BotBrain Watched => _watched;
 
     private static void StopWatching()
     {
@@ -465,13 +490,19 @@ public sealed class BotWatchLog
     {
         if (_count == 0)
         {
-            m.SendMessage("  (nothing yet)");
+            BotReply.Send(m, "  (nothing yet)");
             return;
         }
 
         for (var i = 0; i < _count; i++)
         {
-            m.SendMessage($"  {_lines[(_next - _count + i + Size) % Size]}");
+            BotReply.Send(m, $"  {Line(i)}");
         }
     }
+
+    /// <summary>How many decisions are kept (at most 20).</summary>
+    public int Count => _count;
+
+    /// <summary>The <paramref name="i"/>th kept decision, oldest first ([BotWatch, [Bots).</summary>
+    public string Line(int i) => _lines[(_next - _count + i + Size) % Size];
 }

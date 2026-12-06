@@ -173,16 +173,16 @@ public static class BotOrphans
 
         var unsafeReason = WhyUnsafeToDelete(orphans);
 
-        from.SendMessage($"{orphans.Count} orphan bot bodies:");
+        BotReply.Send(from, $"{orphans.Count} orphan bot bodies:");
 
         foreach (var m in orphans)
         {
-            from.SendMessage($"  {Describe(m)}");
+            BotReply.Send(from, $"  {Describe(m)}");
         }
 
         if (unsafeReason != null)
         {
-            from.SendMessage(33, $"These may not be real orphans and will not be deleted: {unsafeReason}.");
+            BotReply.Send(from, 33, $"These may not be real orphans and will not be deleted: {unsafeReason}.");
         }
 
         if (!delete || orphans.Count == 0 || unsafeReason != null)
@@ -192,12 +192,12 @@ public static class BotOrphans
 
         if (from.AccessLevel < AccessLevel.Administrator)
         {
-            from.SendMessage("Deleting orphans needs Administrator access.");
+            BotReply.Send(from, "Deleting orphans needs Administrator access.");
             return;
         }
 
         var (deleted, kept) = Delete(orphans);
         logger.Information("{Staff} deleted {Deleted} orphan bot bodies, kept {Kept} that own a house", from.Name, deleted, kept);
-        from.SendMessage($"Deleted {deleted} orphan bot bodies; kept {kept} that own a house.");
+        BotReply.Send(from, $"Deleted {deleted} orphan bot bodies; kept {kept} that own a house.");
     }
 }

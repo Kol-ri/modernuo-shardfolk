@@ -857,7 +857,7 @@ public static class BotRoads
                 {
                     if (from.AccessLevel < AccessLevel.Administrator)
                     {
-                        from.SendMessage("[BotRoads build needs Administrator access.");
+                        BotReply.Send(from, "[BotRoads build needs Administrator access.");
                         return;
                     }
 
@@ -867,7 +867,7 @@ public static class BotRoads
                     {
                         if (!Map.TryParse(e.GetString(1), null, out var map) || map == null || map == Map.Internal)
                         {
-                            from.SendMessage($"Unknown facet '{e.GetString(1)}'.");
+                            BotReply.Send(from, $"Unknown facet '{e.GetString(1)}'.");
                             return;
                         }
 
@@ -894,7 +894,7 @@ public static class BotRoads
                 }
             case "route":
                 {
-                    from.SendMessage("Target the spot to route to.");
+                    BotReply.Send(from, "Target the spot to route to.");
                     from.Target = new RouteTarget();
                     break;
                 }
@@ -905,7 +905,7 @@ public static class BotRoads
                 }
             default:
                 {
-                    from.SendMessage("Usage: [BotRoads build [facet] | info | route | tile");
+                    BotReply.Send(from, "Usage: [BotRoads build [facet] | info | route | tile");
                     break;
                 }
         }
@@ -913,7 +913,7 @@ public static class BotRoads
 
     private static void Info(Mobile from)
     {
-        from.SendMessage($"Road graph: {(BotConfig.RoadGraph ? "on" : "off (roadGraph false)")}, grid {BotConfig.RoadGridTiles}, road cost x{CostFactor:0.##}.");
+        BotReply.Send(from, $"Road graph: {(BotConfig.RoadGraph ? "on" : "off (roadGraph false)")}, grid {BotConfig.RoadGridTiles}, road cost x{CostFactor:0.##}.");
 
         var any = false;
 
@@ -921,23 +921,24 @@ public static class BotRoads
         {
             any = true;
             var share = g.NodeCount == 0 ? 0 : 100.0 * g.LargestPiece / g.NodeCount;
-            from.SendMessage($"{g.Map.Name}: {g.NodeCount} nodes, {g.EdgeCount} edges, {g.PieceCount} pieces (largest {g.LargestPiece}, {share:0.#}%), {g.UnlinkedWaypoints} unlinked waypoints.");
-            from.SendMessage(
+            BotReply.Send(from, $"{g.Map.Name}: {g.NodeCount} nodes, {g.EdgeCount} edges, {g.PieceCount} pieces (largest {g.LargestPiece}, {share:0.#}%), {g.UnlinkedWaypoints} unlinked waypoints.");
+            BotReply.Send(
+                from,
                 $"  {g.FileBytes / 1024} KB file, ~{g.MemoryBytes / 1024} KB memory, built {g.BuiltAt:yyyy-MM-dd HH:mm} UTC, {g.ActivePenalties} penalised edges."
             );
         }
 
         if (!any)
         {
-            from.SendMessage("No road graph loaded. [BotRoads build makes one.");
+            BotReply.Send(from, "No road graph loaded. [BotRoads build makes one.");
         }
 
         var avg = _searches == 0 ? 0 : _searchExpanded / _searches;
-        from.SendMessage($"Route searches since start-up: {_searches}, {avg} nodes expanded on average.");
+        BotReply.Send(from, $"Route searches since start-up: {_searches}, {avg} nodes expanded on average.");
 
         if (BotRoadsBuild.Status is { } status)
         {
-            from.SendMessage(status);
+            BotReply.Send(from, status);
         }
     }
 
@@ -953,7 +954,7 @@ public static class BotRoads
         var land = map.Tiles.GetLandTile(from.X, from.Y);
         var id = land.ID & 0x3FFF;
         var name = TileData.LandTable[id].Name;
-        from.SendMessage($"Land 0x{id:X4} '{name}', z {land.Z}: {(IsRoad(id) ? "road" : "not road")}.");
+        BotReply.Send(from, $"Land 0x{id:X4} '{name}', z {land.Z}: {(IsRoad(id) ? "road" : "not road")}.");
 
         if (For(map) is { } g)
         {
@@ -962,7 +963,8 @@ public static class BotRoads
             if (g.Nearest(from.Location, 64, -1, near, 1) > 0)
             {
                 var i = near[0];
-                from.SendMessage(
+                BotReply.Send(
+                    from,
                     $"Nearest node #{i} at {g.Point(i)}, {g.EdgeStart[i + 1] - g.EdgeStart[i]} edges, piece {g.Piece[i]}."
                 );
             }
@@ -987,7 +989,7 @@ public static class BotRoads
 
             if (For(map) == null)
             {
-                from.SendMessage("No road graph is loaded for this facet.");
+                BotReply.Send(from, "No road graph is loaded for this facet.");
                 return;
             }
 
@@ -1010,7 +1012,7 @@ public static class BotRoads
 
             if (plan.Outcome != RouteOutcome.Found)
             {
-                from.SendMessage($"No route: {plan.Outcome} (start node {plan.StartNode}, end node {plan.EndNode}), {plan.Expanded} expanded, {watch.Elapsed.TotalMilliseconds:0.0} ms.");
+                BotReply.Send(from, $"No route: {plan.Outcome} (start node {plan.StartNode}, end node {plan.EndNode}), {plan.Expanded} expanded, {watch.Elapsed.TotalMilliseconds:0.0} ms.");
                 return;
             }
 
@@ -1021,10 +1023,11 @@ public static class BotRoads
                 new RoadMarker(hue).MoveToWorld(g.Point(node), map);
             }
 
-            from.SendMessage(
+            BotReply.Send(
+                from,
                 $"Route: {plan.Nodes.Length} nodes, {plan.Steps} steps (cost {plan.Cost / 10.0:0.0}), {plan.Expanded} expanded, {watch.Elapsed.TotalMilliseconds:0.0} ms."
             );
-            from.SendMessage($"Start node {g.Point(plan.StartNode)}, end node {g.Point(plan.EndNode)}. Markers go in 60 s.");
+            BotReply.Send(from, $"Start node {g.Point(plan.StartNode)}, end node {g.Point(plan.EndNode)}. Markers go in 60 s.");
         }
     }
 }

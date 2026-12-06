@@ -10,7 +10,9 @@
 //    Hangout  next to every Banker NPC
 //    Forge    within 1 tile of the forge nearest to each Blacksmith / Weaponsmith NPC
 //             (within ForgeSearchRadius; a smith with no forge nearby adds none)
-//    Mine     the nearest mineable mountain/cave tile to each banker and Miner NPC
+//    Mine     the nearest mountainside to each banker and Miner NPC where a bot can stand on or
+//             next to mineable ground and walk there from the town (over the road graph, if
+//             the facet has one); unusable spots are passed over quietly
 //    Dungeon  the entrance of every dungeon region that has one defined
 //
 //  It needs a populated world (NPC vendors spawned). It never adds a duplicate close to
@@ -27,6 +29,7 @@ using System.Collections.Generic;
 using Server.Commands;
 using Server.Engines.Harvest;
 using Server.Mobiles;
+using Server.PathAlgorithms;
 using Server.Regions;
 
 namespace Server.Shardfolk;
@@ -40,6 +43,13 @@ public static class BotAutoWaypoints
 
     // Of the 49 tiles in a 7x7 square, how many must be mineable to count as a mountainside.
     private const int MinMineableCluster = 20;
+
+    // Mine candidates tested per town before giving up (each runs the stand and walk checks).
+    private const int MineCandidates = 40;
+
+    // Reachability over the road graph: nodes within this many tiles, this many tried.
+    private const int ReachSearchTiles = 24;
+    private const int ReachNodes = 6;
 
     // Don't place mines inside towns' guarded regions.
     private static readonly bool SkipTownRegions = true;
@@ -64,19 +74,19 @@ public static class BotAutoWaypoints
             }
             catch
             {
-                from.SendMessage($"Unknown facet '{name}' in BotConfig.Facets - skipped.");
+                BotReply.Send(from, $"Unknown facet '{name}' in BotConfig.Facets - skipped.");
             }
         }
 
         var skipped = new List<string>();
-        from.SendMessage(Generate(facets, from, skipped));
+        BotReply.Send(from, Generate(facets, from, skipped));
 
         foreach (var line in skipped)
         {
-            from.SendMessage(33, line);
+            BotReply.Send(from, 33, line);
         }
 
-        from.SendMessage("Check them with [BotListWaypoints. Build sites are not automatic.");
+        BotReply.Send(from, "Check them with [BotListWaypoints. Build sites are not automatic.");
     }
 
     /// <summary>
@@ -132,7 +142,7 @@ public static class BotAutoWaypoints
 
         foreach (var (map, loc, label) in mineSeeds)
         {
-            if (TryFindMine(map, loc, out var spot) && TryAdd("Mine", map, spot, $"Mine near {label}", 30, walker, skipped))
+            if (TryFindMine(map, loc, walker, out var spot) && TryAdd("Mine", map, spot, $"Mine near {label}", 30, walker, skipped))
             {
                 mines++;
             }
@@ -149,10 +159,24 @@ public static class BotAutoWaypoints
 
         BotWaypoints.SaveNow();
 
+        var noGraph = new List<string>();
+
+        foreach (var map in facets)
+        {
+            if (BotRoads.For(map) == null)
+            {
+                noGraph.Add(map.Name);
+            }
+        }
+
+        var reach = noGraph.Count > 0
+            ? $" No road graph on {string.Join(", ", noGraph)}: mines there are not checked for a walk from town ([BotRoads build first)."
+            : "";
+
         var skips = skipped.Count - skippedBefore;
         return skips > 0
-            ? $"Added {hangouts} hangouts, {forges} forges, {mines} mines, {dungeons} dungeons. Skipped {skips} spots [BotCheckWaypoints would reject:"
-            : $"Added {hangouts} hangouts, {forges} forges, {mines} mines, {dungeons} dungeons.";
+            ? $"Added {hangouts} hangouts, {forges} forges, {mines} mines, {dungeons} dungeons.{reach} Skipped {skips} spots [BotCheckWaypoints would reject:"
+            : $"Added {hangouts} hangouts, {forges} forges, {mines} mines, {dungeons} dungeons.{reach}";
     }
 
     /// <summary>Adds a waypoint on a free standing tile within a few steps of <paramref name="near"/>.</summary>
@@ -184,30 +208,112 @@ public static class BotAutoWaypoints
     }
 
     /// <summary>
-    /// Searches outward from a town for the nearest land tile the real Mining system accepts
-    /// (mountain / cave), and returns a standable tile next to it. Uses the same tile list as
-    /// player mining, so if you change what is mineable this follows automatically.
+    /// Searches outward from a town for a Mine spot: next to a mountainside the real Mining
+    /// system accepts (<see cref="IsMine"/>), with mineable ground on or next to the tile a bot
+    /// stands on, passing the shared check (<see cref="BotWaypoints.Problem"/>), and reachable on
+    /// foot from the town (<see cref="ReachableFromTown"/>). A candidate that fails is passed over
+    /// without a report, so one bad mountainside neither blocks the town's mine nor shows up as a
+    /// failure on every run. At most <see cref="MineCandidates"/> candidates are tested per town.
     /// </summary>
-    private static bool TryFindMine(Map map, Point3D from, out Point3D spot)
+    private static bool TryFindMine(Map map, Point3D from, Mobile walker, out Point3D spot)
     {
         var ore = Mining.System.OreAndStone;
+        var tested = 0;
 
         for (var r = 6; r <= MineSearchRadius; r += 3)
         {
             // Walk the edge of a square of "radius" r around the town.
             for (var i = -r; i <= r; i += 3)
             {
-                if (IsMine(map, ore, from.X + i, from.Y - r, out spot) ||
-                    IsMine(map, ore, from.X + i, from.Y + r, out spot) ||
-                    IsMine(map, ore, from.X - r, from.Y + i, out spot) ||
-                    IsMine(map, ore, from.X + r, from.Y + i, out spot))
+                if (TryMineAt(map, ore, from, walker, from.X + i, from.Y - r, ref tested, out spot) ||
+                    TryMineAt(map, ore, from, walker, from.X + i, from.Y + r, ref tested, out spot) ||
+                    TryMineAt(map, ore, from, walker, from.X - r, from.Y + i, ref tested, out spot) ||
+                    TryMineAt(map, ore, from, walker, from.X + r, from.Y + i, ref tested, out spot))
                 {
                     return true;
+                }
+
+                if (tested >= MineCandidates)
+                {
+                    spot = default;
+                    return false;
                 }
             }
         }
 
         spot = default;
+        return false;
+    }
+
+    private static bool TryMineAt(
+        Map map, HarvestDefinition ore, Point3D town, Mobile walker, int x, int y, ref int tested, out Point3D spot
+    )
+    {
+        if (tested >= MineCandidates || !IsMine(map, ore, x, y, out spot))
+        {
+            spot = default;
+            return false;
+        }
+
+        tested++;
+
+        return CountMineable(map, ore, spot.X, spot.Y, 1) > 0 &&
+               BotWaypoints.Problem("Mine", map, spot, walker) == null &&
+               ReachableFromTown(walker, map, town, spot);
+    }
+
+    /// <summary>
+    /// True if a bot could walk from <paramref name="town"/> to <paramref name="p"/>: each reaches a
+    /// road graph node by a short pathfinder walk, and those nodes are in the same connected piece
+    /// of the graph. True when the facet has no road graph (nothing to judge by; the summary says so).
+    /// </summary>
+    private static bool ReachableFromTown(Mobile walker, Map map, Point3D town, Point3D p)
+    {
+        var graph = BotRoads.For(map);
+
+        if (graph == null)
+        {
+            return true;
+        }
+
+        Span<int> near = stackalloc int[ReachNodes];
+        var alg = BitmapAStarAlgorithm.Instance;
+        var count = graph.Nearest(town, ReachSearchTiles, -1, near, ReachNodes);
+        Span<int> townPieces = stackalloc int[ReachNodes];
+        var pieces = 0;
+
+        for (var i = 0; i < count; i++)
+        {
+            var node = graph.Point(near[i]);
+
+            if (BotEconomy.Distance(town, node) <= 1 || alg.CheckCondition(walker, map, town, node) && alg.Find(walker, map, town, node)?.Length > 0)
+            {
+                townPieces[pieces++] = graph.Piece[near[i]];
+            }
+        }
+
+        if (pieces == 0)
+        {
+            return false;
+        }
+
+        count = graph.Nearest(p, ReachSearchTiles, -1, near, ReachNodes);
+
+        for (var i = 0; i < count; i++)
+        {
+            if (!townPieces[..pieces].Contains(graph.Piece[near[i]]))
+            {
+                continue;
+            }
+
+            var node = graph.Point(near[i]);
+
+            if (BotEconomy.Distance(node, p) <= 1 || alg.CheckCondition(walker, map, node, p) && alg.Find(walker, map, node, p)?.Length > 0)
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 

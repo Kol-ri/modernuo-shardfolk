@@ -229,6 +229,9 @@ public sealed class BotBrain
     /// <summary>Set by [BotWatch while this bot is watched; null otherwise, so nothing is recorded.</summary>
     internal BotWatchLog Watch;
 
+    /// <summary>True while the current step is time spent chatting (<see cref="BotStep.Social"/>).</summary>
+    public bool IsChatting => _current is { Social: true };
+
     /// <summary>What the bot is doing, for the [BotStats activity samples.</summary>
     public BotActivity CurrentActivity
     {

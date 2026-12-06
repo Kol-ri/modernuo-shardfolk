@@ -6,6 +6,20 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- `[Bots` (GameMaster): a staff control panel for every Shardfolk command, laid out like
+  `[Admin`, with pages for the overview, bots, waypoints and spawns, roads, stats and debug,
+  and admin (Administrators only). Buttons run the existing commands and show their reply;
+  deletes, retires, resets, clears and fixes ask first, naming the count. The Waypoints page lists
+  waypoints (Del, Go, #, Kind, Label, Location, Facet) and spawn points (Del, Go, #, Label,
+  Location, Facet, Radius) in columns, with kind and facet filters and paging. Road builds show
+  their progress; the "Build all" button names the facets it builds (those in `facets`, one after
+  the other). A '?' help on each page, and a README guide ("Staff panel ([Bots)").
+- `[BotAutoWaypoints` adds a Mine only where a bot can stand on or next to mineable ground and walk
+  there from the town (over the road graph, when the facet has one). A spot that fails is passed
+  over for the next one instead of ending the search, and is no longer reported on every run.
+- `[BotClearWaypoints` refuses an unknown kind and `[BotRetireFacet` a name that is not a
+  facet; no other command changes.
+
 ## v2.3.1 (2026-12-06)
 
 - Text only, no behaviour change: the start-up line is now `Shardfolk X.Y.Z loaded`, the

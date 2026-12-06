@@ -57,6 +57,9 @@ public static class BotRoadsBuild
 
     internal static string Status => _current?.Progress;
 
+    /// <summary>The last progress or result line of a build (the [Bots panel shows it when a build ends).</summary>
+    internal static string LastMessage { get; private set; }
+
     private static (int, int)[] BuildSpiral()
     {
         var list = new List<(int, int)> { (0, 0) };
@@ -83,13 +86,21 @@ public static class BotRoadsBuild
     {
         if (maps.Count == 0)
         {
-            staff?.SendMessage("No facet to build.");
+            if (staff != null)
+            {
+                BotReply.Send(staff, "No facet to build.");
+            }
+
             return;
         }
 
         if (_current != null)
         {
-            staff?.SendMessage($"A road graph build is already running: {_current.Progress}");
+            if (staff != null)
+            {
+                BotReply.Send(staff, $"A road graph build is already running: {_current.Progress}");
+            }
+
             return;
         }
 
@@ -119,11 +130,12 @@ public static class BotRoadsBuild
 
     private static void Tell(string text)
     {
+        LastMessage = text;
         logger.Information("Shardfolk: {Text}", text);
 
         if (_staff is { Deleted: false, NetState: not null })
         {
-            _staff.SendMessage(text);
+            BotReply.Send(_staff, text);
         }
     }
 
