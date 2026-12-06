@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.3.2 (2026-12-06)
+
 - `[Bots` (GameMaster): a staff control panel for every Shardfolk command, laid out like
   `[Admin`, with pages for the overview, bots, waypoints and spawns, roads, stats and debug,
   and admin (Administrators only). Buttons run the existing commands and show their reply;
