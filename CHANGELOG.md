@@ -6,6 +6,47 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- `[BotStats [reset]` (GameMaster): what the bots did in the last 60 minutes and since start-up:
+  bots per facet, activity shares, walks, rescues, fast travel, road routes, chat and LLM,
+  banking, think time, and the bots.json save times. New setting `statsLogMinutes` logs a
+  one-line summary every so many minutes (0 = off). `[BotList` shows the think time over the
+  last minute.
+- `[BotWatch <name>` / `[BotWatch` / `[BotWatch off` (GameMaster): records the last 20
+  decisions of one bot (plans, steps, walk legs and their results, chat).
+- `[GoBot [name]`: an optional name goes to that bot (the nearest one if several share it).
+- Player checks (sight, nearest player, greetings) use a list of online players instead of
+  range scans. New setting `resumeSpreadSeconds` (default 10): at start-up, and when the first
+  player logs in to an empty shard, bots resume over that many seconds instead of all at once;
+  a bot a player can see resumes at once.
+- Full packs: new setting `packFullPercent` (default 85). A bot over it stops gathering,
+  working and shopping: a miner smelts its ore first, then it sells its job's surplus, else
+  carries it and extra gold to a banker (deposits work within 12 tiles of the banker, as for
+  players), else hangs out. An item its pack refuses goes to its bank box, else is deleted;
+  both are counted in `[BotStats` and logged with the bot, item and pack weight.
+- bots.json is written only with world saves and at shutdown, in step with the bodies: the
+  profiles are copied on the world thread (reusing the copies from save to save) and
+  serialized and written on the world-save writer thread.
+- Fixed: at a crowded goal (10,000 bots at one mine) a fast-travelling bot dropped its plan as
+  "nowhere to stand" and replanned the same trip every 10 s, warning that the waypoint was
+  outdated. It now stands up to 3 tiles further out, else skips the goal for
+  `walkBlockMinutes`; only a goal unstandable without the mobiles is reported.
+- Fixed: bots smelted and smithed at any Forge waypoint, or anywhere at all with none in
+  range, through walls included. A smelt step now needs a forge within 2 tiles and a smithing
+  step a forge and an anvil (ModernUO's own check), and the forge must be on the bot's side of
+  any wall: a walk of at most 3 steps reaches a tile next to it. Without one the bot drops the
+  plan and avoids that waypoint for `walkBlockMinutes` (never a replan loop), and uses another
+  forge, the bank or other work; `[BotStats` counts "no forge in range". Forge picks are the
+  waypoint itself, not spread around it, and smiths only use Forge waypoints with an anvil.
+- Fixed: `[BotAutoWaypoints` put Forge waypoints next to smith NPCs, often nowhere near a
+  forge; they now go within 1 tile of the nearest real forge (within 30 tiles), preferring
+  one with an anvil. `[BotCheckWaypoints` says why each waypoint fails and `fix` removes Forge
+  waypoints with no workable forge within 1 tile; `[BotAddWaypoint Forge` refuses such a spot.
+  `[BotAutoWaypoints` (and `[BotResetFacet`) run the same check before adding any waypoint
+  and list the spots they skip, so auto no longer re-adds what `fix` removed.
+- Fixed: a bot whose body was deleted with `[remove` or `[Delete` stayed in the bot list (map
+  "(none)", counted toward `maxBots`) and in bots.json until the next start-up; it is now
+  removed with its profile at its next think, as `[BotDelete` does.
+
 ## v2.2.0 (2026-12-04)
 
 - Multi-facet: `"Both"` on waypoints and spawn points now means Felucca and Trammel only (those
