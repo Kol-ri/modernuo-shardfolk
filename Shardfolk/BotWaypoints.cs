@@ -57,6 +57,20 @@ public static class BotWaypoints
 
     public static readonly string[] Kinds = { "Mine", "Forge", "Tree", "Dungeon", "Hangout", "BuildSite" };
 
+    /// <summary>True if <paramref name="kind"/> is one of <see cref="Kinds"/> (any case).</summary>
+    public static bool IsKind(string kind)
+    {
+        foreach (var k in Kinds)
+        {
+            if (k.Equals(kind, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Hands a free house plot to a builder bot and REMOVES it from the list, so each plot is
     /// used once. Use "this" when adding BuildSite waypoints (see [BotAddWaypoint) so a plot
@@ -269,55 +283,14 @@ public static class BotWaypoints
         var from = e.Mobile;
         var fix = e.Length > 0 && e.GetString(0).Equals("fix", StringComparison.OrdinalIgnoreCase);
 
-        var facets = new List<Map>();
-        foreach (var name in BotConfig.Facets)
-        {
-            try
-            {
-                facets.Add(Map.Parse(name));
-            }
-            catch
-            {
-                // Unknown facet names are reported by [BotAutoWaypoints; skip here.
-            }
-        }
-
+        var unusable = FindUnusable(from);
         var toRemove = new List<Waypoint>();
-        int bad = 0, narrowed = 0;
+        var narrowed = 0;
 
-        for (var i = 0; i < All.Count; i++)
+        foreach (var (index, w, good, failed) in unusable)
         {
-            var w = All[i];
-            var good = new List<Map>();
-            var failed = new List<string>();
-
-            foreach (var map in facets)
-            {
-                if (!w.AppliesTo(map))
-                {
-                    continue;
-                }
-
-                var problem = Problem(w.Kind, map, w.Location, from);
-
-                if (problem == null)
-                {
-                    good.Add(map);
-                }
-                else
-                {
-                    failed.Add($"{map.Name} ({problem})");
-                }
-            }
-
-            if (failed.Count == 0)
-            {
-                continue;
-            }
-
-            bad++;
             var verdict = good.Count == 0 ? "remove" : $"keep on {good[0].Name} only";
-            from.SendMessage(33, $"{i}: {w.Kind} '{w.Label}' ({w.X},{w.Y},{w.Z}) [{w.Map}] unusable on {string.Join(", ", failed)} -> {verdict}");
+            BotReply.Send(from, 33, $"{index}: {w.Kind} '{w.Label}' ({w.X},{w.Y},{w.Z}) [{w.Map}] unusable on {failed} -> {verdict}");
 
             if (!fix)
             {
@@ -335,15 +308,17 @@ public static class BotWaypoints
             }
         }
 
+        var bad = unusable.Count;
+
         if (bad == 0)
         {
-            from.SendMessage(66, $"All {All.Count} waypoints are usable.");
+            BotReply.Send(from, 66, $"All {All.Count} waypoints are usable.");
             return;
         }
 
         if (!fix)
         {
-            from.SendMessage($"{bad} of {All.Count} waypoints have a problem. Run [BotCheckWaypoints fix to remove/narrow them.");
+            BotReply.Send(from, $"{bad} of {All.Count} waypoints have a problem. Run [BotCheckWaypoints fix to remove/narrow them.");
             return;
         }
 
@@ -353,7 +328,63 @@ public static class BotWaypoints
         }
 
         Save();
-        from.SendMessage(66, $"Removed {toRemove.Count} waypoints and limited {narrowed} to the facet where they work. {All.Count} left.");
+        BotReply.Send(from, 66, $"Removed {toRemove.Count} waypoints and limited {narrowed} to the facet where they work. {All.Count} left.");
+    }
+
+    /// <summary>
+    /// The waypoints that fail <see cref="Problem"/> on at least one listed facet they apply to:
+    /// their number, the facets where they work, and the failures ("Felucca (reason), ...").
+    /// [BotCheckWaypoints and the [Bots panel's fix count. <paramref name="walker"/> stands in for a bot.
+    /// </summary>
+    internal static List<(int Index, Waypoint W, List<Map> Good, string Failed)> FindUnusable(Mobile walker)
+    {
+        var facets = new List<Map>();
+        foreach (var name in BotConfig.Facets)
+        {
+            try
+            {
+                facets.Add(Map.Parse(name));
+            }
+            catch
+            {
+                // Unknown facet names are reported by [BotAutoWaypoints; skip here.
+            }
+        }
+
+        var result = new List<(int, Waypoint, List<Map>, string)>();
+
+        for (var i = 0; i < All.Count; i++)
+        {
+            var w = All[i];
+            var good = new List<Map>();
+            var failed = new List<string>();
+
+            foreach (var map in facets)
+            {
+                if (!w.AppliesTo(map))
+                {
+                    continue;
+                }
+
+                var problem = Problem(w.Kind, map, w.Location, walker);
+
+                if (problem == null)
+                {
+                    good.Add(map);
+                }
+                else
+                {
+                    failed.Add($"{map.Name} ({problem})");
+                }
+            }
+
+            if (failed.Count > 0)
+            {
+                result.Add((i, w, good, string.Join(", ", failed)));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -393,15 +424,22 @@ public static class BotWaypoints
     {
         if (e.Length < 1)
         {
-            e.Mobile.SendMessage("Usage: [BotClearWaypoints <Mine|Forge|Tree|Dungeon|Hangout|BuildSite>");
+            BotReply.Send(e.Mobile, "Usage: [BotClearWaypoints <Mine|Forge|Tree|Dungeon|Hangout|BuildSite>");
             return;
         }
 
         var kind = e.GetString(0);
+
+        if (!IsKind(kind))
+        {
+            BotReply.Send(e.Mobile, $"Unknown kind '{kind}'. Use one of: {string.Join(", ", Kinds)}");
+            return;
+        }
+
         var removed = All.RemoveAll(w => w.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase));
 
         Save();
-        e.Mobile.SendMessage($"Removed {removed} {kind} waypoint(s). {All.Count} left.");
+        BotReply.Send(e.Mobile, $"Removed {removed} {kind} waypoint(s). {All.Count} left.");
     }
 
     [Usage("BotAddWaypoint <Mine|Forge|Tree|Dungeon|Hangout|BuildSite> [label] [this]")]
@@ -412,7 +450,7 @@ public static class BotWaypoints
 
         if (e.Length < 1)
         {
-            gm.SendMessage("Usage: [BotAddWaypoint <Mine|Forge|Tree|Dungeon|Hangout> [label] [this]");
+            BotReply.Send(gm, "Usage: [BotAddWaypoint <Mine|Forge|Tree|Dungeon|Hangout> [label] [this]");
             return;
         }
 
@@ -429,13 +467,13 @@ public static class BotWaypoints
 
         if (kind == null)
         {
-            gm.SendMessage($"Unknown kind. Use one of: {string.Join(", ", Kinds)}");
+            BotReply.Send(gm, $"Unknown kind. Use one of: {string.Join(", ", Kinds)}");
             return;
         }
 
         if (kind == "Forge" && !BotForges.HasWorkableForge(gm.Map, gm.Location, BotForges.WaypointRange))
         {
-            gm.SendMessage(33, $"No forge within {BotForges.WaypointRange} tile of you on your side of any wall: bots could not smelt here. Stand next to a forge (and an anvil, for smiths).");
+            BotReply.Send(gm, 33, $"No forge within {BotForges.WaypointRange} tile of you on your side of any wall: bots could not smelt here. Stand next to a forge (and an anvil, for smiths).");
             return;
         }
 
@@ -454,7 +492,7 @@ public static class BotWaypoints
         });
 
         Save();
-        gm.SendMessage($"Added {kind} waypoint '{label}' at {gm.Location} ({stored}). {All.Count} total.");
+        BotReply.Send(gm, $"Added {kind} waypoint '{label}' at {gm.Location} ({stored}). {All.Count} total.");
     }
 
     [Usage("BotListWaypoints")]
@@ -463,15 +501,21 @@ public static class BotWaypoints
     {
         if (All.Count == 0)
         {
-            e.Mobile.SendMessage("No waypoints yet. Use [BotAddWaypoint.");
+            BotReply.Send(e.Mobile, "No waypoints yet. Use [BotAddWaypoint.");
             return;
         }
 
         for (var i = 0; i < All.Count; i++)
         {
-            var w = All[i];
-            e.Mobile.SendMessage($"{i}: {w.Kind} '{w.Label}' ({w.X},{w.Y},{w.Z}) {w.Map}");
+            BotReply.Send(e.Mobile, Describe(i));
         }
+    }
+
+    /// <summary>One [BotListWaypoints line: number (for [BotRemoveWaypoint), kind, label, location, facet.</summary>
+    internal static string Describe(int index)
+    {
+        var w = All[index];
+        return $"{index}: {w.Kind} '{w.Label}' ({w.X},{w.Y},{w.Z}) {w.Map}";
     }
 
     [Usage("BotRemoveWaypoint <number>")]
@@ -482,12 +526,12 @@ public static class BotWaypoints
 
         if (e.Length < 1 || index < 0 || index >= All.Count)
         {
-            e.Mobile.SendMessage("Usage: [BotRemoveWaypoint <number> (see [BotListWaypoints)");
+            BotReply.Send(e.Mobile, "Usage: [BotRemoveWaypoint <number> (see [BotListWaypoints)");
             return;
         }
 
         All.RemoveAt(index);
         Save();
-        e.Mobile.SendMessage("Removed.");
+        BotReply.Send(e.Mobile, "Removed.");
     }
 }

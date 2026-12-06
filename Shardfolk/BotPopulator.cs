@@ -929,6 +929,11 @@ public static class BotPopulator
     /// <summary>The job names bots can have, for messages: "socialite, crafter, ...".</summary>
     public static string JobNames => string.Join(", ", Array.ConvertAll(Jobs, j => j.Job));
 
+    private static string[] _jobList;
+
+    /// <summary>The job names, in template order (the [Bots panel's job picker).</summary>
+    internal static string[] JobList => _jobList ??= Array.ConvertAll(Jobs, j => j.Job);
+
     public static JobTemplate FindJob(string job)
     {
         foreach (var j in Jobs)

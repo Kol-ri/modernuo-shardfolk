@@ -57,6 +57,9 @@ public sealed class BotStep
     /// <summary>The waypoint the step works at: blocked for this bot if <see cref="Needs"/> is not met there.</summary>
     public Point3D Site;
 
+    /// <summary>A Wait spent chatting with whoever is around (the [Bots panel shows "Chatting").</summary>
+    public bool Social;
+
     public static BotStep WalkTo(string description, Map map, Point3D target, int range = 1) =>
         new() { Kind = StepKind.Walk, Description = description, Map = map, Target = target, Range = range };
 

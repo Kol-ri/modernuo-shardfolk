@@ -45,15 +45,15 @@ public static class BotChatTest
 
             if (actual == expected)
             {
-                from.SendMessage(0x44, $"PASS \"{text}\" {(expected ? "names" : "does not name")} {name}");
+                BotReply.Send(from, 0x44, $"PASS \"{text}\" {(expected ? "names" : "does not name")} {name}");
             }
             else
             {
                 failed++;
-                from.SendMessage(0x22, $"FAIL \"{text}\" should {(expected ? "name" : "not name")} {name}");
+                BotReply.Send(from, 0x22, $"FAIL \"{text}\" should {(expected ? "name" : "not name")} {name}");
             }
         }
 
-        from.SendMessage($"BotChatTest: {Cases.Length - failed} of {Cases.Length} passed.");
+        BotReply.Send(from, $"BotChatTest: {Cases.Length - failed} of {Cases.Length} passed.");
     }
 }

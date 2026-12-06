@@ -715,6 +715,7 @@ once per kind of creature and master, and every gain is logged.
 
 | Command | Access | What it does |
 |---|---|---|
+| `[Bots` | GameMaster | Opens the staff panel: every command below as a button, with the reply shown at the top. See "Staff panel ([Bots)" below. |
 | `[BotList` | GameMaster | Shows the Shardfolk version and lists active bots: job, location, facet. |
 | `[BotStats [reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, gold in and out, full-pack trips, think time (with the slowest bot of the last minute) and the last `bots.json` writes. `reset` clears the counters. |
 | `[BotWatch <name>` / `[BotWatch` / `[BotWatch off` | GameMaster | Records the last 20 decisions of one bot (plans, steps, walk legs and results, chat); `[BotWatch` shows them. One bot at a time; nothing is recorded for other bots. |
@@ -727,16 +728,108 @@ once per kind of creature and master, and every gain is logged.
 | `[BotAddSpawn [radius]` | GameMaster | Adds your location as a spawn point. |
 | `[BotAddTownSpawns [radius]` | GameMaster | Adds a spawn point at every town on your facet. |
 | `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite): "Both" on Felucca or Trammel unless `this`, this facet only elsewhere. A Forge needs a forge within 1 tile of you, on your side of any wall. |
-| `[BotListWaypoints` / `[BotRemoveWaypoint <n>` / `[BotClearWaypoints <kind>` | GameMaster | Manage waypoints. |
+| `[BotListWaypoints` / `[BotRemoveWaypoint <n>` / `[BotClearWaypoints <kind>` | GameMaster | Manage waypoints. An unknown kind is refused, with the list of kinds. |
 | `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint and says why one fails: a bot must be able to stand there (not on a roof) and walk away from it, a Mine needs mineable ground and a Forge a forge within 1 tile on its side of any wall (see "Forges"). `fix` removes failing ones (or limits a "Both" one to the facet where it works). |
 | `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart, and any back-off still running. `on` also ends a back-off, e.g. after starting the LLM server. |
 | `[BotDeleteFacet [confirm]` | Administrator | Deletes every bot, active or idle, on your facet. Without `confirm` it only counts. |
 | `[BotOrphans [delete]` | GameMaster (`delete`: Administrator) | Lists bot bodies with no profile (name, serial, location, facet, house owner). `delete` removes them, except house owners; refused if `bots.json` looks broken. |
-| `[BotAutoWaypoints` | Administrator | Builds waypoints from the world: a hangout at each banker, a Forge waypoint within 1 tile of the forge nearest each smith (within 30 tiles), mines and dungeon entrances. Never adds one close to an existing waypoint of the same kind, nor one `[BotCheckWaypoints` would reject (it runs the same check, and lists the spots it skipped with the reason). |
+| `[BotAutoWaypoints` | Administrator | Builds waypoints from the world: a hangout at each banker, a Forge waypoint within 1 tile of the forge nearest each smith (within 30 tiles), mines (the nearest mountainside to each banker and miner where a bot can stand on or next to mineable ground and walk there from the town, judged over the road graph when the facet has one; unusable spots are passed over without a report) and dungeon entrances. Never adds one close to an existing waypoint of the same kind, nor one `[BotCheckWaypoints` would reject (it runs the same check, and lists the spots it skipped with the reason). |
 | `[BotRoads build [facet]` | Administrator | Builds the road graph of a facet (all facets in `facets` without one), reporting progress; see "Road graph". |
 | `[BotRoads info` / `[BotRoads route` / `[BotRoads tile` | GameMaster | What road graphs are loaded; the route from you to a target, shown with markers for 60 s; the land tile id and name under you. |
-| `[BotRetireFacet <facet>` | Administrator | Deletes a facet's bots, waypoints and spawn points. Retiring Felucca or Trammel limits "Both" entries to the other one. |
+| `[BotRetireFacet <facet>` | Administrator | Deletes a facet's bots, waypoints and spawn points. Retiring Felucca or Trammel limits "Both" entries to the other one. A name that is not a facet is refused. |
 | `[BotResetFacet <facet> [confirm]` | Administrator | Rebuilds a replaced facet's waypoints and spawn points; keeps its bots. |
+
+## Staff panel ([Bots)
+
+`[Bots` (GameMaster) opens a panel for all the commands above, laid out like `[Admin`: pages
+down the left, the replies to the last button at the top, the page below. Every button runs the
+command named in brackets as if you had typed it, so the access check, the command log and the
+reply are the command's own. The reply shows at the top in yellow (red for a refusal), and the
+whole of it is in your journal; after a button the panel reopens on the same page. Each page has
+a **?** button (top right) with a short version of the text below.
+
+Buttons marked **Admin** here need Administrator access and are not shown to Game Masters; the
+`[BotChatTest` button is shown only with `devCommands`. Every button that deletes, removes,
+retires, resets, clears or fixes asks first, in a window that names how many things it affects;
+the action runs only if you answer Yes, and the panel checks your access again when you do.
+
+### Overview
+
+Bots active and dormant (over `maxActive`), with the `maxBots` and `maxActive` settings; bots per
+home facet against the `autoPopulateFacets` target; players online, and **Paused** (yes when
+`pauseWhenEmpty` is on and no one is online, so staff online count too); LLM chat state and any
+back-off; think time over the last minute; the last `bots.json` write at a world save and any
+changes still waiting for the next save. A red line means `bots.json` is read-only. **Refresh**
+redraws the page.
+
+### Bots
+
+- **Name / Job / Facet + Filter**: list only bots whose name contains, job starts with, or facet
+  starts with the text; **X** clears the filter. The list pages with the arrows at the bottom.
+- **New bot + job buttons + Create at my feet**: `[BotCreate <name> <job>`. The name is one word.
+- **Count, here, radius + Populate**: `[BotPopulate <count> [here [radius]]`.
+- **Range + Unstick**: `[BotUnstick [range]`.
+- The name, count, radius and range boxes and the "here" box empty after one of these runs, so a
+  second press does not repeat it by accident (a refused entry stays, to be corrected).
+- **Target a bot**: click a bot to open its page. Clicking anything else gets a polite refusal.
+- Each row: **Open** (the bot's page), **Go** (`[Go <serial>`, to that exact bot), **Watch** (as
+  `[BotWatch`, on that exact bot), **Delete** (as `[BotDelete`, on that exact bot; asks first).
+  Names can repeat, which is why these act on the bot rather than its name. **Doing** is one of
+  Walking, Working, Travelling (fast travel), Chatting, Fighting, Waiting (also paused) or Dead.
+
+**One bot** (from Open or Target a bot): where it is and its home, what it is doing, what an
+add-on reports, persona, chattiness and money limits. **Go**, **Watch** / **Watch off**, **Log to
+journal** (`[BotWatch`), **Delete** (asks first). While it is watched, its last decisions show on
+the page.
+
+### Waypoints and spawns
+
+- **Kind buttons + Label + this facet only + Add waypoint here**: `[BotAddWaypoint <kind> [label]
+  [this]`. "This facet only" needs a label, since the command reads `this` as the third word.
+- **Clear kind**: `[BotClearWaypoints <kind>` for the kind picked (asks first, with the count).
+- **Check all**: `[BotCheckWaypoints`. **Check and fix**: `[BotCheckWaypoints fix` (asks first,
+  with the number that fail).
+- **Auto** (Admin): `[BotAutoWaypoints`.
+- **Spawn radius + Add spawn here**: `[BotAddSpawn [radius]`. **Town radius + Add towns**:
+  `[BotAddTownSpawns [radius]`.
+- **Waypoints / Spawns** switch the list below. **Kind** (waypoints only) and **Facet + Filter** list
+  only entries whose kind or facet starts with the text ("Both" entries match Felucca and Trammel);
+  **X** clears the filter. Waypoint columns: Del, Go, #, Kind, Label, Location, Facet. Spawn-point
+  columns: Del, Go, #, Label, Location, Facet, Radius. # is the entry's number in the whole list (the
+  one `[BotListWaypoints` shows). **Del** removes it (asks first; for waypoints this is
+  `[BotRemoveWaypoint <n>`) and **Go** goes there. On your
+  own facet Go is `[Go x y z`; for a place on another facet the panel moves you there (logged).
+  "Both" means your facet if it is Felucca or Trammel, else the first listed one.
+
+### Roads
+
+- **Info**: `[BotRoads info`. **Route to a target**: `[BotRoads route` (target a spot).
+  **Tile under me**: `[BotRoads tile`.
+- **Build** (Admin): press **Build** next to a facet for `[BotRoads build <facet>`, or **Build all:
+  <facets>** for `[BotRoads build` (every facet in `facets`, which the button names; it builds them one
+  after the other). A build runs over a few minutes; while
+  it runs and the panel is open on this page, the progress shows at the top every 3 seconds, then
+  the result.
+
+### Stats and debug
+
+- The `[BotStats` report, in a scrolling box.
+- **Reset stats**: `[BotStats reset` (asks first).
+- **Chat name test**: `[BotChatTest` (only with `devCommands`).
+- **Find orphans**: lists bot bodies with no profile, paged. It scans every facet, so it runs only
+  when pressed.
+- **Delete orphans** (Admin): `[BotOrphans delete` (asks first, with the count; house owners are kept).
+
+### Admin (Administrators only)
+
+- **LLM** + **Status**: the button runs `[BotLlm off` when LLM chat is on and `[BotLlm on` when it
+  is off (until restart). The status shows any back-off; turning it on ends one.
+- **Delete every bot on my facet**: `[BotDeleteFacet confirm` (asks first, with the count of
+  active and dormant bots; nothing is deleted if you change facet before answering).
+- **Facet buttons + Retire**: `[BotRetireFacet <facet>` (asks first, with the bot, waypoint and
+  spawn-point counts).
+- **Reset: preview**: `[BotResetFacet <facet>`. **Reset**: `[BotResetFacet <facet> confirm` (asks
+  first, with the number of bots that move).
 
 ## Branches
 
