@@ -1290,14 +1290,17 @@ public static class BotManager
         }
     }
 
-    [Usage("GoBot")]
-    [Description("Teleports you to the nearest active bot (any facet if none is on yours).")]
+    [Usage("GoBot [name]")]
+    [Description("Teleports you to the named bot (the nearest one, if several share the name), or with no name to the nearest active bot (any facet if none is on yours).")]
     private static void GoBot_OnCommand(CommandEventArgs e)
     {
         var from = e.Mobile;
+        var name = e.ArgString.Trim();
+        var named = name.Length > 0;
         Mobile best = null;
         var bestDist = double.MaxValue;
         var bestSameMap = false;
+        var matches = 0;
 
         foreach (var brain in Brains.Values)
         {
@@ -1308,6 +1311,12 @@ public static class BotManager
                 continue;
             }
 
+            if (named && !brain.Profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            matches++;
             var sameMap = body.Map == from.Map;
 
             if (bestSameMap && !sameMap)
@@ -1327,12 +1336,28 @@ public static class BotManager
 
         if (best == null)
         {
-            from.SendMessage("There are no active bots in the world.");
+            if (named)
+            {
+                from.SendMessage($"No active bot named {name}.");
+            }
+            else
+            {
+                from.SendMessage("There are no active bots in the world.");
+            }
+
             return;
         }
 
         from.MoveToWorld(best.Location, best.Map);
-        from.SendMessage($"Moved to {best.Name} at {best.Location} on {best.Map}.");
+
+        if (matches > 1 && named)
+        {
+            from.SendMessage($"Moved to {best.Name} at {best.Location} on {best.Map} (the nearest of {matches} bots with that name).");
+        }
+        else
+        {
+            from.SendMessage($"Moved to {best.Name} at {best.Location} on {best.Map}.");
+        }
     }
 
     [Usage("BotDelete <name>")]
