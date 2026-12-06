@@ -997,7 +997,8 @@ public static class BotManager
         BotPopulator.SaveSpawnPoints();
 
         // 3. New waypoints from the new map's bankers, smiths, mountains and dungeons.
-        var summary = BotAutoWaypoints.Generate(new List<Map> { map });
+        var skipped = new List<string>();
+        var summary = BotAutoWaypoints.Generate(new List<Map> { map }, from, skipped);
 
         // 4. Rehome the bots in the new towns.
         var moved = 0;
@@ -1013,6 +1014,12 @@ public static class BotManager
         SaveProfiles();
 
         from.SendMessage(66, $"{facet} reset: {towns} town spawn points; {summary.ToLowerInvariant()}");
+
+        foreach (var line in skipped)
+        {
+            from.SendMessage(33, line);
+        }
+
         from.SendMessage(66, $"{moved} of {bots.Count} bots moved to new homes. {wpBoth} 'Both' waypoints and {spBoth} 'Both' spawn points {bothTo}.");
 
         if (towns == 0)

@@ -127,15 +127,26 @@ public static class BotWaypoints
     /// Adds a waypoint unless one of the same kind already exists within <paramref name="minGap"/>
     /// tiles on that facet. Does not save - call SaveNow() after a batch. Used by [BotAutoWaypoints.
     /// </summary>
-    internal static bool AddIfNew(string kind, Map map, Point3D p, string label, int minGap)
+    /// <summary>Whether a waypoint of <paramref name="kind"/> on this facet is within <paramref name="minGap"/> of <paramref name="p"/>.</summary>
+    internal static bool HasNear(string kind, Map map, Point3D p, int minGap)
     {
         foreach (var wp in All)
         {
             if (wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map) &&
                 BotEconomy.Distance(wp.Location, p) <= minGap)
             {
-                return false;
+                return true;
             }
+        }
+
+        return false;
+    }
+
+    internal static bool AddIfNew(string kind, Map map, Point3D p, string label, int minGap)
+    {
+        if (HasNear(kind, map, p, minGap))
+        {
+            return false;
         }
 
         All.Add(new Waypoint { Kind = kind, Map = map.Name, X = p.X, Y = p.Y, Z = p.Z, Label = label });
@@ -271,7 +282,6 @@ public static class BotWaypoints
             }
         }
 
-        var ore = Mining.System.OreAndStone;
         var toRemove = new List<Waypoint>();
         int bad = 0, narrowed = 0;
 
@@ -288,7 +298,7 @@ public static class BotWaypoints
                     continue;
                 }
 
-                var problem = Problem(w, map, ore, from);
+                var problem = Problem(w.Kind, map, w.Location, from);
 
                 if (problem == null)
                 {
@@ -347,27 +357,28 @@ public static class BotWaypoints
     }
 
     /// <summary>
-    /// Why a waypoint does not work on a facet, or null if it does: a bot must be able to stand
-    /// at it (within 2 tiles), on its level (not a roof), and walk away from there
-    /// (<paramref name="walker"/> stands in for the bot); a mine needs rock in reach, and a forge
-    /// a forge within <see cref="BotForges.WaypointRange"/>, so a bot arriving within its walk
-    /// range can smelt there.
+    /// Why a waypoint of <paramref name="kind"/> at <paramref name="p"/> does not work on a facet,
+    /// or null if it does: a bot must be able to stand at it (within 2 tiles), on its level (not
+    /// a roof), and walk away from there (<paramref name="walker"/> stands in for the bot); a mine
+    /// needs rock in reach, and a forge a forge within <see cref="BotForges.WaypointRange"/>, so a
+    /// bot arriving within its walk range can smelt there. [BotCheckWaypoints and
+    /// [BotAutoWaypoints both use it, so one never adds what the other removes.
     /// </summary>
-    private static string Problem(Waypoint w, Map map, HarvestDefinition ore, Mobile walker)
+    internal static string Problem(string kind, Map map, Point3D p, Mobile walker)
     {
-        if (!BotPopulator.TryFindNearestSpot(map, w.Location, 2, out _, walker))
+        if (!BotPopulator.TryFindNearestSpot(map, p, 2, out _, walker))
         {
             return "nowhere to stand";
         }
 
-        if (w.Kind.Equals("Mine", StringComparison.OrdinalIgnoreCase) &&
-            BotAutoWaypoints.CountMineable(map, ore, w.X, w.Y, 2) == 0)
+        if (kind.Equals("Mine", StringComparison.OrdinalIgnoreCase) &&
+            BotAutoWaypoints.CountMineable(map, Mining.System.OreAndStone, p.X, p.Y, 2) == 0)
         {
             return "no mineable ground";
         }
 
-        if (w.Kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) &&
-            !BotForges.HasForgeNear(map, w.Location, BotForges.WaypointRange))
+        if (kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) &&
+            !BotForges.HasForgeNear(map, p, BotForges.WaypointRange))
         {
             return $"no forge within {BotForges.WaypointRange} tile";
         }
