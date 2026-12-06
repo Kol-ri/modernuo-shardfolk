@@ -6,6 +6,12 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Text only, no behaviour change: the start-up line is now `Shardfolk X.Y.Z loaded`, the
+  read-only error names only `Backups/Shardfolk`, and the README moves the upgrade notes for
+  shards set up before 2.0.0 to an appendix, "Upgrading from versions before 2.0.0". Old
+  setting names and the old data folder are still read and copied as before; the start-up
+  warning now calls them "old pre-2.0 setting names".
+
 ## v2.3.0 (2026-12-06)
 
 - `[BotStats [reset]` (GameMaster): what the bots did in the last 60 minutes and since start-up:

@@ -5,9 +5,6 @@ real `PlayerMobile` characters that live in the world: they have jobs, walk betw
 towns, mines, forges and dungeons, trade with NPC and player vendors, die and get
 resurrected, and chat with nearby players, optionally through a local LLM (KoboldCpp).
 
-**Formerly PlayerBots.** Up to v1.7.0 this module was called PlayerBots
-(`Kol-ri/modernuo-playerbots`, which now redirects here). See "Upgrading from PlayerBots".
-
 ## Parts
 
 | Folder | What it does | Depends on |
@@ -214,58 +211,6 @@ To recover: stop the server, copy the snapshot taken with the world save you are
 (or the one you restore) to `Data/Shardfolk/bots.json`, and start it. Edit `bots.json` only
 while the server is stopped, and keep a copy: one JSON mistake makes the file unreadable.
 
-## Upgrading from PlayerBots
-
-v2.0.0 renamed the module. **Nothing has to be done**: an existing shard keeps its bots,
-profiles, waypoints, spawn points and settings.
-
-- **World save**: the module adds no types to it, so the save loads unchanged.
-- **Data**: on the first start, if `Distribution/Data/Shardfolk/` does not exist and
-  `Distribution/Data/PlayerBots/` does, the whole folder is copied across and the log says
-  so. `Data/PlayerBots/` is left untouched, as a backup, and is not read again. Profile
-  snapshots are written to `Distribution/Backups/Shardfolk/` from now on; older ones stay in
-  `Distribution/Backups/PlayerBots/`.
-- **Settings**: every `shardfolk.*` key falls back to the matching `playerBots.*` key, so an
-  old `modernuo.json` keeps working. While any old key is set, start-up logs one warning
-  listing them. A `shardfolk.*` key wins over its old one, which is then reported as ignored.
-- **Commands** are unchanged (`[BotList`, `[BotCreate`, ...).
-- **Code**: the namespace is now `Server.Shardfolk` and the folders are `Shardfolk/` and
-  `Shardfolk.Parties/`. Code of your own that uses the module needs `using Server.Shardfolk;`,
-  and the two ModernUO patches change in the same way (see below).
-
-To upgrade a shard that has the module as a submodule at
-`Projects/UOContent/Custom/PlayerBots`, with the server stopped and after backing up
-`Distribution/Saves` and `Distribution/Data/PlayerBots`:
-
-```sh
-git submodule set-url Projects/UOContent/Custom/PlayerBots https://github.com/Kol-ri/modernuo-shardfolk.git
-git -C Projects/UOContent/Custom/PlayerBots fetch origin
-git -C Projects/UOContent/Custom/PlayerBots checkout origin/main
-git mv Projects/UOContent/Custom/PlayerBots Projects/UOContent/Custom/Shardfolk
-git submodule sync
-sed -i 's/Server\.PlayerBots/Server.Shardfolk/; s/PlayerBots\.BotManager/Shardfolk.BotManager/; s/installed PlayerBots add-on/installed Shardfolk add-on/' \
-  Projects/UOContent/Mobiles/PlayerMobile.cs Projects/UOContent/Engines/Party/AddPartyTarget.cs "Projects/UOContent/Context Menus/AddToParty.cs"
-dotnet build Projects/Application/Application.csproj -c Release
-```
-
-(Or revert the old patches with `git apply -R` before the update and apply the new ones
-after it.) If you copied the module in instead, delete the old folder and copy the new one
-to `Projects/UOContent/Custom/Shardfolk`: two copies would both compile and both run.
-Other checkouts of your shard that pull this change keep the old folder (git says
-`unable to rmdir`) after `git submodule update --init`: delete it there too.
-Update your shard's `.gitignore` from `Data/PlayerBots` to `Data/Shardfolk` (see "Data files").
-
-The log then shows `Shardfolk 2.0.0 loaded (formerly PlayerBots)`.
-
-**Optional clean-up**, all of it with the server stopped (a running ModernUO can write
-`modernuo.json` back over your edit, and reads it only at start-up anyway):
-
-- Rename the `playerBots.*` keys in `modernuo.json` to `shardfolk.*`, same values (the
-  start-up warning lists them).
-- Keep `Distribution/Data/PlayerBots/` until 2.0.0 has run cleanly through several world
-  saves (each one writes a snapshot to `Distribution/Backups/Shardfolk/`); then delete it.
-  Delete `Distribution/Backups/PlayerBots/` when you no longer need its older snapshots.
-
 ## Uninstall
 
 The module adds no types to the world save: bot bodies are ordinary `PlayerMobile`s and
@@ -309,8 +254,8 @@ module back (with its `bots.json`), do step 1, and uninstall again.
 Every setting is optional. Add the ones you want to change to the `"settings"` block of
 `Distribution/Configuration/modernuo.json` (values are strings, like every ModernUO
 setting) and restart. The code only reads these keys, never writes them, so the file only
-holds what you override. Keys named `playerBots.*` (from before the rename) are still read; see
-"Upgrading from PlayerBots".
+holds what you override. Old setting names from before 2.0.0 are still read; see
+the appendix, "Upgrading from versions before 2.0.0".
 
 ```json
 "shardfolk.facets": "Trammel",
@@ -833,3 +778,56 @@ of the License.
 This program is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+## Appendix: Upgrading from versions before 2.0.0
+
+Up to v1.7.0 this module was called PlayerBots (`Kol-ri/modernuo-playerbots`, which now
+redirects here); v2.0.0 renamed it. **Nothing has to be done**: an existing shard keeps its bots,
+profiles, waypoints, spawn points and settings.
+
+- **World save**: the module adds no types to it, so the save loads unchanged.
+- **Data**: on the first start, if `Distribution/Data/Shardfolk/` does not exist and
+  `Distribution/Data/PlayerBots/` does, the whole folder is copied across and the log says
+  so. `Data/PlayerBots/` is left untouched, as a backup, and is not read again. Profile
+  snapshots are written to `Distribution/Backups/Shardfolk/` from now on; older ones stay in
+  `Distribution/Backups/PlayerBots/`.
+- **Settings**: every `shardfolk.*` key falls back to the matching `playerBots.*` key, so an
+  old `modernuo.json` keeps working. While any old key is set, start-up logs one warning
+  listing them. A `shardfolk.*` key wins over its old one, which is then reported as ignored.
+- **Commands** are unchanged (`[BotList`, `[BotCreate`, ...).
+- **Code**: the namespace is now `Server.Shardfolk` and the folders are `Shardfolk/` and
+  `Shardfolk.Parties/`. Code of your own that uses the module needs `using Server.Shardfolk;`,
+  and the two ModernUO patches change in the same way (the commands below).
+
+To upgrade a shard that has the module as a submodule at
+`Projects/UOContent/Custom/PlayerBots`, with the server stopped and after backing up
+`Distribution/Saves` and `Distribution/Data/PlayerBots`:
+
+```sh
+git submodule set-url Projects/UOContent/Custom/PlayerBots https://github.com/Kol-ri/modernuo-shardfolk.git
+git -C Projects/UOContent/Custom/PlayerBots fetch origin
+git -C Projects/UOContent/Custom/PlayerBots checkout origin/main
+git mv Projects/UOContent/Custom/PlayerBots Projects/UOContent/Custom/Shardfolk
+git submodule sync
+sed -i 's/Server\.PlayerBots/Server.Shardfolk/; s/PlayerBots\.BotManager/Shardfolk.BotManager/; s/installed PlayerBots add-on/installed Shardfolk add-on/' \
+  Projects/UOContent/Mobiles/PlayerMobile.cs Projects/UOContent/Engines/Party/AddPartyTarget.cs "Projects/UOContent/Context Menus/AddToParty.cs"
+dotnet build Projects/Application/Application.csproj -c Release
+```
+
+(Or revert the old patches with `git apply -R` before the update and apply the new ones
+after it.) If you copied the module in instead, delete the old folder and copy the new one
+to `Projects/UOContent/Custom/Shardfolk`: two copies would both compile and both run.
+Other checkouts of your shard that pull this change keep the old folder (git says
+`unable to rmdir`) after `git submodule update --init`: delete it there too.
+Update your shard's `.gitignore` from `Data/PlayerBots` to `Data/Shardfolk` (see "Data files").
+
+The log then shows `Shardfolk X.Y.Z loaded`, plus the warnings described above.
+
+**Optional clean-up**, all of it with the server stopped (a running ModernUO can write
+`modernuo.json` back over your edit, and reads it only at start-up anyway):
+
+- Rename the `playerBots.*` keys in `modernuo.json` to `shardfolk.*`, same values (the
+  start-up warning lists them).
+- Keep `Distribution/Data/PlayerBots/` until 2.0.0 has run cleanly through several world
+  saves (each one writes a snapshot to `Distribution/Backups/Shardfolk/`); then delete it.
+  Delete `Distribution/Backups/PlayerBots/` when you no longer need its older snapshots.
