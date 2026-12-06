@@ -6,6 +6,12 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Road graph builds keep one line per facet: when a build of one or more facets ends, the `[Bots`
+  Roads page lists each ("Felucca: done, 34,840 nodes, 2.9 s"), failed or skipped ones in red with
+  the reason, and the same lines go to the journal and the log. Before, only the last facet's
+  result was shown. A failed file save is reported instead of being overwritten by the "done"
+  line, and `facets` names that are not a map on the server are listed as skipped.
+
 ## v2.3.2 (2026-12-06)
 
 - `[Bots` (GameMaster): a staff control panel for every Shardfolk command, laid out like

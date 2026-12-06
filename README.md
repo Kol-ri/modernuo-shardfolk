@@ -808,8 +808,11 @@ the page.
 - **Build** (Admin): press **Build** next to a facet for `[BotRoads build <facet>`, or **Build all:
   <facets>** for `[BotRoads build` (every facet in `facets`, which the button names; it builds them one
   after the other). A build runs over a few minutes; while
-  it runs and the panel is open on this page, the progress shows at the top every 3 seconds, then
-  the result.
+  it runs and the panel is open on this page, the progress shows at the top every 3 seconds. When
+  it ends, the page lists every facet of that build, one line each: done with its node count and
+  time (e.g. "Felucca: done, 34,840 nodes, 2.9 s"), or in red, failed or skipped with the reason (a
+  name in `facets` that is not a map, a failed file save, or a facet after one that failed). The
+  same lines go to your journal and the server log.
 
 ### Stats and debug
 

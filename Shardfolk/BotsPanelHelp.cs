@@ -59,7 +59,9 @@ internal static class BotsPanelHelp
         "<B>Tile under me</B> [BotRoads tile]: the land tile and whether it counts as road.<BR>" +
         "<B>Build</B> (Admin) [BotRoads build facet]: press Build next to a facet to make or replace its road " +
         "graph, or 'Build all' for every facet in shardfolk.facets, which the button names. It runs in slices over a few minutes; " +
-        "while it runs and this page is open, the progress shows at the top every 3 seconds." + Common;
+        "while it runs and this page is open, the progress shows at the top every 3 seconds. When it ends, " +
+        "the page lists each facet of that build: done with its nodes and time, or in red, failed or skipped " +
+        "with the reason." + Common;
 
     private const string Stats =
         "<B>Stats and debug</B><BR>" +

@@ -862,6 +862,7 @@ public static class BotRoads
                     }
 
                     var maps = new List<Map>();
+                    List<string> skipped = null;
 
                     if (e.Length > 1)
                     {
@@ -881,10 +882,14 @@ public static class BotRoads
                             {
                                 maps.Add(map);
                             }
+                            else
+                            {
+                                (skipped ??= new List<string>()).Add(name);
+                            }
                         }
                     }
 
-                    BotRoadsBuild.Start(from, maps);
+                    BotRoadsBuild.Start(from, maps, skipped);
                     break;
                 }
             case "info":
