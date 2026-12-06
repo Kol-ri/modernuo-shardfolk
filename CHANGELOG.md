@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.3.3 (2026-12-06)
+
 - Road graph builds keep one line per facet: when a build of one or more facets ends, the `[Bots`
   Roads page lists each ("Felucca: done, 34,840 nodes, 2.9 s"), failed or skipped ones in red with
   the reason, and the same lines go to the journal and the log. Before, only the last facet's
