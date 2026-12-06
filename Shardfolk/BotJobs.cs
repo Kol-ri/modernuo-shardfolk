@@ -270,17 +270,13 @@ public static class BotJobs
         }
 
         // 2. Plenty of ore: smelt it at a forge.
-        if (ore >= BotConfig.OreToSmelt)
+        if (ore >= BotConfig.OreToSmelt && PlanSmelt(brain, bot, plan))
         {
-            if (!PlanSmelt(brain, bot, plan))
-            {
-                PlanSocialite(brain, bot, plan);
-            }
-
             return;
         }
 
-        // 3. Otherwise: go mining.
+        // 3. Otherwise, or with no forge in reach: go mining. A pack that fills up meanwhile
+        // goes to the bank (PlanFullPack).
         PlanMining(brain, bot, plan, BotConfig.MinerCyclesPerTrip);
     }
 
@@ -324,21 +320,26 @@ public static class BotJobs
         return true;
     }
 
-    /// <summary>Walk to a forge and turn all ore into ingots.</summary>
-    /// <summary>Plans smelting all ore at a forge. False (nothing planned) while every forge is out of reach.</summary>
+    /// <summary>
+    /// Plans walking to a Forge waypoint and smelting all ore there. False (nothing planned) if
+    /// no forge is in reach: none in range, or every one blocked. A bot never smelts without a
+    /// forge, as a player cannot.
+    /// </summary>
     private static bool PlanSmelt(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
-        if (FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
+        if (!FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
         {
-            plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, 2));
-        }
-        else if (allBlocked)
-        {
-            // Every forge is out of reach for now: don't smelt in the street, try again later.
+            if (!allBlocked)
+            {
+                WarnOnce(brain, "no Forge waypoint in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge");
+            }
+
             return false;
         }
 
-        plan.Enqueue(BotStep.Work(
+        plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, BotForges.WaypointRange));
+
+        var smelt = BotStep.Work(
             "smelting ore into ingots",
             8000,
             b => b.PlaySound(SoundAnvil),
@@ -351,7 +352,10 @@ public static class BotJobs
                     BotEconomy.GiveItem(b, new IronIngot(count));
                 }
             }
-        ));
+        );
+        smelt.Needs = BotStation.Forge;
+        smelt.Site = forge;
+        plan.Enqueue(smelt);
 
         return true;
     }
@@ -431,20 +435,23 @@ public static class BotJobs
             return;
         }
 
-        // 3. Craft at a forge.
-        if (FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
+        // 3. Craft at a forge with an anvil, as a player must.
+        if (!FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
         {
-            plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, 2));
-        }
-        else if (allBlocked)
-        {
+            if (!allBlocked)
+            {
+                WarnOnce(brain, "no Forge waypoint in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge and anvil");
+            }
+
             PlanSocialite(brain, bot, plan);
             return;
         }
 
+        plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, BotForges.WaypointRange));
+
         for (var i = 0; i < BotConfig.CrafterCyclesPerTrip; i++)
         {
-            plan.Enqueue(BotStep.Work(
+            var work = BotStep.Work(
                 "smithing at the forge",
                 BotConfig.WorkCycleSeconds * 1000,
                 b =>
@@ -453,7 +460,10 @@ public static class BotJobs
                     b.PlaySound(SoundAnvil);
                 },
                 CraftOne
-            ));
+            );
+            work.Needs = BotStation.ForgeAndAnvil;
+            work.Site = forge;
+            plan.Enqueue(work);
         }
     }
 

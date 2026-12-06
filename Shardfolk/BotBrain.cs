@@ -506,6 +506,12 @@ public sealed class BotBrain
             ResetWalk();
             Activity = _current.Description;
             Watch?.Add($"step: {_current.Kind} '{_current.Description}'");
+
+            if (!BotForges.CanUseHere(bot, _current.Needs))
+            {
+                NoStation(bot, _current);
+                return;
+            }
         }
 
         var step = _current;
@@ -728,6 +734,34 @@ public sealed class BotBrain
                 Profile.Name, Activity, target, map?.Name, map?.Name
             );
         }
+    }
+
+    // Work sites already reported as missing their forge (or anvil); game thread only.
+    private static readonly HashSet<(Map, Point3D)> _noStationWarned = new();
+
+    /// <summary>
+    /// A Work step that needs a forge (and anvil) started out of reach of one, as a player
+    /// could not work there either. The site is blocked for this bot for walkBlockMinutes, so
+    /// the planner picks another forge or, with none left, a bank trip or other work: the bot
+    /// returns at most once per block, never every few seconds.
+    /// </summary>
+    private void NoStation(PlayerMobile bot, BotStep step)
+    {
+        BotStats.Add(BotStat.NoForgeInRange);
+        var map = bot.Map;
+
+        if (_noStationWarned.Add((map, step.Site)))
+        {
+            logger.Warning(
+                "Shardfolk: {Name} ({Activity}): no {Needs} within {Range} tiles at {Location} on {Map} (waypoint {Site}). Check [BotCheckWaypoints",
+                Profile.Name, step.Description, step.Needs == BotStation.ForgeAndAnvil ? "forge and anvil" : "forge",
+                BotForges.UseRange, bot.Location, map?.Name, step.Site
+            );
+        }
+
+        Watch?.Add($"no {(step.Needs == BotStation.ForgeAndAnvil ? "forge and anvil" : "forge")} in range at {bot.Location}: waypoint {step.Site} blocked");
+        BlockGoal(map, step.Site);
+        AbortPlan();
     }
 
     /// <summary>Throw away the rest of the plan so the job planner starts fresh next tick.</summary>
