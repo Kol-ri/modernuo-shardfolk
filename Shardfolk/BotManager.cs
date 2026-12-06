@@ -1371,6 +1371,29 @@ public static class BotManager
         e.Mobile.SendMessage($"No bot named {name}.");
     }
 
+    /// <summary>
+    /// A running bot whose body was deleted some other way ([remove, [Delete, a script): drop
+    /// its brain and profile as [BotDelete does, so it is not counted or saved any more.
+    /// Called from the brain's own think (its timer), never while Brains is enumerated.
+    /// </summary>
+    internal static void ForgetDeletedBot(BotBrain brain)
+    {
+        var serial = brain.Profile.Serial;
+
+        if (!Brains.TryGetValue(serial, out var known) || known != brain)
+        {
+            return;
+        }
+
+        Brains.Remove(serial);
+        Profiles.Remove(brain.Profile);
+        SaveProfiles();
+        logger.Information(
+            "Shardfolk: {Name} ({Serial}): body deleted outside [BotDelete; bot and profile removed",
+            brain.Profile.Name, (Serial)serial
+        );
+    }
+
     [Usage("BotDeleteFacet [confirm]")]
     [Description("Deletes every bot (active and dormant) standing on your current facet. Waypoints and spawn points are kept. Without 'confirm' it only counts them.")]
     private static void BotDeleteFacet_OnCommand(CommandEventArgs e)

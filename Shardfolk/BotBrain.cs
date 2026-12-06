@@ -351,6 +351,7 @@ public sealed class BotBrain
         if (bot == null || bot.Deleted)
         {
             Stop();
+            BotManager.ForgetDeletedBot(this);
             return;
         }
 
