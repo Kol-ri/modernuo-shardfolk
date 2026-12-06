@@ -428,7 +428,8 @@ logged once.
 
 Nothing is dropped on the ground. If an item still does not fit in the pack, it goes to the
 bot's bank box from wherever it stands, and if that is full too it is deleted; `[BotStats`
-counts both, and they should be rare.
+counts both, and the log (and `[BotWatch`) names the bot, the item and the pack's load. Both
+should be rare.
 
 ### Forges
 

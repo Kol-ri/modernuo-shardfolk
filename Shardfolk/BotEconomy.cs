@@ -14,6 +14,7 @@
 using System;
 using System.Collections.Generic;
 using Server.Items;
+using Server.Logging;
 using Server.Mobiles;
 using Server.Multis;
 using Server.Multis.Deeds;
@@ -22,6 +23,8 @@ namespace Server.Shardfolk;
 
 public static class BotEconomy
 {
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotEconomy));
+
     // ---- 1. PLAYER VENDORS ------------------------------------------------------------
     //
     // The normal flow is: player double-clicks an item -> PlayerVendor.TryToBuy ->
@@ -332,15 +335,7 @@ public static class BotEconomy
             }
 
             gold.Delete();
-
-            if (Banker.Deposit(bot, stack))
-            {
-                BotStats.Add(BotStat.ItemsBankedFromAfar);
-            }
-            else
-            {
-                BotStats.Add(BotStat.ItemsDeleted);
-            }
+            PackRefused(bot, "Gold", stack, Banker.Deposit(bot, stack));
         }
     }
 
@@ -357,15 +352,40 @@ public static class BotEconomy
             return true;
         }
 
+        var name = item.GetType().Name;
+        var amount = item.Amount;
+
         if (bot.BankBox?.TryDropItem(bot, item, false) == true)
         {
-            BotStats.Add(BotStat.ItemsBankedFromAfar);
+            PackRefused(bot, name, amount, true);
             return true;
         }
 
-        BotStats.Add(BotStat.ItemsDeleted);
         item.Delete();
+        PackRefused(bot, name, amount, false);
         return false;
+    }
+
+    // Rare by design (README, "Full packs"): name the bot and the item, so a [BotStats count
+    // can be traced to its cause.
+    private static void PackRefused(PlayerMobile bot, string item, int amount, bool banked)
+    {
+        BotStats.Add(banked ? BotStat.ItemsBankedFromAfar : BotStat.ItemsDeleted);
+
+        var pack = bot.Backpack;
+        logger.Information(
+            "Shardfolk: {Name}: pack refused {Amount} {Item} (pack {Items}/{MaxItems} items, {Weight}/{MaxWeight} stones); {Result}",
+            bot.Name, amount, item, pack?.TotalItems ?? 0, pack?.MaxItems ?? 0, pack?.TotalWeight ?? 0, pack?.MaxWeight ?? 0,
+            banked ? "banked from afar" : "bank full too, deleted"
+        );
+
+        var watch = BotManager.GetBrain(bot)?.Watch;
+
+        if (watch != null)
+        {
+            var result = banked ? "banked from afar" : "bank full too, deleted";
+            watch.Add($"pack refused {amount} {item}: {result}");
+        }
     }
 
     // Banker.HandlesOnSpeech: "bank" works within 12 tiles of a banker.
