@@ -57,8 +57,14 @@ public static class BotRoadsBuild
 
     internal static string Status => _current?.Progress;
 
-    /// <summary>The last progress or result line of a build (the [Bots panel shows it when a build ends).</summary>
-    internal static string LastMessage { get; private set; }
+    // One line per facet of the run in progress: done, failed (with the reason) or skipped.
+    private static List<(bool Failed, string Text)> _run = new();
+
+    /// <summary>The per-facet lines of the last finished run (one facet or "build all"), oldest first.</summary>
+    internal static (bool Failed, string Text)[] LastSummary { get; private set; } = [];
+
+    /// <summary>When the last run finished (local time).</summary>
+    internal static DateTime LastSummaryAt { get; private set; }
 
     private static (int, int)[] BuildSpiral()
     {
@@ -82,7 +88,12 @@ public static class BotRoadsBuild
         return list.ToArray();
     }
 
-    public static void Start(Mobile staff, List<Map> maps)
+    /// <summary>
+    /// Builds the road graphs of <paramref name="maps"/> one after the other. <paramref name="skipped"/>
+    /// (optional) names facets asked for that are not maps on this server; they are listed in the
+    /// run's summary as skipped.
+    /// </summary>
+    public static void Start(Mobile staff, List<Map> maps, List<string> skipped = null)
     {
         if (maps.Count == 0)
         {
@@ -105,6 +116,15 @@ public static class BotRoadsBuild
         }
 
         _staff = staff;
+        _run = new List<(bool, string)>();
+
+        if (skipped != null)
+        {
+            foreach (var name in skipped)
+            {
+                _run.Add((true, $"{name}: skipped, not a facet on this server"));
+            }
+        }
 
         foreach (var map in maps)
         {
@@ -119,6 +139,7 @@ public static class BotRoadsBuild
         if (!_queue.TryDequeue(out var map))
         {
             _current = null;
+            FinishRun();
             _staff = null;
             return;
         }
@@ -128,9 +149,39 @@ public static class BotRoadsBuild
         Timer.DelayCall(TimeSpan.Zero, RunSlice);
     }
 
+    /// <summary>End of a run: keep its per-facet lines for the panel and send them to the staff member and the log.</summary>
+    private static void FinishRun()
+    {
+        LastSummary = _run.ToArray();
+        LastSummaryAt = DateTime.Now;
+
+        var staff = _staff is { Deleted: false, NetState: not null } ? _staff : null;
+
+        if (staff != null)
+        {
+            BotReply.Send(staff, $"Road graph build finished ({LastSummary.Length} facets):");
+        }
+
+        foreach (var (failed, text) in LastSummary)
+        {
+            if (failed)
+            {
+                logger.Warning("Shardfolk: road graph {Text}", text);
+            }
+            else
+            {
+                logger.Information("Shardfolk: road graph {Text}", text);
+            }
+
+            if (staff != null)
+            {
+                BotReply.Send(staff, failed ? 33 : 66, text);
+            }
+        }
+    }
+
     private static void Tell(string text)
     {
-        LastMessage = text;
         logger.Information("Shardfolk: {Text}", text);
 
         if (_staff is { Deleted: false, NetState: not null })
@@ -158,7 +209,13 @@ public static class BotRoadsBuild
         {
             logger.Error(ex, "Shardfolk: road graph build for {Map} failed", build.Map.Name);
             Tell($"Road graph build for {build.Map.Name} failed: {ex.Message}");
-            _queue.Clear();
+            _run.Add((true, $"{build.Map.Name}: failed, {ex.Message}"));
+
+            while (_queue.TryDequeue(out var rest))
+            {
+                _run.Add((true, $"{rest.Name}: skipped, the build of {build.Map.Name} failed"));
+            }
+
             Next();
             return;
         }
@@ -171,6 +228,7 @@ public static class BotRoadsBuild
 
         if (done)
         {
+            _run.Add((build.Failed, build.Summary));
             Next();
             return;
         }
@@ -183,6 +241,10 @@ public static class BotRoadsBuild
     {
         public Map Map { get; }
         public string Message { get; set; }
+
+        /// <summary>The run summary line, set when the build ends; Failed if the graph could not be saved.</summary>
+        public string Summary { get; private set; }
+        public bool Failed { get; private set; }
 
         private enum Phase { Nodes, Waypoints, Edges, WaypointEdges, Finish }
 
@@ -694,6 +756,7 @@ public static class BotRoadsBuild
             );
 
             long bytes;
+            string saveError = null;
 
             try
             {
@@ -702,7 +765,7 @@ public static class BotRoadsBuild
             catch (Exception ex)
             {
                 logger.Error(ex, "Shardfolk: could not save the road graph for {Map}", Map.Name);
-                Message = $"{Map.Name}: built, but saving failed ({ex.Message}); it is used until restart.";
+                saveError = ex.Message;
                 bytes = 0;
             }
 
@@ -718,6 +781,18 @@ public static class BotRoadsBuild
                 $"{graph.PieceCount} pieces, largest {graph.LargestPiece} ({share:0.#}%), {seconds:0.0} s " +
                 $"(busy {_busyMs / 1000:0.0} s in {_slices} slices, longest {_longestSliceMs:0.0} ms, {_longSlices} over {LongSliceMs:0} ms, {GC.CollectionCount(2) - _gen2Before} full GCs), " +
                 $"pathfinder runs {_pathRuns}, failed {_pathFailures} ({failedShare:0.#}%), file {bytes / 1024} KB, ~{graph.MemoryBytes / 1024} KB memory.";
+
+            if (saveError != null)
+            {
+                Message += $" Saving the file failed ({saveError}): it is used until restart.";
+                Failed = true;
+                Summary = $"{Map.Name}: built, {n:N0} nodes, {seconds:0.0} s, but not saved ({saveError}); used until restart";
+            }
+            else
+            {
+                Summary = $"{Map.Name}: done, {n:N0} nodes, {seconds:0.0} s";
+            }
+
             Progress = null;
 
             foreach (var line in _unlinked)

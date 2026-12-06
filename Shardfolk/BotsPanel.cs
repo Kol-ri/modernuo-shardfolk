@@ -938,23 +938,44 @@ public sealed class BotsPanel : DynamicGump
     {
         b.AddLabel(X0, 150, LabelHue, $"Road graph: {(BotConfig.RoadGraph ? "on" : "off (roadGraph false)")}");
 
-        Button(ref b, X0, 175, RoadsInfo, "Info");
-        Button(ref b, X0 + 130, 175, RoadsRoute, "Route to a target");
-        Button(ref b, X0 + 300, 175, RoadsTile, "Tile under me");
+        Button(ref b, X0, 172, RoadsInfo, "Info");
+        Button(ref b, X0 + 130, 172, RoadsRoute, "Route to a target");
+        Button(ref b, X0 + 300, 172, RoadsTile, "Tile under me");
+
+        var y = 205;
+
+        // The last finished build, one line per facet; failed or skipped ones in red with the reason.
+        var summary = BotRoadsBuild.LastSummary;
+
+        if (summary.Length > 0 && BotRoadsBuild.Status == null)
+        {
+            b.AddLabel(X0, y, GreenHue, $"Last build, finished {BotRoadsBuild.LastSummaryAt:HH:mm:ss}:");
+            y += 20;
+
+            foreach (var (failed, text) in summary)
+            {
+                b.AddLabelCropped(X0 + 10, y, ContentWidth - 10, 18, failed ? RedHue : LabelHue, text);
+                y += 18;
+            }
+
+            y += 8;
+        }
 
         if (!admin)
         {
             return;
         }
 
-        b.AddLabel(X0, 215, GreenHue, $"Build a road graph (Administrator). Press Build next to a facet:");
-        Label(ref b, X0, 235, "it makes or replaces that facet's graph; progress shows at the top.");
+        b.AddLabel(X0, y, GreenHue, "Build a road graph (Administrator). Press Build next to a facet:");
+        Label(ref b, X0, y + 20, "it makes or replaces that facet's graph; progress shows at the top.");
+        y += 45;
 
-        var y = 262;
         Button(ref b, X0, y, RoadsBuildAll, BuildAllLabel);
         y += 26;
 
+        // Two columns, so a long summary above still leaves room.
         var maps = Map.AllMaps;
+        var column = 0;
 
         for (var i = 0; i < maps.Count; i++)
         {
@@ -965,9 +986,15 @@ public sealed class BotsPanel : DynamicGump
                 continue;
             }
 
-            b.AddButton(X0, y, 4005, 4007, RoadsBuildBase + i);
-            b.AddLabel(X0 + 33, y + 2, LabelHue, $"Build {map.Name}");
-            y += 26;
+            var x = X0 + column * 200;
+            b.AddButton(x, y, 4005, 4007, RoadsBuildBase + i);
+            b.AddLabel(x + 33, y + 2, LabelHue, $"Build {map.Name}");
+
+            if (++column == 2)
+            {
+                column = 0;
+                y += 26;
+            }
         }
     }
 
@@ -1771,7 +1798,23 @@ public sealed class BotsPanel : DynamicGump
         }
         else
         {
-            s.Say(GreenHue, $"Road graph build finished: {BotRoadsBuild.LastMessage}");
+            var summary = BotRoadsBuild.LastSummary;
+            var failed = 0;
+
+            foreach (var (bad, _) in summary)
+            {
+                if (bad)
+                {
+                    failed++;
+                }
+            }
+
+            s.Say(
+                failed > 0 ? RedHue : GreenHue,
+                failed > 0
+                    ? $"Road graph build finished: {summary.Length} facets, {failed} failed or skipped (listed below)."
+                    : $"Road graph build finished: {summary.Length} facets done (listed below)."
+            );
             StopRoadsWatch();
         }
 
