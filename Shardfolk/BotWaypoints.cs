@@ -399,15 +399,6 @@ public static class BotWaypoints
         return result;
     }
 
-    /// <summary>
-    /// Why a waypoint of <paramref name="kind"/> at <paramref name="p"/> does not work on a facet,
-    /// or null if it does: a bot must be able to stand at it (within 2 tiles), on its level (not
-    /// a roof), and walk away from there (<paramref name="walker"/> stands in for the bot); a mine
-    /// needs rock in reach, a tree spot a tree within 2 tiles, and a forge a workable forge (BotForges.HasWorkableForge: in sight, and a
-    /// walk of at most 3 steps away, not behind a wall) within <see cref="BotForges.WaypointRange"/>,
-    /// so a bot arriving within its walk range can smelt there. [BotCheckWaypoints and
-    /// [BotAutoWaypoints both use it, so one never adds what the other removes.
-    /// </summary>
     /// <summary>How far from a guarded town a Tree waypoint may be (trees stand outside town walls).</summary>
     internal const int TreeGuardTiles = 15;
 
@@ -443,9 +434,21 @@ public static class BotWaypoints
         return false;
     }
 
+    /// <summary>
+    /// Why a waypoint of <paramref name="kind"/> at <paramref name="p"/> does not work on a facet,
+    /// or null if it does: a bot must be able to stand at it (within 2 tiles), on its level (not
+    /// a roof), and walk away from there (<paramref name="walker"/> stands in for the bot); a mine
+    /// needs rock in reach, a tree spot a tree within 2 tiles and a guarded town within
+    /// <see cref="TreeGuardTiles"/> joined to it by road, and a forge a workable forge
+    /// (BotForges.HasWorkableForge: in sight, and a walk of at most 3 steps away, not behind a
+    /// wall) within <see cref="BotForges.WaypointRange"/>, so a bot arriving within its walk range
+    /// can smelt there. It judges the place, not this moment: players, bots and NPCs standing
+    /// there do not count. [BotCheckWaypoints and [BotAutoWaypoints both use it, so one never
+    /// adds what the other removes.
+    /// </summary>
     internal static string Problem(string kind, Map map, Point3D p, Mobile walker)
     {
-        if (!BotPopulator.TryFindNearestSpot(map, p, 2, out _, walker))
+        if (!BotPopulator.TryFindNearestSpot(map, p, 2, out _, walker, true))
         {
             return "nowhere to stand";
         }

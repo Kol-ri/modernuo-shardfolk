@@ -491,7 +491,8 @@ public static class BotRoadsBuild
 
                 var p = new Point3D(wp.X, wp.Y, wp.Z);
 
-                if (BotPopulator.TryFindNearestSpot(Map, p, 2, out var spot))
+                // The place, not this moment: a crowd at a bank must not leave its node out of the graph.
+                if (BotPopulator.TryFindNearestSpot(Map, p, 2, out var spot, null, true))
                 {
                     AddNode(spot.X, spot.Y, spot.Z, RoadGraph.WaypointNode);
                     _waypoints.Add(wp);
