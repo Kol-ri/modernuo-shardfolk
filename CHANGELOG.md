@@ -6,6 +6,11 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- `[BotCheckWaypoints` (and the `[Bots` panel's check) no longer counts players, bots or NPCs
+  standing at a waypoint: a crowded bank or mine was reported as "nowhere to stand" and `fix`
+  removed it. The road graph build likewise links a waypoint into the graph even while a crowd
+  stands on it.
+
 ## v2.3.5 (2026-12-07)
 
 - Crafter specialities: each crafter is a blacksmith, tailor, carpenter, tinker or bowyer

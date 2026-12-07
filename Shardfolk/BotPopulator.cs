@@ -164,9 +164,13 @@ public static class BotPopulator
     /// Checks around p's own height first (building floors, dungeon levels), then around
     /// the ground height - so a point buried inside a mountain finds the surface. The ground
     /// height only counts when it is near p's own, or p is buried: otherwise it is a roof.
-    /// <paramref name="walker"/>: as for TryFindSpot.
+    /// <paramref name="walker"/>: as for TryFindSpot. <paramref name="ignoreMobiles"/>: a tile a
+    /// mobile stands on counts too (Map.CanSpawnMobile counts one as a blocker); for judging a
+    /// place rather than finding room in it now, where a crowd at a bank is not a wall.
     /// </summary>
-    internal static bool TryFindNearestSpot(Map map, Point3D p, int radius, out Point3D spot, Mobile walker = null)
+    internal static bool TryFindNearestSpot(
+        Map map, Point3D p, int radius, out Point3D spot, Mobile walker = null, bool ignoreMobiles = false
+    )
     {
         var buried = !map.CanFit(p.X, p.Y, p.Z, 16, false, false);
 
@@ -190,7 +194,7 @@ public static class BotPopulator
                     }
 
                     int z;
-                    if (map.CanSpawnMobile(x, y, p.Z - 15, p.Z + 15, false, false, out z) &&
+                    if (StandableAt(map, x, y, p.Z - 15, p.Z + 15, p.Z, ignoreMobiles, out z) &&
                         (walker == null || CanLeave(walker, map, new Point3D(x, y, z))))
                     {
                         spot = new Point3D(x, y, z);
@@ -198,7 +202,8 @@ public static class BotPopulator
                     }
 
                     var landZ = map.GetAverageZ(x, y);
-                    if (map.CanSpawnMobile(x, y, landZ - 20, landZ + 40, false, false, out z) && (buried || Math.Abs(z - p.Z) <= 15) &&
+                    if (StandableAt(map, x, y, landZ - 20, landZ + 40, landZ, ignoreMobiles, out z) &&
+                        (buried || Math.Abs(z - p.Z) <= 15) &&
                         (walker == null || CanLeave(walker, map, new Point3D(x, y, z))))
                     {
                         spot = new Point3D(x, y, z);
@@ -209,6 +214,42 @@ public static class BotPopulator
         }
 
         spot = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Map.CanSpawnMobile over <paramref name="minZ"/>..<paramref name="maxZ"/> (lowest surface first,
+    /// as its four-argument form). With <paramref name="ignoreMobiles"/>, a tile that fails only for
+    /// something transient is tried again without mobiles (Map.CanFit), the surface nearest
+    /// <paramref name="preferredZ"/> first.
+    /// </summary>
+    private static bool StandableAt(Map map, int x, int y, int minZ, int maxZ, int preferredZ, bool ignoreMobiles, out int z)
+    {
+        if (map.CanSpawnMobile(x, y, minZ, maxZ, false, false, out z, out var reason))
+        {
+            return true;
+        }
+
+        if (!ignoreMobiles || (reason & SpawnFailureReason.TransientBlocker) == 0)
+        {
+            return false;
+        }
+
+        for (var d = 0; d <= maxZ - minZ; d++)
+        {
+            if (preferredZ - d >= minZ && map.CanFit(x, y, preferredZ - d, 16, false, false, true))
+            {
+                z = preferredZ - d;
+                return true;
+            }
+
+            if (d > 0 && preferredZ + d <= maxZ && map.CanFit(x, y, preferredZ + d, 16, false, false, true))
+            {
+                z = preferredZ + d;
+                return true;
+            }
+        }
+
         return false;
     }
 
