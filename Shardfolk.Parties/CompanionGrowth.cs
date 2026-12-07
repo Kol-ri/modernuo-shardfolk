@@ -139,6 +139,9 @@ public static class CompanionGrowth
             return null;
         }
 
+        // A gain may cross a level line: the bot then notes the better gear to buy.
+        BotOutfits.Refresh(bot);
+
         var text = string.Join(", ", changes);
         logger.Information(
             "Shardfolk: {Bot} learned from {Creature} (danger {Ratio:F2}): {Changes}",

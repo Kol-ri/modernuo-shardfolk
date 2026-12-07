@@ -163,6 +163,7 @@ public sealed class BotsPanel : DynamicGump
     private const int BotWatchOff = 33;
     private const int BotDelete = 34;
     private const int BotBack = 35;
+    private const int BotRedress = 36;
     private const int WpPrev = 40;
     private const int WpNext = 41;
     private const int WpAdd = 42;
@@ -193,6 +194,7 @@ public sealed class BotsPanel : DynamicGump
     private const int FacetRetire = 73;
     private const int FacetResetPreview = 74;
     private const int FacetReset = 75;
+    private const int RedressAll = 76;
     private const int BotRowBase = 100; // + row * 4 + (0 open, 1 go, 2 watch, 3 delete)
     private const int WpRowBase = 200;  // + row
     private const int WpGoBase = 220;   // + row
@@ -606,6 +608,9 @@ public sealed class BotsPanel : DynamicGump
         {
             b.AddButton(X0 + ContentWidth - 35, Height - 40, 4005, 4007, BotsNext);
         }
+
+        // [BotOutfit all is a GameMaster command: its button sits with the bots, between the page arrows.
+        Button(ref b, X0 + 60, Height - 42, RedressAll, "Re-dress all bots");
     }
 
     private void BuildBot(ref DynamicGumpBuilder b)
@@ -643,6 +648,8 @@ public sealed class BotsPanel : DynamicGump
         b.AddLabelCropped(X0, y, ContentWidth, 18, LabelHue, $"Persona: {p.Persona}");
         y += 20;
         b.AddLabel(X0, y, LabelHue, $"Chattiness {p.Chattiness}, gold reserve {p.GoldReserve}, max price {p.MaxPricePerItem}");
+        y +=  20;
+        b.AddLabelCropped(X0, y, ContentWidth, 18, LabelHue, $"Outfit: {BotOutfits.Describe(p)}");
         y += 28;
 
         Button(ref b, X0, y, BotGo, "Go to it");
@@ -659,6 +666,8 @@ public sealed class BotsPanel : DynamicGump
         }
 
         Button(ref b, X0 + 400, y, BotDelete, "Delete");
+        y += 30;
+        Button(ref b, X0, y, BotRedress, "Re-dress");
         y += 30;
 
         if (!watched || brain.Watch == null)
@@ -1391,6 +1400,20 @@ public sealed class BotsPanel : DynamicGump
                 {
                     return !ConfirmDelete(from, s.BotSerial);
                 }
+            case BotRedress:
+                {
+                    if (BrainOf(s.BotSerial) is { } redressed)
+                    {
+                        // On this exact bot: names can repeat.
+                        s.SetResult(BotReply.Capture(from, () => BotOutfits.RedressNow(from, redressed)));
+                    }
+                    else
+                    {
+                        s.Say(RedHue, "That bot is no longer running.");
+                    }
+
+                    return true;
+                }
             case BotBack:
                 {
                     s.Page = BotsPanelPage.Bots;
@@ -1557,6 +1580,10 @@ public sealed class BotsPanel : DynamicGump
             case FacetReset when admin:
                 {
                     return !ConfirmReset(from);
+                }
+            case RedressAll:
+                {
+                    return !ConfirmRedressAll(from);
                 }
             default:
                 {
@@ -2091,6 +2118,20 @@ public sealed class BotsPanel : DynamicGump
                 ? $"Retire {facet}: delete {bots} bots, {waypoints} waypoints and {spawns} spawn points?"
                 : $"Retire {facet}: delete {bots} bots, {waypoints} waypoints and {spawns} spawn points? 'Both' entries become {other} only.",
             m => Command(m, $"BotRetireFacet {facet}")
+        );
+
+        return true;
+    }
+
+    private bool ConfirmRedressAll(Mobile from)
+    {
+        var n = BotManager.ProfileCount;
+        var how = BotConfig.Outfits ? "for its job and level" : "in plain clothes (shardfolk.outfits is off)";
+
+        BotsConfirmGump.DisplayTo(
+            from, _state, AccessLevel.GameMaster,
+            $"Re-dress all {n} bots, each {how}, when no player can see it? Only outfit items are replaced.",
+            m => Command(m, "BotOutfit all")
         );
 
         return true;

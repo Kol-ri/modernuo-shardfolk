@@ -84,9 +84,11 @@ public static class PartyConfig
     /// back to life after this long.</summary>
     public static readonly int ReviveSeconds = Int("reviveSeconds", 45);
 
-    /// <summary>shardfolk.parties.outfit / armor: give a joining bot a weapon (from its best
-    /// weapon skill), shield, spellbook and, with armor, studded leather. Everything given is
-    /// blessed and immovable, so it cannot be looted from a dead companion.</summary>
+    /// <summary>shardfolk.parties.outfit / armor: give a joining bot a combat kit from the core's
+    /// outfit builder (weapon and shield by its best weapon skill and level, spellbook, and with
+    /// armor, armour for its level). With shardfolk.outfits on, adventurers and mages that have had
+    /// their outfit pass already wear theirs and get none. Everything given is blessed and
+    /// immovable, so it cannot be looted from a dead companion.</summary>
     public static readonly bool Outfit = Bool("outfit", true);
     public static readonly bool Armor = Bool("armor", true);
 

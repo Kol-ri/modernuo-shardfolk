@@ -548,6 +548,70 @@ public static class BotEconomy
         return best;
     }
 
+    /// <summary>
+    /// The first of <paramref name="types"/> (in order) that some vendor within range sells, and
+    /// the nearest vendor selling it, from one pass over the vendors: for a long search where
+    /// one <see cref="FindVendorSelling"/> per type would scan the area again and again.
+    /// Returns the index into <paramref name="types"/>, or -1.
+    /// </summary>
+    public static int FindVendorSellingFirst(
+        PlayerMobile bot, Point3D near, int range, IReadOnlyList<Type> types, out BaseVendor vendor, Predicate<Mobile> exclude = null
+    )
+    {
+        vendor = null;
+
+        if (bot.Map == null || bot.Map == Map.Internal || types.Count == 0)
+        {
+            return -1;
+        }
+
+        var bestIndex = int.MaxValue;
+        var bestDist = int.MaxValue;
+
+        foreach (var v in bot.Map.GetMobilesInRange<BaseVendor>(near, range))
+        {
+            if (v.Deleted || exclude?.Invoke(v) == true || !v.IsActiveSeller || !v.CheckVendorAccess(bot))
+            {
+                continue;
+            }
+
+            foreach (var bii in v.GetBuyInfo())
+            {
+                if (bii is not GenericBuyInfo { Amount: > 0 } g)
+                {
+                    continue;
+                }
+
+                var index = -1;
+
+                for (var i = 0; i < types.Count && i <= bestIndex; i++)
+                {
+                    if (types[i] == g.Type)
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+
+                if (index < 0)
+                {
+                    continue;
+                }
+
+                var d = CrowdedDistance(bot.Map, bot.Location, v.Location);
+
+                if (index < bestIndex || d < bestDist)
+                {
+                    vendor = v;
+                    bestIndex = index;
+                    bestDist = d;
+                }
+            }
+        }
+
+        return vendor == null ? -1 : bestIndex;
+    }
+
     public static Banker FindBanker(Map map, Point3D near, int range, Predicate<Mobile> exclude = null)
     {
         if (map == null || map == Map.Internal)
@@ -694,6 +758,70 @@ public static class BotEconomy
         }
 
         return 0;
+    }
+
+    /// <summary>What this vendor asks for one <paramref name="type"/> it has in stock, or 0 if it has none.</summary>
+    public static int NpcPriceAt(BaseVendor vendor, Type type)
+    {
+        foreach (var bii in vendor.GetBuyInfo())
+        {
+            if (bii is GenericBuyInfo g && g.Type == type && g.Amount > 0 && g.Price > 0)
+            {
+                return g.Price;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Buys one <paramref name="type"/> (a single item, such as a piece of armour) from the
+    /// vendor's stock at its price, paid from the pack and then the bank (TryPay), only if the
+    /// bot still has at least <paramref name="reserve"/> in pack and bank together afterwards.
+    /// Returns the item, in the bot's pack, or null (nothing paid).
+    /// </summary>
+    public static Item BuyOneFromNpcVendor(PlayerMobile bot, BaseVendor vendor, Type type, int reserve, out int price)
+    {
+        price = 0;
+
+        if (vendor == null || vendor.Deleted || bot.Backpack == null || !vendor.IsActiveSeller ||
+            !vendor.CheckVendorAccess(bot))
+        {
+            return null;
+        }
+
+        foreach (var bii in vendor.GetBuyInfo())
+        {
+            if (bii is not GenericBuyInfo g || g.Type != type || g.Amount <= 0 || g.Price <= 0)
+            {
+                continue;
+            }
+
+            if ((long)PackGold(bot) + Banker.GetBalance(bot) - g.Price < reserve)
+            {
+                return null;
+            }
+
+            if (g.GetEntity() is not Item item)
+            {
+                return null;
+            }
+
+            if (!TryPay(bot, g.Price))
+            {
+                item.Delete();
+                return null;
+            }
+
+            g.Amount--; // Vendor stock goes down; it restocks on its own timer.
+            price = g.Price;
+            BotStats.Add(BotStat.GoldNpcBuys, price);
+            bot.Backpack.DropItem(item);
+            bot.PlaySound(0x37);
+            return item;
+        }
+
+        return null;
     }
 
     /// <summary>Moves gold above <paramref name="keep"/> from the pack into the bank box.</summary>

@@ -298,7 +298,7 @@ public static class BotJobs
 
         for (var i = 0; i < cycles; i++)
         {
-            plan.Enqueue(BotStep.Work(
+            var dig = BotStep.Work(
                 "mining ore",
                 BotConfig.WorkCycleSeconds * 1000,
                 b =>
@@ -314,7 +314,9 @@ public static class BotJobs
                     var amount = 1 + Utility.Random(2) + (skill >= 70.0 ? 1 : 0);
                     BotEconomy.GiveItem(b, new IronOre(amount));
                 }
-            ));
+            );
+            dig.Tool = "Pickaxe";
+            plan.Enqueue(dig);
         }
 
         return true;
@@ -468,6 +470,7 @@ public static class BotJobs
                 CraftOne
             );
             work.Needs = BotStation.ForgeAndAnvil;
+            work.Tool = "SmithHammer";
             work.Site = forge;
             plan.Enqueue(work);
         }
@@ -883,13 +886,13 @@ public static class BotJobs
     {
         var map = bot.Map;
 
-        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p) || unsuitable?.Invoke(p) == true, out point))
+        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), unsuitable, out point))
         {
             allBlocked = false;
             return true;
         }
 
-        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, unsuitable, out _);
+        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, null, unsuitable, out _);
         return false;
     }
 
@@ -897,9 +900,17 @@ public static class BotJobs
     //  SHARED HELPERS
     // =================================================================================
 
-    /// <summary>If a shopping trip is due and the bot has money, plan one. Returns true if it did.</summary>
+    /// <summary>
+    /// An outfit upgrade the bot can pay for comes first (BotOutfits.PlanUpgrade); otherwise, if a
+    /// shopping trip is due and the bot has money, plan one. Returns true if it planned either.
+    /// </summary>
     private static bool MaybeShop(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
+        if (BotOutfits.PlanUpgrade(brain, bot, plan))
+        {
+            return true;
+        }
+
         if (!brain.ShopDue)
         {
             return false;

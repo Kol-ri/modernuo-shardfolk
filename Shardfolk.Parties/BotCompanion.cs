@@ -979,7 +979,14 @@ public sealed class BotCompanion
         return best;
     }
 
-    /// <summary>Gives the bot what its skills need, unless it already has it. Idempotent.</summary>
+    /// <summary>
+    /// Gives the bot what its skills need, unless it already has it. Idempotent. With the core's
+    /// outfits on, an adventurer or mage that has had its outfit pass wears its level's gear, so
+    /// this only checks for an upgrade; any other bot gets a combat kit from the core builder on
+    /// its empty layers (its job clothes stay). With outfits off, the kit replaces earlier kit
+    /// pieces, with armour if PartyConfig.Armor. Everything given is blessed and cannot be
+    /// moved, which also keeps spells from unequipping the weapon.
+    /// </summary>
     private static void Outfit(PlayerMobile bot)
     {
         if (!PartyConfig.Outfit)
@@ -987,97 +994,25 @@ public sealed class BotCompanion
             return;
         }
 
-        var weaponSkill = BestWeaponSkill(bot, out var skill);
-
-        if (bot.Weapon is Fists && bot.Backpack?.FindItemByType<BaseWeapon>() == null &&
-            weaponSkill >= PartyConfig.MinCombatSkill && !IsPureMage(bot))
+        // Dressed by level already (its one-time pass has run): its own gear, never a second kit.
+        if (BotOutfits.Enabled && BotManager.GetBrain(bot)?.Profile is { } p &&
+            p.OutfitVersion >= BotOutfits.CurrentVersion && BotOutfitBuilder.RoleOf(p.Job) != OutfitRole.Clothes)
         {
-            BaseWeapon weapon = skill switch
-            {
-                SkillName.Swords  => new Katana(),
-                SkillName.Macing  => new Mace(),
-                SkillName.Fencing => new Kryss(),
-                SkillName.Archery => new Bow(),
-                _                 => null
-            };
-
-            if (weapon != null)
-            {
-                Equip(bot, weapon);
-            }
+            BotOutfits.Refresh(bot);
+        }
+        else
+        {
+            BotOutfits.GiveKit(bot, IsPureMage(bot), PartyConfig.Armor, !BotOutfits.Enabled);
         }
 
-        if (bot.Skills.Parry.Value >= 30 && bot.Weapon is not BaseRanged)
-        {
-            Equip(bot, new MetalKiteShield());
-        }
-
-        if (PartyConfig.Armor && IsPureMage(bot))
-        {
-            // Leather allows full meditation; studded halves a mage's mana regeneration (AOS).
-            EquipReplacing(bot, new LeatherCap());
-            EquipReplacing(bot, new LeatherGorget());
-            EquipReplacing(bot, new LeatherArms());
-            EquipReplacing(bot, new LeatherGloves());
-            EquipReplacing(bot, new LeatherChest());
-            EquipReplacing(bot, new LeatherLegs());
-        }
-        else if (PartyConfig.Armor)
-        {
-            Equip(bot, new LeatherCap());
-            Equip(bot, new StuddedGorget());
-            Equip(bot, new StuddedArms());
-            Equip(bot, new StuddedGloves());
-            Equip(bot, new StuddedChest());
-        }
-
-        if (CanCast(bot) && bot.Backpack?.FindItemByType<Spellbook>() == null)
+        if (CanCast(bot) && !HasSpellbook(bot))
         {
             Give(bot, new Spellbook(ulong.MaxValue));
         }
     }
 
-    /// <summary>Equips a blessed, immovable item, or deletes it if that layer is taken.</summary>
-    private static void Equip(PlayerMobile bot, Item item)
-    {
-        if (bot.FindItemOnLayer(item.Layer) != null)
-        {
-            item.Delete();
-            return;
-        }
-
-        item.LootType = LootType.Blessed;
-        item.Movable = false; // Also keeps spells from unequipping the weapon.
-
-        if (!bot.EquipItem(item))
-        {
-            item.Delete();
-        }
-    }
-
-    /// <summary>
-    /// Like Equip, but first clears the layer: an earlier kit piece (blessed and immovable, such
-    /// as the studded set a mage got before it wore leather) is deleted, and ordinary clothing
-    /// (long pants under leggings) goes into the pack. Anything else keeps the layer.
-    /// </summary>
-    private static void EquipReplacing(PlayerMobile bot, Item item)
-    {
-        var worn = bot.FindItemOnLayer(item.Layer);
-
-        if (worn != null && worn.GetType() != item.GetType())
-        {
-            if (worn is BaseArmor && worn.LootType == LootType.Blessed && !worn.Movable)
-            {
-                worn.Delete();
-            }
-            else if (worn.Movable && bot.Backpack != null)
-            {
-                bot.Backpack.DropItem(worn);
-            }
-        }
-
-        Equip(bot, item);
-    }
+    private static bool HasSpellbook(PlayerMobile bot) =>
+        bot.FindItemOnLayer(Layer.OneHanded) is Spellbook || bot.Backpack?.FindItemByType<Spellbook>() != null;
 
     private static void Give(PlayerMobile bot, Item item)
     {

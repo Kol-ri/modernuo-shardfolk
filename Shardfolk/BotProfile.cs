@@ -76,6 +76,27 @@ public class BotProfile
     /// Capped by BotConfig.MaxMemoryNotes. Newest last.</summary>
     public List<string> Memory { get; set; } = new();
 
+    // ---- Outfit and level (BotOutfits, BotLevels) ------------------------------------
+
+    /// <summary>The outfit pass this bot has had (BotOutfits.CurrentVersion); 0 = never dressed by level.</summary>
+    public int OutfitVersion { get; set; }
+
+    /// <summary>The level rolled at creation or at the one-time re-roll (0 novice .. 3 master);
+    /// -1 = never rolled. Kept so a later version can move the main skill to another skill.</summary>
+    public int OutfitLevel { get; set; } = -1;
+
+    /// <summary>The main skill of that roll (e.g. "Blacksmith", "Macing"), or null.</summary>
+    public string MainSkill { get; set; }
+
+    /// <summary>The level the bot is dressed (or being re-geared) for; -1 = job clothes.</summary>
+    public int OutfitTier { get; set; } = -1;
+
+    /// <summary>Pieces the bot still has to buy for its tier, most wanted first (item type names).</summary>
+    public List<string> OutfitWanted { get; set; } = new();
+
+    /// <summary>The Str the outfit (or wanted list) was chosen for: a stronger bot can wear more; 0 = unknown.</summary>
+    public int OutfitStr { get; set; }
+
     public void Remember(string note)
     {
         Memory.Add(note);
@@ -114,6 +135,12 @@ public class BotProfile
         copy.HomeY = HomeY;
         copy.HomeZ = HomeZ;
         copy._homeMap = HomeMap;
+        copy.OutfitVersion = OutfitVersion;
+        copy.OutfitLevel = OutfitLevel;
+        copy.MainSkill = MainSkill;
+        copy.OutfitTier = OutfitTier;
+        copy.OutfitStr = OutfitStr;
+        Refill(copy.OutfitWanted ??= new List<string>(), OutfitWanted);
         Refill(copy.WantList ??= new List<string>(), WantList);
         Refill(copy.Memory ??= new List<string>(), Memory);
     }

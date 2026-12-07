@@ -6,6 +6,40 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Outfits and levels: bots wear real items by job and level, under the items' own Str and
+  gender rules. Adventurers wear leather, studded, chain and ringmail, or plate with a weapon
+  for their rolled weapon skill and a shield with Parry; mages wear a robe and leather that allows
+  full meditation, and hold a spellbook; the other jobs wear job clothes, and workers hold their
+  tool. Hues come from the bot's serial. Everything given is blessed and cannot be moved, so it
+  stays on through death and is never looted, sold or banked. New adventurers, mages, crafters,
+  miners and builders roll a level (40/35/20/5% novice to master) that sets their main skills
+  and stat; existing ones roll once and are dressed once, a few a second while no player can see
+  them (the start-up log previews the re-roll). Adventurers now roll Swords, Macing, Fencing or
+  Archery. A fighter or mage that reaches a new level buys the better pieces from an NPC shop
+  with its own gold, above its reserve. New settings `outfits`, `outfitTools`,
+  `outfitRelevelExisting`, `outfitUpgrades`; new command `[BotOutfit <name|all|preview>`
+  (and `[BotOutfit <name> show|shopnow` to see a bot's wanted pieces, shops, prices and
+  shopping state, or send it shopping now) and Re-dress buttons on the `[Bots` panel; `[BotStats` counts outfits and the items bots wear. The
+  `Shardfolk.Parties` companion kit now comes from the same builder. Adventurer Str now ranges
+  50-100 and mage Int 55-95 (set by level), and no skill starts above 95.
+- Upgrades: a piece no shop near home sells no longer holds up the rest, and when none is sold
+  near home the bot travels up to `maxWorkDistance` for it (war forks are sold by weaponsmiths
+  only). A fighter whose best weapon skill changes buys the weapon for it, and a new weapon
+  replaces the one in the other hand.
+- A bot that gets stronger buys the pieces it was too weak for at its level. Every purchase is
+  logged with the shop and price.
+- Workers swap tools for the work at hand: a crafter mining its own ore holds a pickaxe, and its
+  hammer again afterwards.
+- Every resurrection of a bot (staff `[res`, healers, ankhs, spells), not only its own revive,
+  removes the death robe it made and gives back missing outfit pieces.
+- Smiths no longer stand idle in a town whose nearest Forge waypoint has no anvil: such a
+  waypoint no longer keeps them from the town's smithy that has one.
+- Bots get into shops and houses behind closed doors: within a leg of the goal a bot with no
+  path walks to the door on the way (the shop's own or the street door before it), on the
+  outside, opens it and goes in. Before, a watched bot walked into the wall and gave up. A
+  shop a player is standing near also gets a walk-in spot again: a bot no longer waits and
+  gives up on it because the closed door hid every path in.
+
 ## v2.3.3 (2026-12-06)
 
 - Road graph builds keep one line per facet: when a build of one or more facets ends, the `[Bots`

@@ -807,9 +807,9 @@ public static class BotPopulator
                 (SkillName.Swords, 70.0), (SkillName.Tactics, 70.0), (SkillName.Anatomy, 60.0),
                 (SkillName.Healing, 60.0), (SkillName.Parry, 50.0)
             },
-            // Str-heavy warrior. Str.Min must cover the Parties companion kit (mace and metal
-            // kite shield need 45 Str under AOS), or EquipItem refuses it.
-            Str = (70, 90), Dex = (50, 70), Int = (25, 40),
+            // Str-heavy warrior. Str covers every level in BotLevels (novice 50 to master 100);
+            // the level roll sets it. Str.Min stays above the 45 a mace or metal kite shield needs.
+            Str = (50, 100), Dex = (50, 70), Int = (25, 40),
             Wants = new[] { "Sword", "Armor", "Shield", "Potion" }
         },
         new()
@@ -827,8 +827,9 @@ public static class BotPopulator
                 (SkillName.Magery, 75.0), (SkillName.EvalInt, 70.0), (SkillName.Meditation, 65.0),
                 (SkillName.MagicResist, 50.0), (SkillName.Wrestling, 40.0)
             },
-            // Int-heavy caster. Str.Min is above the Parties companion leather kit's needs (25 Str).
-            Str = (35, 50), Dex = (25, 40), Int = (70, 90),
+            // Int-heavy caster. Int covers every level in BotLevels (55 to 95); the level roll
+            // sets it. Str.Min is above what full leather needs (25 Str).
+            Str = (35, 50), Dex = (25, 40), Int = (55, 95),
             Wants = new[]
             {
                 "BlackPearl", "Bloodmoss", "Garlic", "Ginseng", "MandrakeRoot", "Nightshade",
@@ -957,7 +958,7 @@ public static class BotPopulator
         foreach (var (skill, value) in t.Skills)
         {
             // +/- 10 so no two bots of the same job are identical.
-            body.Skills[skill].Base = Math.Clamp(value + Utility.RandomMinMax(-10, 10), 30.0, 100.0);
+            body.Skills[skill].Base = Math.Clamp(value + Utility.RandomMinMax(-10, 10), 30.0, BotLevels.MaxStartSkill);
         }
 
         var gold = Utility.RandomMinMax(t.MinGold, t.MaxGold);
@@ -972,6 +973,79 @@ public static class BotPopulator
             Utility.RandomMinMax(t.Dex.Min, t.Dex.Max),
             Utility.RandomMinMax(t.Int.Min, t.Int.Max)
         );
+
+        // Levelled jobs: the roll sets the main skills and stat (a fresh body, so it is filled up again).
+        if (BotLevels.Roll(t.Job, (uint)Utility.Random(int.MaxValue)) is { } roll)
+        {
+            ApplyLevel(roll, profile, body);
+            body.Hits = body.HitsMax;
+            body.Stam = body.StamMax;
+            body.Mana = body.ManaMax;
+        }
+    }
+
+    /// <summary>
+    /// Sets a bot's skills and main stat from a level roll (BotLevels), lowering them if the roll
+    /// says so, and records the roll on the profile. Adventurers: every weapon skill but the rolled
+    /// one goes to 0 (a re-rolled swordsman's Swords moves to the rolled skill), and Tactics is set.
+    /// The other stats are kept within the job's template range, so the total stays under the cap.
+    /// Hits, stamina and mana are not refilled.
+    /// </summary>
+    public static void ApplyLevel(LevelRoll roll, BotProfile profile, PlayerMobile body)
+    {
+        if (roll == null)
+        {
+            return;
+        }
+
+        var job = profile.Job.ToLowerInvariant();
+        var skills = body.Skills;
+
+        if (job == "adventurer")
+        {
+            foreach (var s in BotLevels.WeaponSkills)
+            {
+                if (s != roll.MainSkill)
+                {
+                    skills[s].Base = 0;
+                }
+            }
+
+            skills[SkillName.Tactics].Base = roll.Tactics;
+        }
+
+        skills[roll.MainSkill].Base = roll.MainValue;
+
+        foreach (var (skill, value) in roll.Sides)
+        {
+            skills[skill].Base = value;
+        }
+
+        int str = body.RawStr, dex = body.RawDex, intel = body.RawInt;
+
+        if (FindJob(profile.Job) is { } t)
+        {
+            str = Math.Clamp(str, t.Str.Min, t.Str.Max);
+            dex = Math.Clamp(dex, t.Dex.Min, t.Dex.Max);
+            intel = Math.Clamp(intel, t.Int.Min, t.Int.Max);
+        }
+
+        if (job == "adventurer")
+        {
+            str = roll.MainStat;
+        }
+        else if (job == "mage")
+        {
+            intel = roll.MainStat;
+        }
+
+        TrimToCap(body, ref str, ref dex, ref intel);
+        body.RawStr = str;
+        body.RawDex = dex;
+        body.RawInt = intel;
+
+        profile.OutfitLevel = roll.Level;
+        profile.MainSkill = roll.MainSkill.ToString();
     }
 
     /// <summary>
@@ -1019,10 +1093,10 @@ public static class BotPopulator
         return given;
     }
 
-    /// <summary>Sets the raw stats, trimmed to the body's stat cap, then fills hits, stamina and mana.</summary>
-    private static void ApplyStats(PlayerMobile body, int str, int dex, int intel)
+    /// <summary>Lowers the largest stat first until the total fits the body's stat cap, so the
+    /// job's main stat keeps its lead.</summary>
+    private static void TrimToCap(PlayerMobile body, ref int str, ref int dex, ref int intel)
     {
-        // Trim the largest stat first, so the job's main stat keeps its lead.
         while (str + dex + intel > body.StatCap)
         {
             if (str >= dex && str >= intel)
@@ -1038,6 +1112,12 @@ public static class BotPopulator
                 intel--;
             }
         }
+    }
+
+    /// <summary>Sets the raw stats, trimmed to the body's stat cap, then fills hits, stamina and mana.</summary>
+    private static void ApplyStats(PlayerMobile body, int str, int dex, int intel)
+    {
+        TrimToCap(body, ref str, ref dex, ref intel);
 
         body.RawStr = str;
         body.RawDex = dex;
