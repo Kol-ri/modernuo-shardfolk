@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.3.6 (2026-12-07)
+
 - `[BotCheckWaypoints` (and the `[Bots` panel's check) no longer counts players, bots or NPCs
   standing at a waypoint: a crowded bank or mine was reported as "nowhere to stand" and `fix`
   removed it. The road graph build likewise links a waypoint into the graph even while a crowd
