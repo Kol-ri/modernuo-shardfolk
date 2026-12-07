@@ -109,6 +109,12 @@ public class BotProfile
     /// <summary>The Str the outfit (or wanted list) was chosen for: a stronger bot can wear more; 0 = unknown.</summary>
     public int OutfitStr { get; set; }
 
+    // ---- Danger (BotDanger) ----------------------------------------------------------
+
+    /// <summary>Waypoints this bot avoids since it died there, each "map x y z until" (until in UTC
+    /// ticks). Expired entries are dropped when next read; older profiles load with none.</summary>
+    public List<string> Dangers { get; set; } = new();
+
     public void Remember(string note)
     {
         Memory.Add(note);
@@ -158,6 +164,7 @@ public class BotProfile
         Refill(copy.OutfitWanted ??= new List<string>(), OutfitWanted);
         Refill(copy.WantList ??= new List<string>(), WantList);
         Refill(copy.Memory ??= new List<string>(), Memory);
+        Refill(copy.Dangers ??= new List<string>(), Dangers);
     }
 
     private static void Refill(List<string> into, List<string> from)

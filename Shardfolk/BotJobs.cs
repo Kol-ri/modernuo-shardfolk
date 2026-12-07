@@ -97,7 +97,7 @@ public static class BotJobs
                 }
             case "adventurer":
                 {
-                    if (!MaybeShop(brain, bot, plan))
+                    if (!MaybeShop(brain, bot, plan) && !PlanBuyBandages(brain, bot, plan))
                     {
                         PlanAdventurer(brain, bot, plan, false);
                     }
@@ -106,7 +106,7 @@ public static class BotJobs
                 }
             case "mage":
                 {
-                    if (!MaybeShop(brain, bot, plan) && !PlanBuyReagents(brain, bot, plan))
+                    if (!MaybeShop(brain, bot, plan) && !PlanBuyReagents(brain, bot, plan) && !PlanBuyBandages(brain, bot, plan))
                     {
                         PlanAdventurer(brain, bot, plan, true);
                     }
@@ -1058,16 +1058,44 @@ public static class BotJobs
 
         for (var i = 0; i < BotConfig.AdventurerCyclesPerTrip; i++)
         {
+            // A cycle a player saw at any point pays no simulated loot: what a watched bot gets,
+            // it gets from the real creatures it hunts (BotFight).
+            var watched = false;
+
             plan.Enqueue(BotStep.Work(
                 caster ? "casting at monsters in the dungeon" : "fighting monsters in the dungeon",
                 BotConfig.WorkCycleSeconds * 1000,
                 b =>
                 {
+                    // A kill whose looting right has lapsed comes first.
+                    if (BotManager.GetBrain(b)?.TryLootKill(b) == true)
+                    {
+                        watched = true;
+                        return;
+                    }
+
+                    if (BotBrain.PlayerSees(b.Map, b.Location))
+                    {
+                        watched = true;
+
+                        if (BotConfig.WatchedHunting && BotFight.FindHuntTarget(b) is { } prey &&
+                            BotManager.GetBrain(b)?.StartHunt(b, prey) == true)
+                        {
+                            return;
+                        }
+                    }
+
                     b.Animate(caster ? AnimCast : AnimSwing, caster ? 7 : 5, 1, true, false, 0);
                     b.PlaySound(caster ? SoundSpell : SoundSwing);
                 },
                 b =>
                 {
+                    if (watched)
+                    {
+                        BotStats.Add(BotStat.WatchedCycleNoLoot);
+                        return;
+                    }
+
                     if (caster)
                     {
                         UseReagents(b, 2);
@@ -1166,6 +1194,53 @@ public static class BotJobs
             {
                 // Out of stock or out of money: hunt for a while before trying again.
                 brain.ReagentShortageUntil = Core.TickCount + 10 * 60 * 1000L;
+            }
+        }));
+        return true;
+    }
+
+    /// <summary>
+    /// An adventurer or mage with Healing keeps BotConfig.BandagesWanted bandages for its fights
+    /// (BotFight bandages itself with them): below a quarter of that, walk to an NPC selling them
+    /// and buy back up. Returns false when none are needed or no shop is in range; a failed trip
+    /// backs off for ten minutes.
+    /// </summary>
+    private static bool PlanBuyBandages(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    {
+        var wanted = BotConfig.BandagesWanted;
+
+        if (wanted <= 0 || !BotConfig.SelfDefence || bot.Skills.Healing.Value < BotCombat.BandageSkill ||
+            Core.TickCount - brain.BandageShortageUntil < 0 || bot.Backpack.GetAmount(typeof(Bandage)) >= wanted / 4)
+        {
+            return false;
+        }
+
+        var vendor = BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(Bandage), brain.IsTargetBlocked);
+
+        if (vendor == null)
+        {
+            // Every bandage seller is one this bot recently failed to reach: try again after the block.
+            if (BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(Bandage)) != null)
+            {
+                return false;
+            }
+
+            brain.BandageShortageUntil = Core.TickCount + 10 * 60 * 1000L;
+            WarnOnce(brain, "no NPC vendor selling bandages near home");
+            return false;
+        }
+
+        var keep = brain.Profile.GoldReserve / 4;
+
+        plan.Enqueue(BotStep.WalkTo("heading to the healer for bandages", bot.Map, vendor, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.Do("buying bandages", b =>
+        {
+            var need = wanted - b.Backpack.GetAmount(typeof(Bandage));
+
+            if (need <= 0 || BotEconomy.BuyFromNpcVendor(b, vendor, typeof(Bandage), need, keep) == 0)
+            {
+                // Out of stock or out of money: hunt for a while before trying again.
+                brain.BandageShortageUntil = Core.TickCount + 10 * 60 * 1000L;
             }
         }));
         return true;
@@ -1327,6 +1402,19 @@ public static class BotJobs
     )
     {
         var map = bot.Map;
+
+        // Waypoints where this bot died lately, or many bots did (BotDanger), count as missing
+        // first, so a safer one is chosen; with nothing else left, the dangerous one is used.
+        if (BotDanger.AvoidFor(brain, map) is { } avoid)
+        {
+            Predicate<Point3D> both = unsuitable == null ? avoid : p => unsuitable(p) || avoid(p);
+
+            if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), both, out point))
+            {
+                allBlocked = false;
+                return true;
+            }
+        }
 
         if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), unsuitable, out point))
         {

@@ -451,4 +451,45 @@ public static class BotConfig
 
     /// <summary>shardfolk.reviveGoldLossPercent: fee taken from pack gold when revived.</summary>
     public static readonly int ReviveGoldLossPercent = Int("reviveGoldLossPercent", 10);
+
+    // ---- Combat and danger (BotFight, BotDanger) ------------------------------------
+    /// <summary>shardfolk.selfDefence: attacked fighters fight back and everyone flees when low.
+    /// Off: an attacked bot stands, as before.</summary>
+    public static readonly bool SelfDefence = Bool("selfDefence", true);
+
+    /// <summary>shardfolk.fleeHealthPercent: a bot flees at or below this share of its max hits.</summary>
+    public static readonly int FleeHealthPercent = Math.Clamp(Int("fleeHealthPercent", 35), 0, 100);
+
+    /// <summary>shardfolk.fleeGiveUpSeconds: a fleeing bot stops running once its attacker has been
+    /// gone this long, and carries on home.</summary>
+    public static readonly int FleeGiveUpSeconds = Math.Max(1, Int("fleeGiveUpSeconds", 30));
+
+    /// <summary>shardfolk.watchedHunting: an adventurer or mage a player watches at a Dungeon waypoint
+    /// fights real creatures nobody else is fighting, and loots its own kills.</summary>
+    public static readonly bool WatchedHunting = Bool("watchedHunting", true);
+
+    /// <summary>shardfolk.huntRange: tiles from the bot to look for a creature to hunt.</summary>
+    public static readonly int HuntRange = Int("huntRange", 8);
+
+    /// <summary>shardfolk.huntMaxDanger: creatures with a threat/power ratio at or above this are left
+    /// alone (for an average adventurer an orc is about 0.6, an ogre 1.0, a dragon 3.4).</summary>
+    public static readonly double HuntMaxDanger = Double("huntMaxDanger", 1.0);
+
+    /// <summary>shardfolk.bandagesWanted: bandages an adventurer or mage with Healing keeps, bought
+    /// from an NPC when below a quarter of it. 0 = never buys any.</summary>
+    public static readonly int BandagesWanted = Int("bandagesWanted", 20);
+
+    /// <summary>shardfolk.dangerHours: a bot avoids the waypoint it died at for this long, if it has
+    /// another choice. 0 = off.</summary>
+    public static readonly double DangerHours = Double("dangerHours", 6);
+
+    /// <summary>shardfolk.dangerRadius: a death counts against the nearest waypoint within this many tiles.</summary>
+    public static readonly int DangerRadius = Int("dangerRadius", 24);
+
+    /// <summary>shardfolk.dangerDeaths: this many bot deaths at one waypoint within dangerWindowMinutes
+    /// mark it dangerous for every bot for that long. 0 = off.</summary>
+    public static readonly int DangerDeaths = Int("dangerDeaths", 3);
+
+    /// <summary>shardfolk.dangerWindowMinutes: the window for dangerDeaths, and how long the mark lasts.</summary>
+    public static readonly int DangerWindowMinutes = Int("dangerWindowMinutes", 60);
 }

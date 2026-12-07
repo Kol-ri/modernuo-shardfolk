@@ -352,6 +352,17 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `vendorSpendPerHour` | `2000` | The most gold one bot spends at player vendors in an hour; a listing over it is never bought. `0` = no limit. |
 | `reviveDelaySeconds` | `30` | Time spent as a ghost before resurrection (see "Death"). |
 | `reviveGoldLossPercent` | `10` | Fee taken from pack gold on resurrection. |
+| `selfDefence` | `true` | Attacked fighters (adventurers, mages, anyone holding a real weapon) fight back; everyone flees when low, non-fighters at once (see "Fights and danger"). Off: an attacked bot stands, as before. |
+| `fleeHealthPercent` | `35` | A bot flees at or below this share of its max hits. |
+| `fleeGiveUpSeconds` | `30` | A fleeing bot stops running once its attacker has been gone this long, and carries on home. |
+| `watchedHunting` | `true` | An adventurer or mage a player watches at a Dungeon waypoint fights real creatures nobody else is fighting, and loots gold and gems from its own kills. |
+| `huntRange` | `8` | Tiles from the bot to look for a creature to hunt. |
+| `huntMaxDanger` | `1.0` | Creatures whose threat/power ratio is at or above this are not hunted (for an average adventurer an orc is about 0.6, an ogre 1.0, a dragon 3.4). |
+| `bandagesWanted` | `20` | Bandages an adventurer or mage with Healing keeps for its fights, bought from an NPC when below a quarter of this. 0 = never buys any. |
+| `dangerHours` | `6` | A bot avoids the waypoint it died at for this long, if it has another choice. 0 = off. |
+| `dangerRadius` | `24` | A death counts against the nearest waypoint within this many tiles. |
+| `dangerDeaths` | `3` | This many bot deaths at one waypoint within `dangerWindowMinutes` mark it dangerous for every bot for that long. 0 = off. |
+| `dangerWindowMinutes` | `60` | The window for `dangerDeaths`, and how long the mark lasts. |
 
 ### Jobs
 
@@ -652,6 +663,10 @@ so its job carries on. Resurrected any other way (staff `[res`, a player healer,
 spell), it gets the same at its next think: the new death robe goes and missing outfit pieces
 come back.
 
+A bot remembers who killed it and where ("Was killed by an orc at Covetous"): a creature by its
+name, "a player" for a player or a player's pet (never a name), "something" when there is no
+killer (poison, a trap, a field). See "Fights and danger" for what it learns from that.
+
 Murder counts are unchanged by a bot's death: ModernUO only counts a murder when the victim
 reports it, and a bot has no client to answer the report. A player who kills a bot gets the
 same fame as for killing a player with that fame (`fame / 100`, plus 30% on Felucca); bots
@@ -668,6 +683,44 @@ stock ModernUO. The patch adds nothing to the world save. Without it (or with
 `shardfolk.enabled` off), a dying bot is deleted and its profile is dropped at the next
 start-up, and a bot saved as a ghost loads as a living, ghost-bodied mobile until the patch
 and module are back; nothing fails at load.
+
+### Fights and danger
+
+Bots are attacked like players: most monsters attack anything that is not a creature, so a
+bot walking past spawn or working at a Dungeon waypoint near a player gets attacked. (Creatures
+only act near players: a bot nobody is near is never attacked, and none of this runs for it.)
+
+- **Self-defence** (`selfDefence`). An attacked fighter (adventurer, mage, or anyone holding a
+  real weapon; a pickaxe or hatchet does not count) fights back at whoever is attacking it,
+  including a player who hit first: with its weapon, and a mage with real spells (mana,
+  reagents, fizzles). Bots never start a fight with a player.
+- **Fleeing.** Non-fighters flee at once, everyone at or below `fleeHealthPercent`: running,
+  to home if it is guarded, else the nearest guarded town spawn point. When that is more than
+  100 tiles away (Ilshenar, deep dungeons) it runs for the nearest Dungeon waypoint, which
+  stands at the entrance, instead. Once no player sees it, it travels on as usual; it stops
+  running once the attacker has been gone `fleeGiveUpSeconds`.
+- **Healing.** A bot with Healing bandages itself with real bandages; adventurers and mages
+  with Healing buy `bandagesWanted` from an NPC. A mage without a bandage running heals or
+  cures itself with spells.
+- **Guards.** Attacked by a criminal or a monster in a guarded region, a bot shouts
+  "Guards!" and calls them once per fight, as a player's shout would: guards come for a
+  criminal; against a monster it is only a shout, as for a player.
+- **Watched hunting** (`watchedHunting`). An adventurer or mage at a Dungeon waypoint that a
+  player can see fights real creatures within `huntRange` that no player has damaged or is
+  fighting, and that rate below `huntMaxDanger`. It loots gold and gems from its own kills
+  only, by the normal looting rules: ModernUO gives looting rights to a creature's corpse only
+  to mobiles with the Player flag, which bots lack, so like anyone without rights the bot
+  loots once they lapse (2 minutes after the kill), if it is still nearby. A dungeon round a player saw at any point pays none of
+  the simulated loot (`adventurerGoldMin`-`adventurerGoldMax`, gems); unwatched rounds pay it
+  as before.
+- **Learning from deaths.** A bot avoids the waypoint it died at (the nearest within
+  `dangerRadius`) for `dangerHours`, if another one will do; `dangerDeaths` bot deaths at one
+  waypoint within `dangerWindowMinutes` mark it dangerous for every bot for that long (not
+  saved: a restart forgets it). With nothing else left, a dangerous waypoint is still used.
+  `[BotStats` lists fights, flees, guard calls, hunts and loot, the waypoints marked
+  dangerous, and deaths by killer.
+
+Party companions are driven by the Shardfolk.Parties add-on and none of this applies to them.
 
 ### Chat
 

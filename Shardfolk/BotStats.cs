@@ -47,6 +47,17 @@ public enum BotStat
     Death,
     Revive,
 
+    FightBack,
+    Fled,
+    GuardCall,
+    Bandaged,
+    HuntStarted,
+    HuntKill,
+    LootGold,
+    LootGems,
+    WatchedCycleNoLoot,
+    DangerMarked,
+
     GoldLoot,
     GoldNpcSales,
     GoldNpcBuys,
@@ -205,6 +216,7 @@ public static class BotStats
         Array.Fill(_minuteOf, long.MinValue);
         _since = DateTime.UtcNow;
         ResetCrafters();
+        BotDanger.ResetStats();
     }
 
     /// <summary>World-save writer thread: records one bots.json write.</summary>
@@ -344,6 +356,10 @@ public static class BotStats
             $"LLM: ok {Pair(BotStat.LlmOk)}, timeout {Pair(BotStat.LlmTimeout)}, failed {Pair(BotStat.LlmFailed)}, filtered {Pair(BotStat.LlmFiltered)}, back-off {Pair(BotStat.LlmBackoff)}, busy {Pair(BotStat.LlmBusy)}"
         );
         lines.Add($"Deaths {Pair(BotStat.Death)}, revives {Pair(BotStat.Revive)}");
+        lines.Add(
+            $"Fights: self-defence {(BotConfig.SelfDefence ? "on" : "off")}, fought back {Pair(BotStat.FightBack)}, fled {Pair(BotStat.Fled)}, guards called {Pair(BotStat.GuardCall)}, bandages {Pair(BotStat.Bandaged)}; hunts {(BotConfig.WatchedHunting ? "on" : "off")}: started {Pair(BotStat.HuntStarted)}, kills {Pair(BotStat.HuntKill)}, looted gold {Pair(BotStat.LootGold)}, gems {Pair(BotStat.LootGems)}; watched dungeon cycles without simulated loot {Pair(BotStat.WatchedCycleNoLoot)}; waypoints marked dangerous {Pair(BotStat.DangerMarked)}"
+        );
+        BotDanger.AddStatsLines(lines);
         lines.Add(
             $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)} (outfit pieces {Pair(BotStat.GoldOutfits)}), player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}"
         );

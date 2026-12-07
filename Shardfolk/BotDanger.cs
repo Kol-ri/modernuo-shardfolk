@@ -1,0 +1,323 @@
+// =====================================================================================
+//  Shardfolk / BotDanger.cs
+//
+//  Learning from deaths. When a bot dies it notes who killed it and where: the killer as a
+//  creature ("an orc"), "a player" (never a name), or "something" (poison, a trap, a field);
+//  the place as the nearest waypoint within dangerRadius, else the region.
+//
+//    - The bot itself avoids that waypoint for dangerHours, if it has another choice
+//      (saved in its profile as BotProfile.Dangers).
+//    - dangerDeaths bot deaths at one waypoint within dangerWindowMinutes mark it dangerous
+//      for every bot for that long (in memory only: a restart forgets it).
+//
+//  BotJobs.FindWaypoint treats a dangerous waypoint as missing, and falls back to it when
+//  nothing else is left. [BotStats lists the marked waypoints and deaths by killer.
+// =====================================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Server.Mobiles;
+
+namespace Server.Shardfolk;
+
+public static class BotDanger
+{
+    // Death ticks per waypoint (newest last), and the tick until which a waypoint is marked.
+    private static readonly Dictionary<(Map Map, Point3D Location), List<long>> _deaths = new();
+    private static readonly Dictionary<(Map Map, Point3D Location), long> _marked = new();
+
+    // Deaths by killer since start-up, for [BotStats.
+    private static readonly Dictionary<string, int> _killers = new(StringComparer.OrdinalIgnoreCase);
+
+    private static long WindowMs => BotConfig.DangerWindowMinutes * 60_000L;
+
+    /// <summary>
+    /// Records a bot's death: killer, place, its own avoidance and the global count. Returns the
+    /// memory note to keep once it is back on its feet.
+    /// </summary>
+    internal static string RecordDeath(BotBrain brain, PlayerMobile bot)
+    {
+        var killer = KillerName(bot.LastKiller);
+        _killers[killer] = _killers.TryGetValue(killer, out var n) ? n + 1 : 1;
+
+        var map = bot.Map;
+        var wp = NearestWaypoint(map, bot.Location);
+        string place;
+
+        if (wp != null)
+        {
+            place = string.IsNullOrWhiteSpace(wp.Label) ? $"at a {wp.Kind.ToLowerInvariant()} spot in {RegionName(map, wp.Location)}" : $"at {wp.Label}";
+            AvoidForBot(brain.Profile, map, wp.Location);
+            CountDeath(map, wp.Location);
+        }
+        else
+        {
+            place = $"in {RegionName(map, bot.Location)}";
+        }
+
+        brain.Watch?.Add($"killed by {killer} {place}");
+        return $"Was killed by {killer} {place} and had to be resurrected.";
+    }
+
+    /// <summary>"an orc" for a creature, "a player" for a player or a player's pet, else "something".</summary>
+    internal static string KillerName(Mobile killer) => BotCombat.Describe(killer);
+
+    private static string RegionName(Map map, Point3D p)
+    {
+        var name = map == null ? null : Region.Find(p, map)?.Name;
+        return string.IsNullOrEmpty(name) ? map?.Name ?? "the wild" : name;
+    }
+
+    /// <summary>The nearest waypoint of any kind within dangerRadius, or null.</summary>
+    private static Waypoint NearestWaypoint(Map map, Point3D p)
+    {
+        if (map == null || map == Map.Internal || BotConfig.DangerRadius <= 0)
+        {
+            return null;
+        }
+
+        Waypoint best = null;
+        var bestDist = BotConfig.DangerRadius + 1;
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (!wp.AppliesTo(map))
+            {
+                continue;
+            }
+
+            var d = BotEconomy.Distance(p, wp.Location);
+
+            if (d < bestDist)
+            {
+                best = wp;
+                bestDist = d;
+            }
+        }
+
+        return best;
+    }
+
+    // ---- Per bot ---------------------------------------------------------------------
+
+    // Entries are "map x y z until", until in UTC ticks.
+    private static void AvoidForBot(BotProfile profile, Map map, Point3D p)
+    {
+        if (BotConfig.DangerHours <= 0)
+        {
+            return;
+        }
+
+        var list = profile.Dangers ??= new List<string>();
+        var now = DateTime.UtcNow;
+
+        list.RemoveAll(e => !TryParse(e, out var m, out var q, out var until) || until <= now || m == map.Name && q == p);
+
+        var expires = now.AddHours(BotConfig.DangerHours);
+        list.Add(string.Create(CultureInfo.InvariantCulture, $"{map.Name} {p.X} {p.Y} {p.Z} {expires.Ticks}"));
+        BotManager.SaveProfiles();
+    }
+
+    private static bool TryParse(string entry, out string map, out Point3D p, out DateTime until)
+    {
+        map = null;
+        p = default;
+        until = default;
+
+        var parts = entry?.Split(' ');
+
+        if (parts is not { Length: 5 } ||
+            !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var x) ||
+            !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var y) ||
+            !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var z) ||
+            !long.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks) ||
+            ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks)
+        {
+            return false;
+        }
+
+        map = parts[0];
+        p = new Point3D(x, y, z);
+        until = new DateTime(ticks, DateTimeKind.Utc);
+        return true;
+    }
+
+    // ---- Global ----------------------------------------------------------------------
+
+    private static void CountDeath(Map map, Point3D p)
+    {
+        if (BotConfig.DangerDeaths <= 0 || WindowMs <= 0)
+        {
+            return;
+        }
+
+        var key = (map, p);
+        var now = Core.TickCount;
+
+        if (!_deaths.TryGetValue(key, out var ticks))
+        {
+            _deaths[key] = ticks = new List<long>();
+        }
+
+        ticks.RemoveAll(t => now - t >= WindowMs);
+        ticks.Add(now);
+
+        if (ticks.Count >= BotConfig.DangerDeaths)
+        {
+            _marked[key] = now + WindowMs;
+            BotStats.Add(BotStat.DangerMarked);
+        }
+    }
+
+    /// <summary>Drops expired marks and death counts. Cheap: there are few of either.</summary>
+    private static void Prune()
+    {
+        if (_marked.Count == 0 && _deaths.Count == 0)
+        {
+            return;
+        }
+
+        var now = Core.TickCount;
+        List<(Map, Point3D)> old = null;
+
+        foreach (var (key, until) in _marked)
+        {
+            if (now - until >= 0)
+            {
+                (old ??= new List<(Map, Point3D)>()).Add(key);
+            }
+        }
+
+        foreach (var (key, ticks) in _deaths)
+        {
+            if (ticks.Count == 0 || now - ticks[^1] >= WindowMs)
+            {
+                (old ??= new List<(Map, Point3D)>()).Add(key);
+            }
+        }
+
+        if (old == null)
+        {
+            return;
+        }
+
+        foreach (var key in old)
+        {
+            if (_marked.TryGetValue(key, out var until) && now - until >= 0)
+            {
+                _marked.Remove(key);
+            }
+
+            if (_deaths.TryGetValue(key, out var ticks) && (ticks.Count == 0 || now - ticks[^1] >= WindowMs))
+            {
+                _deaths.Remove(key);
+            }
+        }
+    }
+
+    // ---- Queries ---------------------------------------------------------------------
+
+    /// <summary>
+    /// A predicate for BotWaypoints.TryFind matching waypoints this bot should avoid, or null if
+    /// there are none (so the caller skips the second search).
+    /// </summary>
+    internal static Predicate<Point3D> AvoidFor(BotBrain brain, Map map)
+    {
+        Prune();
+
+        var dangers = brain.Profile.Dangers;
+        List<Point3D> own = null;
+
+        if (dangers is { Count: > 0 } && map != null)
+        {
+            var now = DateTime.UtcNow;
+
+            // Expired entries are dropped here too, so a profile never keeps them for long.
+            dangers.RemoveAll(e => !TryParse(e, out _, out _, out var until) || until <= now);
+
+            foreach (var e in dangers)
+            {
+                if (TryParse(e, out var m, out var p, out _) && m == map.Name)
+                {
+                    (own ??= new List<Point3D>()).Add(p);
+                }
+            }
+        }
+
+        var anyGlobal = false;
+
+        foreach (var (key, _) in _marked)
+        {
+            if (key.Map == map)
+            {
+                anyGlobal = true;
+                break;
+            }
+        }
+
+        if (own == null && !anyGlobal)
+        {
+            return null;
+        }
+
+        return p => own?.Contains(p) == true || anyGlobal && _marked.ContainsKey((map, p));
+    }
+
+    /// <summary>[BotStats lines: the marked waypoints and deaths by killer.</summary>
+    internal static void AddStatsLines(List<string> lines)
+    {
+        Prune();
+
+        if (_marked.Count == 0)
+        {
+            lines.Add("Dangerous waypoints: none");
+        }
+        else
+        {
+            var parts = new List<string>(_marked.Count);
+            var now = Core.TickCount;
+
+            foreach (var ((map, p), until) in _marked)
+            {
+                var label = LabelAt(map, p);
+                parts.Add($"{label} ({map?.Name} {p.X},{p.Y}, {(_deaths.TryGetValue((map, p), out var d) ? d.Count : 0)} deaths, {Math.Max(0, (until - now) / 60000)} min left)");
+            }
+
+            lines.Add($"Dangerous waypoints: {string.Join("; ", parts)}");
+        }
+
+        if (_killers.Count == 0)
+        {
+            lines.Add("Bot deaths by killer since start: none");
+            return;
+        }
+
+        var killers = new List<KeyValuePair<string, int>>(_killers);
+        killers.Sort((a, b) => b.Value.CompareTo(a.Value));
+
+        var shown = new List<string>(Math.Min(killers.Count, 8));
+
+        for (var i = 0; i < killers.Count && i < 8; i++)
+        {
+            shown.Add($"{killers[i].Key} {killers[i].Value}");
+        }
+
+        lines.Add($"Bot deaths by killer since start: {string.Join(", ", shown)}{(killers.Count > 8 ? $" (+{killers.Count - 8} more)" : "")}");
+    }
+
+    private static string LabelAt(Map map, Point3D p)
+    {
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (wp.Location == p && wp.AppliesTo(map))
+            {
+                return string.IsNullOrWhiteSpace(wp.Label) ? wp.Kind : wp.Label;
+            }
+        }
+
+        return "waypoint";
+    }
+
+    internal static void ResetStats() => _killers.Clear();
+}
