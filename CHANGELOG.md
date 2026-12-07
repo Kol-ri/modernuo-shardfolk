@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.3.4 (2026-12-07)
+
 - Outfits and levels: bots wear real items by job and level, under the items' own Str and
   gender rules. Adventurers wear leather, studded, chain and ringmail, or plate with a weapon
   for their rolled weapon skill and a shield with Parry; mages wear a robe and leather that allows
