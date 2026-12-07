@@ -10,5 +10,5 @@ namespace Server.Shardfolk;
 
 public static class BotVersion
 {
-    public const string Version = "2.3.4";
+    public const string Version = "2.3.5";
 }

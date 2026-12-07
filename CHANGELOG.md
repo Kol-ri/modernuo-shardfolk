@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.3.5 (2026-12-07)
+
 - Crafter specialities: each crafter is a blacksmith, tailor, carpenter, tinker or bowyer
   (`crafterSpecialities`, `crafterMix`), with its own skills, stats, persona, wants and work
   clothes. Crafters use ModernUO's own craft code: real items, success and exceptional chances,
