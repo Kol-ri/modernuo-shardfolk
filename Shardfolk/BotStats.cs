@@ -63,6 +63,15 @@ public enum BotStat
     ItemsDeleted,
     NoForgeInRange,
 
+    OutfitDressed,
+    OutfitRerolled,
+    OutfitPieceGiven,
+    OutfitUpgradeWanted,
+    OutfitPieceBought,
+    GoldOutfits,
+    OutfitTooPoor,
+    OutfitNoVendor,
+
     ActivityWalking,
     ActivityWorking,
     ActivityWaiting,
@@ -335,11 +344,18 @@ public static class BotStats
         );
         lines.Add($"Deaths {Pair(BotStat.Death)}, revives {Pair(BotStat.Revive)}");
         lines.Add(
-            $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)}, player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}"
+            $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)} (outfit pieces {Pair(BotStat.GoldOutfits)}), player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}"
         );
         lines.Add(
             $"Pack full: smelting {Pair(BotStat.PackFullSmelt)}, sell trips {Pair(BotStat.PackFullUnload)}, bank trips {Pair(BotStat.PackFullBankTrip)}, no trip possible {Pair(BotStat.PackFullIdle)}; items deposited at a bank {Pair(BotStat.ItemsDepositedAtBank)}, banked from afar (pack refused) {Pair(BotStat.ItemsBankedFromAfar)}, deleted (bank full too) {Pair(BotStat.ItemsDeleted)}; no forge in range {Pair(BotStat.NoForgeInRange)}"
         );
+
+        lines.Add(
+            $"Outfits: {(BotConfig.Outfits ? "on" : "off")}, waiting for their pass {BotOutfits.Pending}; dressed {Pair(BotStat.OutfitDressed)}, levels re-rolled {Pair(BotStat.OutfitRerolled)}, pieces given {Pair(BotStat.OutfitPieceGiven)}; upgrades: pieces wanted {Pair(BotStat.OutfitUpgradeWanted)}, bought {Pair(BotStat.OutfitPieceBought)}, too poor {Pair(BotStat.OutfitTooPoor)}, no shop {Pair(BotStat.OutfitNoVendor)}"
+        );
+
+        BotOutfits.CountWorn(out var bodies, out var worn, out var outfit);
+        lines.Add($"Worn by bots: {worn} items on {bodies} bodies ({outfit} outfit items); items in the world {World.Items.Count}");
 
         BotManager.ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs, out var slowest);
         lines.Add(

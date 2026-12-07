@@ -183,17 +183,28 @@ public static class BotWaypoints
     /// As <see cref="TryFind(string, Map, Point3D, out Point3D)"/>, but skips waypoints whose
     /// location <paramref name="exclude"/> matches (e.g. goals a bot recently failed to reach).
     /// </summary>
-    public static bool TryFind(string kind, Map map, Point3D near, Predicate<Point3D> exclude, out Point3D point)
+    public static bool TryFind(string kind, Map map, Point3D near, Predicate<Point3D> exclude, out Point3D point) =>
+        TryFind(kind, map, near, exclude, null, out point);
+
+    /// <summary>
+    /// As above; waypoints <paramref name="unusable"/> matches (ones this bot can never use, such
+    /// as a forge with no anvil for a smith) count as missing. Unlike excluded ones they do not
+    /// hold the town's place, so a usable waypoint a little further away is still chosen.
+    /// </summary>
+    public static bool TryFind(
+        string kind, Map map, Point3D near, Predicate<Point3D> exclude, Predicate<Point3D> unusable, out Point3D point
+    )
     {
         var candidates = new List<(int Dist, int Raw, Waypoint Wp)>();
 
-        // The nearest waypoint of this kind, excluded ones included: when the town's own are
-        // excluded (blocked for this bot), the next town's must not take their place.
+        // The nearest usable waypoint of this kind, excluded ones included: when the town's own
+        // are excluded (blocked for this bot), the next town's must not take their place.
         var nearest = int.MaxValue;
 
         foreach (var wp in All)
         {
-            if (!wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map))
+            if (!wp.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map) ||
+                unusable?.Invoke(wp.Location) == true)
             {
                 continue;
             }

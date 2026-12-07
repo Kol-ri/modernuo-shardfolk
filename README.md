@@ -276,6 +276,10 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to Felucca and Trammel only, if listed here. The first one is also the fallback facet wherever a bot, spawn point or profile has none of its own. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see "Job stats") up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
+| `outfits` | `true` | Dress bots by job and level (see "Outfits and levels"): armour, weapon and shield or spellbook for adventurers and mages, job clothes for the rest. Off = plain shirt, long pants and shoes. Everything given is blessed and cannot be moved. |
+| `outfitTools` | `true` | Workers hold their tool: a smith's hammer (crafters), pickaxe (miners), hatchet (builders). |
+| `outfitRelevelExisting` | `true` | Existing adventurers, mages, crafters, miners and builders roll a level once, at their first outfit pass, which sets their main skills and stat even if that lowers them. Off = they keep their skills and are dressed for them. |
+| `outfitUpgrades` | `true` | An adventurer or mage whose skills reach a new level buys the better pieces from an NPC shop with its own gold, never below its gold reserve. Off = it keeps its outfit until staff re-dress it. |
 | `removeOrphans` | `false` | At start-up, delete orphan bot bodies (bodies with no profile, see "Data files") instead of only logging them. Orphans that own a house are kept. |
 | `profileBackups` | `20` | Profile snapshots kept in `Backups/Shardfolk`, one written with every world save (see "Keeping bots.json safe"). 0 = off. |
 | `pauseWhenEmpty` | `true` | Bots freeze while no player is online. |
@@ -388,7 +392,9 @@ and the smelt and smith steps all use this same rule.
 
 Forge waypoints therefore sit within 1 tile of a forge, and bots walk to within 1 tile of the
 waypoint itself (other kinds spread bots up to 2 tiles around theirs). Smiths only pick Forge
-waypoints with an anvil within 1 tile too. A bot that reaches a Forge waypoint and finds no
+waypoints with an anvil within 1 tile too; for them a Forge waypoint without one does not count
+at all, so it does not hold its town's place under `waypointSpreadTiles` and the town's
+smithy with an anvil is still chosen. A bot that reaches a Forge waypoint and finds no
 forge (or anvil) in reach drops the plan and avoids that waypoint for `walkBlockMinutes`, and
 the server log names the waypoint once: it then uses another forge, or banks or sells its ore,
 or goes on mining. It never smelts or smiths without a forge. `[BotStats` counts these as
@@ -410,22 +416,126 @@ do for any player.
 | socialite | 25–40 | 35–50 | 45–65 | Bard skills |
 | crafter | 60–80 | 30–45 | 30–45 | Smithing and mining train Str |
 | merchant | 25–40 | 25–40 | 55–75 | Lore skills train Int |
-| adventurer | 70–90 | 50–70 | 25–40 | Warrior; Str 70+ wears the full `Shardfolk.Parties` companion kit |
-| mage | 35–50 | 25–40 | 70–90 | Caster; as a companion it wears the leather kit (25 Str at most) |
+| adventurer | 50–100 | 50–70 | 25–40 | Warrior; Str is set by its level (see "Outfits and levels") |
+| mage | 35–50 | 25–40 | 55–95 | Caster; Int is set by its level; full leather needs 25 Str at most |
 | miner | 70–90 | 30–45 | 20–35 | Mining and lumberjacking train Str |
 | builder | 50–70 | 35–50 | 35–50 | Carpentry trains Str, then Dex |
+
+### Outfits and levels
+
+Bots wear real ModernUO items, under the same rules as players: each piece's Str requirement
+and gender rule as the item class defines them (the AOS values on an AOS shard). Bot bodies
+lack the `Mobile.Player` flag, so ModernUO's own equip check skips those rules for them;
+Shardfolk checks them itself before anything is equipped. Everything given is blessed and
+cannot be moved: it stays on through death, is never looted, sold, banked or traded, and a
+re-dress replaces only these outfit items, never what a bot bought or made. Deleting a bot
+deletes what it wears.
+
+**Levels.** Adventurers, mages, crafters, miners and builders roll a level when they are
+created (40% novice, 35% journeyman, 20% veteran, 5% master). It sets the main skill; no
+skill starts above 95.
+
+| Level | Main skill | Adventurer Str | Mage Int |
+|---|---|---|---|
+| novice | 35–54 | 50–65 | 55–70 |
+| journeyman | 55–69 | 60–75 | 65–80 |
+| veteran | 70–84 | 75–90 | 75–90 |
+| master | 85–95 | 95–100 | 85–95 |
+
+- Adventurers roll a weapon skill (Swords 40%, Macing 25%, Fencing 20%, Archery 15%) and
+  Tactics in the same band.
+- Mages: Magery.
+- Crafters: Blacksmith, with Tailoring, Carpentry and Mining about 15 lower (never below 30).
+- Miners: Mining, with Lumberjacking about 15 lower.
+- Builders: Carpentry.
+- Other stats stay in the job's range (see "Job stats"). Socialites and merchants have no
+  level and keep their skills.
+
+The roll is stored in `bots.json` (`OutfitLevel`, `MainSkill`). With
+`outfitRelevelExisting`, bots made before levels existed roll once at their first outfit
+pass, even if that lowers their skills or stats; a re-rolled adventurer's Swords moves to its
+rolled weapon skill. The start-up log (and `[BotOutfit preview`) shows, per job, the levels
+that will be rolled and the main skills and stats before and after; once every bot has rolled,
+`[BotOutfit preview` shows the levels they have now.
+
+**What they wear.** A fighter's level is the lower of its best weapon skill and Tactics; a
+mage's is its Magery. A piece the bot is too weak for falls back one material at a time
+(plate, chain, ringmail, studded, leather); female bots wear the female chest pieces.
+
+| Level | Fighter armour | Fighter weapon (Swords / Macing / Fencing / Archery) | Shield (Parry 30+, one-handed weapon) | Mage armour (leather only: full meditation) |
+|---|---|---|---|---|
+| novice | leather | Cutlass / Club / Kryss / Bow | Buckler | none |
+| journeyman | studded, leather cap | Katana / Mace / Kryss / Bow | Bronze shield | gloves, gorget |
+| veteran | chain chest, legs and coif; ringmail arms and gloves; plate gorget | Longsword / Hammer pick / War fork / Crossbow | Metal kite shield | + arms, legs |
+| master | plate; plate helm or close helm | Viking sword / War mace / War fork / Heavy crossbow | Heater shield | + cap, chest |
+
+Fighters also wear a shirt and boots, plus a cloak from veteran. Mages wear a robe and
+sandals and hold a spellbook, never a shield. The other jobs wear job clothes:
+
+| Job | Clothes | In hand (`outfitTools`) |
+|---|---|---|
+| socialite | fancy shirt, long pants, doublet or surcoat, boots, feathered or tricorne hat, cloak; women a fancy dress, shoes, feathered hat or bonnet, cloak | |
+| merchant | fancy shirt, long pants, surcoat (women a plain dress), shoes, wide-brim hat | |
+| crafter | full apron, shirt, long pants, boots | smith's hammer (a pickaxe while it mines its own ore) |
+| miner | shirt, long pants, thigh boots, bandana, full apron | pickaxe |
+| builder | shirt, kilt or long pants, boots, straw hat | hatchet |
+
+Hues come from the bot's serial, so they survive restarts: dye-tub hues for clothes, neutral
+hues for work clothes and footwear, natural colour for armour, weapons and tools.
+
+A worker holds the tool for the work it is doing, as a player swaps tools: a crafter short of
+ingots takes up a pickaxe at the mine and its hammer again for everything else.
+
+**When.**
+
+- A new bot is dressed when it is created.
+- Existing bots get their outfit once after an upgrade (`OutfitVersion` in `bots.json`): 25 a
+  second, each only while no player can see it, and a ghost when it is alive again. That pass
+  deletes worn, movable plain clothes (`Shirt`, `LongPants`, `Shoes`) and moves any other worn
+  movable item to the pack; the pack and bank are not touched.
+- After any resurrection (its own revive, staff `[res`, a healer, an ankh or a spell), only
+  missing pieces are given, and the death robe that resurrection made is removed.
+- Staff can re-dress a bot (or all of them) for free with `[BotOutfit` or the `[Bots` panel: it
+  gets the outfit for its current skills and Str at once, upgrade pieces included, and never
+  re-rolls its level.
+
+**Upgrades.** The first outfit is free. When an adventurer's or mage's skills reach a new
+level, it notes the better pieces (`OutfitWanted` in `bots.json`; `[Bots` shows them) and buys
+them one at a time, chest and legs first, from the nearest NPC shop that sells them within
+`vendorSearchRange` of its home; a piece no shop there sells waits while it buys the rest. When
+none of them is sold there, it travels up to `maxWorkDistance` for the first one (only
+weaponsmiths sell a war fork; some towns have no armourer). It pays
+the shop's price from its pack, then its bank, and only if it keeps its gold reserve. The new
+piece goes on at once, and the old piece is deleted (never sold back, since it was free).
+Without enough gold, or with no shop in reach, it keeps its old pieces and tries again ten
+minutes later. Party companions gain skills from fights (see "Growth") and notice a new
+level right away; any bot does at its next shopping decision, for example after a GM `[set`:
+that is when its current plan ends (an adventurer in a dungeon finishes its fight there and
+heads back first). A bot that gets stronger notes the pieces it was too weak for at its tier.
+`[BotOutfit <name> show` says what it wants and when it will shop; `[BotOutfit <name> shopnow`
+sends it at once.
+A fighter whose best weapon skill changes at the same level (staff `[set`, growth) buys the
+weapon for its new skill and keeps the rest; a two-handed weapon replaces both the weapon and
+the shield.
+`[BotStats` counts dressing, re-rolls, pieces given and bought, the gold spent on them, and the
+items bots wear.
+
+With `outfits` off, new bots get plain blessed clothes and `[BotOutfit all` puts every bot back
+in them; turning it on again dresses each bot once more.
 
 ### Death
 
 With the bot death patch, a bot that dies becomes a ghost like a player: its corpse holds
-its clothes and everything in its pack (gold, ore, crafted goods); the backpack itself, and
-blessed items, stay with the bot. While a ghost it does no job, trades nothing, does not
+everything in its pack (gold, ore, crafted goods); the backpack itself, its outfit (blessed and
+immovable, so it stays worn) and other blessed items stay with the bot. While a ghost it does no job, trades nothing, does not
 chat (LLM or canned), refuses party invites and takes no party orders. After
 `reviveDelaySeconds` it is resurrected at the healer nearest its home (or at home if there
-is none), dressed again (the death robe ModernUO gives on resurrection is removed, never
+is none), given any missing outfit pieces (the death robe ModernUO gives on resurrection is removed, never
 dropped; a death robe it already owned is kept), with `reviveGoldLossPercent` of its pack gold taken (usually
 none: the gold is on the corpse). It does not go back for its corpse; its bank is untouched,
-so its job carries on.
+so its job carries on. Resurrected any other way (staff `[res`, a player healer, an ankh, a
+spell), it gets the same at its next think: the new death robe goes and missing outfit pieces
+come back.
 
 Murder counts are unchanged by a bot's death: ModernUO only counts a murder when the victim
 reports it, and a bot has no client to answer the report. A player who kills a bot gets the
@@ -493,7 +603,8 @@ end:
   sight, and then it fast-travels.
 - If players are near the goal, the bot fast-travels to an approach spot instead: about
   `playerSightRange` + 3 tiles from the goal on its side, out of everyone's sight, standable,
-  and with a path to the goal that the pathfinder can find. From there it walks in. The
+  and with a path to the goal that the pathfinder can find (for a shop behind closed doors, a
+  path to the outside of one of its doors, which the bot opens on the way). From there it walks in. The
   pathfinder only searches 38 tiles, so with `playerSightRange` above about 35 there are no
   approach spots. With no approach spot, the bot stands still and tries again every 15 s; a
   goal still watched after `walkTimeoutSeconds` is blocked.
@@ -515,9 +626,11 @@ though a mobile fits there. Spots on a roof above the place asked for are not us
 
 **Doors.** ModernUO's pathfinder treats a closed door as a wall for anyone who can't open it, so
 bots open doors like players (`openDoors`): a step blocked by a closed door opens it and goes
-through, and a bot that finds no path at all walks to the nearest closed door it may open
-(within 12 tiles) and opens it. Bots never open a locked door, and open a house door only in a
-house they own or co-own. Doors close again on their own.
+through, and a bot that finds no path (also to a shop or house a few steps away) walks to
+the closed door on its way that it may open (least walk to the door plus the door to the
+goal, within 12 tiles of it or of either end), stands on the near side, opens it and goes on;
+an upstairs shop gets its street door first, then its own. Bots never open a locked door, and
+open a house door only in a house they own or co-own. Doors close again on their own.
 
 **Road graph.** Legs alone head roughly at the goal, so they can't plan a way round a lake or
 out of a walled town. With a road graph (`roadGraph`, built by `[BotRoads build`), a bot a player
@@ -679,6 +792,8 @@ stat. Skill and stat locks, 100 per skill, the 700 skill total, 100 per stat and
 stat total all apply, and tamed, summoned and no-award creatures teach nothing. Kills
 rated `dangerWarn` or more go into the bot's memory ("Helped Aria bring down a dragon."),
 once per kind of creature and master, and every gain is logged.
+A gain that lifts the bot to a new level makes it note the better gear to buy (see "Outfits and
+levels", Upgrades).
 
 ### Settings (`shardfolk.parties.*`)
 
@@ -702,7 +817,7 @@ once per kind of creature and master, and every gain is logged.
 | `catchUpRange` / `catchUpDelaySeconds` | `30` / `4` | Master this far (or on another facet) this long: the bot recalls to them. |
 | `stuckSeconds` | `8` | No progress this long: moved beside the master. |
 | `reviveSeconds` | `45` | Ghost time before a dead companion revives (needs the bot death patch). |
-| `outfit` / `armor` | `true` / `true` | Give a weapon, shield and spellbook / armor on joining: a leather cap and studded leather for fighters; full leather (cap, gorget, sleeves, gloves, tunic, leggings) for pure mages, which allows full-rate meditation (studded halves it). A mage still in an older studded kit is switched to leather when it next joins. |
+| `outfit` / `armor` | `true` / `true` | Give a combat kit on joining / with armour in it, from the core's outfit builder (see "Outfits and levels"): weapon and shield by best weapon skill and level, spellbook, armour for its level (leather only for pure mages). With `shardfolk.outfits` on, adventurers and mages that have had their outfit pass already wear theirs and get no kit; other bots get the kit on layers their job clothes leave free. With `shardfolk.outfits` off, the kit replaces earlier kit pieces. |
 | `freeSupplies` | `true` | Keep bandages, reagents and arrows topped up (blessed). |
 | `supplySeconds` | `30` | How often supplies are checked. |
 | `bandages` / `reagents` / `arrows` | `30` / `20` / `100` | Amounts kept. |
@@ -717,7 +832,7 @@ once per kind of creature and master, and every gain is logged.
 |---|---|---|
 | `[Bots` | GameMaster | Opens the staff panel: every command below as a button, with the reply shown at the top. See "Staff panel ([Bots)" below. |
 | `[BotList` | GameMaster | Shows the Shardfolk version and lists active bots: job, location, facet. |
-| `[BotStats [reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, gold in and out, full-pack trips, think time (with the slowest bot of the last minute) and the last `bots.json` writes. `reset` clears the counters. |
+| `[BotStats [reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, gold in and out, full-pack trips, outfits (dressed, re-rolled, pieces given and bought, upgrade gold), items worn by bots, items in the world, full-pack trips, think time (with the slowest bot of the last minute) and the last `bots.json` writes. `reset` clears the counters. |
 | `[BotWatch <name>` / `[BotWatch` / `[BotWatch off` | GameMaster | Records the last 20 decisions of one bot (plans, steps, walk legs and results, chat); `[BotWatch` shows them. One bot at a time; nothing is recorded for other bots. |
 | `[GoBot [name]` | GameMaster | Teleports you to the named bot (the nearest one if several share the name), or with no name to the nearest active bot. Only with `devCommands`. |
 | `[BotChatTest` | GameMaster | Checks which chat lines name which bot (see "Chat") against fixed cases and prints pass/fail for each. Only with `devCommands`. |
@@ -725,6 +840,7 @@ once per kind of creature and master, and every gain is logged.
 | `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points (by facet target if `autoPopulateFacets` is set), or around you. |
 | `[BotDelete <name>` | GameMaster | Deletes a bot and its body. A running bot whose body is deleted another way (`[remove`, `[Delete`) is removed the same way at its next think, and the log says so. |
 | `[BotUnstick [range]` | GameMaster | Sends bots near you home. |
+| `[BotOutfit <name \| all \| preview>`<br>`[BotOutfit <name> show \| shopnow` | GameMaster | Dresses a bot again for its job and its current skills and Str, free and at once: upgrade pieces it was saving for are given too, its wanted list is cleared, and lowered skills dress it down. It never re-rolls the level (plain clothes with `outfits` off); only outfit items are replaced. `all`: every bot, 25 a second, each when no player can see it. `preview`: what the one-time level re-roll will do, per job, or the levels bots have once it has run (see "Outfits and levels"). `<name> show`: its level, gold and reserve, each wanted piece with the shop, price and distance, and why it is or is not shopping yet. `<name> shopnow`: drops what it is doing and goes to buy the next piece now, by the normal rules (real walk, the shop's price, its own gold above its reserve). |
 | `[BotAddSpawn [radius]` | GameMaster | Adds your location as a spawn point. |
 | `[BotAddTownSpawns [radius]` | GameMaster | Adds a spawn point at every town on your facet. |
 | `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite): "Both" on Felucca or Trammel unless `this`, this facet only elsewhere. A Forge needs a forge within 1 tile of you, on your side of any wall. |
@@ -776,11 +892,14 @@ redraws the page.
   `[BotWatch`, on that exact bot), **Delete** (as `[BotDelete`, on that exact bot; asks first).
   Names can repeat, which is why these act on the bot rather than its name. **Doing** is one of
   Walking, Working, Travelling (fast travel), Chatting, Fighting, Waiting (also paused) or Dead.
+- **Re-dress all bots** (bottom of the page, GameMaster): `[BotOutfit all` (asks first, with the
+  count): each bot when no player can see it, free, for its current skills and Str.
 
 **One bot** (from Open or Target a bot): where it is and its home, what it is doing, what an
-add-on reports, persona, chattiness and money limits. **Go**, **Watch** / **Watch off**, **Log to
-journal** (`[BotWatch`), **Delete** (asks first). While it is watched, its last decisions show on
-the page.
+add-on reports, persona, chattiness and money limits, and its outfit (level, rolled level and
+main skill, pieces still to buy). **Go**, **Watch** / **Watch off**, **Log to journal**
+(`[BotWatch`), **Delete** (asks first), **Re-dress** (as `[BotOutfit name`, on that exact bot: free, for its current skills and Str, upgrade pieces included, no re-roll).
+While it is watched, its last decisions show on the page.
 
 ### Waypoints and spawns
 

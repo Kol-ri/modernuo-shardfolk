@@ -254,6 +254,25 @@ public static class BotConfig
     /// 0). Never lowers a stat or exceeds the stat cap.</summary>
     public static readonly bool RaiseStatsOnStartup = Bool("raiseStatsOnStartup", true);
 
+    // ---- Outfits ------------------------------------------------------------------
+    /// <summary>shardfolk.outfits: dress bots by job and level (BotOutfits): armour, weapons and
+    /// spellbooks for adventurers and mages, job clothes for the rest. Off = plain shirt, pants
+    /// and shoes. Everything given is blessed and cannot be moved, so it is never sold or looted.</summary>
+    public static readonly bool Outfits = Bool("outfits", true);
+
+    /// <summary>shardfolk.outfitTools: workers hold their tool (pickaxe, smith's hammer, hatchet).</summary>
+    public static readonly bool OutfitTools = Bool("outfitTools", true);
+
+    /// <summary>shardfolk.outfitRelevelExisting: existing adventurers, mages, crafters, miners and
+    /// builders roll a level once (BotLevels), which sets their main skills and stat, even if
+    /// that lowers them. Off = they keep their skills and are dressed for them.</summary>
+    public static readonly bool OutfitRelevelExisting = Bool("outfitRelevelExisting", true);
+
+    /// <summary>shardfolk.outfitUpgrades: a fighter or mage whose skills reach a new level buys
+    /// the better pieces from an NPC shop with its own gold, never going below its gold reserve.
+    /// Off = it keeps its outfit until staff re-dress it ([BotOutfit).</summary>
+    public static readonly bool OutfitUpgrades = Bool("outfitUpgrades", true);
+
     /// <summary>shardfolk.removeOrphans: at start-up, delete orphan bot bodies (bot bodies
     /// whose profile is gone, see BotOrphans) instead of only logging them. Orphans that own a
     /// house are never deleted automatically.</summary>

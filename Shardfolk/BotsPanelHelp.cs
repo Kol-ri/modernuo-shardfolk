@@ -33,9 +33,16 @@ internal static class BotsPanelHelp
         "The boxes empty after a command runs.<BR>" +
         "<B>Target a bot</B>: click a bot to open its page.<BR>" +
         "<B>Rows</B>: Open (the bot's page), Go (to the bot), Watch (record its decisions; one bot at a time), " +
-        "Delete (asks first). Doing is Walking, Working, Travelling, Chatting, Fighting, Waiting or Dead." +
-        "<BR><BR><B>One bot</B>: where it is, its home, what it is doing, add-on state, persona. Go, Watch, " +
-        "Watch off, Log to journal [BotWatch], Delete (asks first). While watched, its last decisions show here." +
+        "Delete (asks first). Doing is Walking, Working, Travelling, Chatting, Fighting, Waiting or Dead.<BR>" +
+        "<B>Re-dress all bots</B> [BotOutfit all] (bottom of the page): every bot, a few a second, each when no " +
+        "player can see it, for its current skills and Str, free (upgrade pieces included, no re-roll); only " +
+        "outfit items are replaced (asks first, with the count)." +
+        "<BR><BR><B>One bot</B>: where it is, its home, what it is doing, add-on state, persona, and its outfit " +
+        "(level, rolled level and main skill, pieces it still wants to buy). Go, Watch, Watch off, Log to journal " +
+        "[BotWatch], Delete (asks first). <B>Re-dress</B> [BotOutfit name]: dresses it now for its job and its " +
+        "current skills and Str, free: any upgrade pieces it was saving for are given too and its wanted list is " +
+        "cleared; lowered skills dress it down. It never re-rolls its level, and only outfit items are replaced " +
+        "(plain clothes with outfits off). [BotOutfit name show lists what it wants and when it will shop. While watched, its last decisions show here." +
         Common;
 
     private const string Waypoints =

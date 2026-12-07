@@ -57,6 +57,12 @@ public sealed class BotStep
     /// <summary>The waypoint the step works at: blocked for this bot if <see cref="Needs"/> is not met there.</summary>
     public Point3D Site;
 
+    /// <summary>
+    /// The tool a Work step is done with (an outfit type name, e.g. "Pickaxe"). A worker swaps
+    /// to it when the step starts and back to its job's own tool for other steps (BotOutfits).
+    /// </summary>
+    public string Tool;
+
     /// <summary>A Wait spent chatting with whoever is around (the [Bots panel shows "Chatting").</summary>
     public bool Social;
 

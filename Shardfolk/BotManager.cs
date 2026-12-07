@@ -305,6 +305,8 @@ public static class BotManager
             logger.Information("Shardfolk: add-on {Addon} loaded", addon.Name);
         }
 
+        BotOutfits.Start();
+
         if (dormant > 0)
         {
             logger.Information("Shardfolk: {Dormant} bots left dormant (shardfolk.maxActive = {Cap})", dormant, BotConfig.MaxActiveBots);
@@ -766,6 +768,28 @@ public static class BotManager
 
     internal static int ProfileCount => Profiles.Count;
 
+    /// <summary>Every profile, running or dormant. Read only; do not change the list.</summary>
+    internal static IReadOnlyList<BotProfile> AllProfiles => Profiles;
+
+    /// <summary>The profile of the bot with this serial, running or dormant, or null.</summary>
+    internal static BotProfile ProfileOf(uint serial)
+    {
+        if (Brains.TryGetValue(serial, out var brain))
+        {
+            return brain.Profile;
+        }
+
+        foreach (var p in Profiles)
+        {
+            if (p.Serial == serial)
+            {
+                return p;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Bots per home facet, dormant bots included.</summary>
     internal static Dictionary<string, int> BotsPerHomeFacet()
     {
@@ -1146,6 +1170,9 @@ public static class BotManager
         {
             body.Backpack?.DropItem(new Gold(2000)); // Plain bot: flat starting gold
         }
+
+        // After the template: the outfit follows the skills and stats it set.
+        BotOutfits.DressNew(body, profile);
 
         Profiles.Add(profile);
         StartBrain(profile, Utility.Random(BotConfig.ThinkIntervalMs));
@@ -1555,7 +1582,7 @@ public static class BotManager
 
     /// <summary>
     /// Brings a dead bot back to life with its pack and clothes. PlayerMobile.Resurrect puts a
-    /// DeathRobe on it; once the bot is dressed again that robe is deleted (never dropped).
+    /// DeathRobe on it; that robe is deleted (never dropped) and missing outfit pieces given back.
     /// Only robes the resurrection created go: a DeathRobe the bot already had, worn or in its
     /// pack (bought, say), is left alone. Every revive path (core and add-ons) uses this.
     /// </summary>
@@ -1578,14 +1605,13 @@ public static class BotManager
             return; // A region refused it; nothing was given.
         }
 
-        // Death takes the clothes (they are on the corpse). The pack itself stays with the bot.
+        // Outfit items stay on through death; movable clothes are on the corpse. The pack stays.
         if (bot.Backpack == null)
         {
             bot.AddItem(new Backpack { Movable = false });
         }
 
-        DressBot(bot);
-
+        // The robes go first, so the one on OuterTorso does not keep a robe or dress from going back on.
         for (var i = bot.Items.Count - 1; i >= 0; i--)
         {
             if (bot.Items[i] is DeathRobe robe && !hadBefore.Contains(robe))
@@ -1609,28 +1635,53 @@ public static class BotManager
         {
             robe.Delete();
         }
+
+        BotOutfits.AfterResurrect(bot);
     }
 
-    /// <summary>Basic clothes. Also used after a bot is resurrected (death strips the clothes).
-    /// A layer that is already worn (e.g. armor leggings that stay on through death) is left
-    /// as it is: AddItem does not check layers.</summary>
-    public static void DressBot(PlayerMobile body)
+    /// <summary>
+    /// A bot that came back to life by any other means (staff [res, a player healer, an ankh, a
+    /// spell): the death robe that resurrection made (created since <paramref name="diedAt"/>) goes,
+    /// worn or in the pack, and missing outfit pieces come back. A death robe the bot had
+    /// before it died is older, so it stays.
+    /// </summary>
+    internal static void AfterResurrected(PlayerMobile bot, BotProfile p, DateTime diedAt)
     {
-        Wear(body, new Shirt(Utility.RandomNeutralHue()));
-        Wear(body, new LongPants(Utility.RandomNeutralHue()));
-        Wear(body, new Shoes());
-    }
-
-    private static void Wear(PlayerMobile body, Item item)
-    {
-        if (body.FindItemOnLayer(item.Layer) != null)
+        if (bot.Backpack == null)
         {
-            item.Delete();
-            return;
+            bot.AddItem(new Backpack { Movable = false });
         }
 
-        body.AddItem(item);
+        var robes = new List<Item>();
+
+        foreach (var item in bot.Items)
+        {
+            if (item is DeathRobe && item.Created >= diedAt)
+            {
+                robes.Add(item);
+            }
+        }
+
+        foreach (var robe in bot.Backpack.FindItemsByType<DeathRobe>())
+        {
+            if (robe.Created >= diedAt)
+            {
+                robes.Add(robe);
+            }
+        }
+
+        // Before the outfit: the robe on OuterTorso would keep a robe or dress from going back on.
+        foreach (var robe in robes)
+        {
+            robe.Delete();
+        }
+
+        BotOutfits.AfterResurrect(bot, p);
     }
+
+    /// <summary>Plain blessed shirt, long pants and shoes on any of those layers that is empty
+    /// (BotOutfits.DressPlain). Job and level outfits: BotOutfits.</summary>
+    public static void DressBot(PlayerMobile body) => BotOutfits.DressPlain(body);
 
     /// <summary>
     /// Builds a basic human PlayerMobile. Customise freely: skills, clothes, starting gold,
@@ -1651,12 +1702,12 @@ public static class BotManager
         body.HairItemID = body.Race.RandomHair(female);
         body.HairHue = body.Race.RandomHairHue();
 
-        // Pack + clothes. Without a Backpack the bot can't hold gold or items.
+        // Without a Backpack the bot can't hold gold or items.
         body.AddItem(new Backpack { Movable = false });
-        DressBot(body);
 
-        // Gold and skills are NOT set here: SpawnBot gives flat gold to plain bots, and
-        // BotPopulator.ApplyTemplate gives job-specific skills and gold to templated bots.
+        // Gold, skills and clothes are NOT set here: SpawnBot gives flat gold to plain bots,
+        // BotPopulator.ApplyTemplate gives job-specific skills and gold to templated bots, and
+        // SpawnBot then dresses the bot for them (BotOutfits).
 
         return body;
     }
