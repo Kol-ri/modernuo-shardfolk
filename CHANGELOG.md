@@ -6,6 +6,54 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Crafter specialities: each crafter is a blacksmith, tailor, carpenter, tinker or bowyer
+  (`crafterSpecialities`, `crafterMix`), with its own skills, stats, persona, wants and work
+  clothes. Crafters use ModernUO's own craft code: real items, success and exceptional chances,
+  material loss on failure, skill gains and tool wear. They buy their tools and materials from
+  NPCs (only above their gold reserve), mine or chop their own when they cannot, and sell
+  their work to NPCs; items nobody buys are kept to 3. Existing crafters get a speciality once,
+  keeping their level. New Tree waypoints (`[BotAutoWaypoints trees`) for chopping with a
+  bought axe; `[BotCreate <name> crafter <speciality>`, a speciality picker in `[Bots`, and
+  crafter lines per speciality in `[BotStats`. Outfit tools are now put in the pack and reused
+  instead of being deleted and made again.
+- Crafter specialities follow the tool sellers: a crafter only rolls a trade whose tool an NPC
+  within `maxWorkDistance` of its home sells (blacksmith always), and a crafter that has one with
+  no seller in reach changes trade once, keeping its level. Crafters go as far as
+  `maxWorkDistance` for a tool, and make the same item up to 5 times in a row ("make last").
+- Crafters look as far as for a tool for a shop with materials in stock, and keep at most 10
+  goods that nobody buys or that went unsold (3 of any one). Crafters with nothing that pays at
+  their skill practise on the cheapest item they can still gain skill on, buying its materials
+  only within the new `crafterPractiseGold` a day (default 500). Bots going to smelt pass over
+  Forge waypoints with no forge by them, and a smith or tinker with no ingots and no Mine
+  waypoint says so in the log.
+- Crafters clear out what an old trade left in their pack once (after a trade change, and once
+  for every crafter): another trade's goods and materials go to an NPC that buys them, the rest to
+  the bank. Only smiths and tinkers smelt or mine because they hold ore; crafters gather materials
+  only when short of them, bank a full pack of their own material, and buy materials up to twice
+  `maxWorkDistance` away when none nearer has them.
+- Crafters buy tools and materials only from a shop they can reach by road from home (where the
+  facet has a road graph), never from one on an island. The tool-seller rule for rolling a trade
+  uses the same road check.
+- Bots gain skill while gathering: each chop or mining cycle (crafters and miners) makes a real
+  Lumberjacking or Mining check, with yields as before. While something pays, crafters spend the
+  new `crafterTrainPercent` (default 20) of their choices on an item they can still gain on.
+- Bots chop only at Tree waypoints by a guarded town (in it or within 15 tiles) that the road
+  graph joins to their home; `[BotCheckWaypoints` flags the others (`fix` removes them) and
+  `[BotAutoWaypoints trees` no longer makes them. Materials beyond `maxWorkDistance` are bought
+  only by a crafter that cannot gather its own. A tool purchase that fails (no gold after a death,
+  say) waits ten minutes instead of walking back to the shop every few seconds. Crafters use their
+  most worn tool first and keep at most one spare; extra tools are sold or banked with their goods.
+- Crafters empty the boxes and crates they made before selling or banking them, as NPCs buy
+  only empty ones (a crafted box holds its key; the key is thrown away with it, anything else goes
+  in the pack and sells too). Goods the nearest shop does not buy are taken to another NPC in reach
+  that does, and count as unsold only if none buys them. Together these stopped carpenters from
+  selling any containers and then from crafting at all.
+- Bots know more greetings ("hai", "hiya", "heya", "howdy", "ahoy"): "Hai Finn" now speaks to
+  Finn rather than to whoever is near.
+- NPC shops bots buy from refill as they do for players (hourly; sold-out items come back doubled,
+  up to 999). Before, only a player opening the shop's buy list refilled it, so a shop bots emptied
+  stayed empty.
+
 ## v2.3.4 (2026-12-07)
 
 - Outfits and levels: bots wear real items by job and level, under the items' own Str and

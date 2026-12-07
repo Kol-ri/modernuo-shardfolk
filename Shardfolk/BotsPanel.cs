@@ -57,6 +57,9 @@ public sealed class BotsPanelState
     public uint BotSerial;
 
     public string Job = BotPopulator.DefaultJob;
+
+    /// <summary>The speciality a new crafter gets ("" = rolled by crafterMix).</summary>
+    public string Speciality = "";
     public string Kind = BotWaypoints.Kinds[0];
     public string Facet = "";
 
@@ -142,7 +145,7 @@ public sealed class BotsPanel : DynamicGump
     private const int ColDelete = ButtonColumn * 3;
     private const int ColName = ButtonColumn * 4 + 5;
     private const int ColJob = ColName + 90;
-    private const int ColFacet = ColJob + 70;
+    private const int ColFacet = ColJob + 105; // Room for "crafter (blacksmith)"
     private const int ColDoing = ColFacet + 70;
 
     // Buttons
@@ -208,6 +211,7 @@ public sealed class BotsPanel : DynamicGump
     private const int FacetRadio = 1200;
     private const int HereBox = 1300;
     private const int ThisFacetBox = 1301;
+    private const int SpecRadio = 1400; // + 1 + index in BotCrafting.Specs; + 0 = rolled
 
     // Text entries
     private const int NameEntry = 1;
@@ -476,7 +480,8 @@ public sealed class BotsPanel : DynamicGump
             return false;
         }
 
-        if (_state.FilterJob.Length > 0 && !p.Job.StartsWith(_state.FilterJob, StringComparison.OrdinalIgnoreCase))
+        if (_state.FilterJob.Length > 0 && !p.Job.StartsWith(_state.FilterJob, StringComparison.OrdinalIgnoreCase) &&
+            p.Speciality?.StartsWith(_state.FilterJob, StringComparison.OrdinalIgnoreCase) != true)
         {
             return false;
         }
@@ -530,7 +535,21 @@ public sealed class BotsPanel : DynamicGump
             b.AddLabelCropped(x + 22, y, 78, 18, LabelHue, jobs[i]);
         }
 
-        var yRow = 205 + (jobs.Length + 4) / 5 * 20 + 5;
+        var ySpec = 205 + (jobs.Length + 4) / 5 * 20;
+        Label(ref b, X0, ySpec, "Crafter as");
+        b.AddGroup(2);
+        b.AddRadio(X0 + 70, ySpec, 208, 209, _state.Speciality.Length == 0, SpecRadio);
+        b.AddLabelCropped(X0 + 92, ySpec, 55, 18, LabelHue, "rolled");
+
+        for (var i = 0; i < BotCrafting.Specs.Length; i++)
+        {
+            var name = BotCrafting.Specs[i].Name;
+            var x = X0 + 150 + i * 75;
+            b.AddRadio(x, ySpec, 208, 209, name == _state.Speciality, SpecRadio + 1 + i);
+            b.AddLabelCropped(x + 22, ySpec, 52, 18, LabelHue, name);
+        }
+
+        var yRow = ySpec + 25;
 
         // Populate, Unstick
         Label(ref b, X0, yRow, "Count");
@@ -573,7 +592,7 @@ public sealed class BotsPanel : DynamicGump
                 b.AddButton(X0 + ColWatch + ButtonInset, y, 4029, 4031, id + 2);
                 b.AddButton(X0 + ColDelete + ButtonInset, y, 4017, 4019, id + 3);
                 b.AddLabelCropped(X0 + ColName, y + 1, ColJob - ColName - 5, 18, LabelHue, p.Name);
-                b.AddLabelCropped(X0 + ColJob, y + 1, ColFacet - ColJob - 5, 18, LabelHue, p.Job);
+                b.AddLabelCropped(X0 + ColJob, y + 1, ColFacet - ColJob - 5, 18, LabelHue, BotCrafting.JobLabel(p));
 
                 if (body != null)
                 {
@@ -627,7 +646,7 @@ public sealed class BotsPanel : DynamicGump
         var body = brain.Body;
         var y = 150;
 
-        b.AddLabel(X0, y, GreenHue, $"{p.Name} ({p.Job}), serial {(Serial)p.Serial}");
+        b.AddLabel(X0, y, GreenHue, $"{p.Name} ({BotCrafting.JobLabel(p)}), serial {(Serial)p.Serial}");
         y += 22;
 
         if (body != null)
@@ -1151,6 +1170,19 @@ public sealed class BotsPanel : DynamicGump
                         }
                     }
 
+                    if (info.IsSwitched(SpecRadio))
+                    {
+                        s.Speciality = "";
+                    }
+
+                    for (var i = 0; i < BotCrafting.Specs.Length; i++)
+                    {
+                        if (info.IsSwitched(SpecRadio + 1 + i))
+                        {
+                            s.Speciality = BotCrafting.Specs[i].Name;
+                        }
+                    }
+
                     break;
                 }
             case BotsPanelPage.Waypoints:
@@ -1329,7 +1361,8 @@ public sealed class BotsPanel : DynamicGump
                 {
                     if (TryWord(s.Name, "bot name", out var name))
                     {
-                        Run(from, $"BotCreate {name} {s.Job}");
+                        var spec = s.Job.Equals("crafter", StringComparison.OrdinalIgnoreCase) && s.Speciality.Length > 0 ? " " + s.Speciality : "";
+                        Run(from, $"BotCreate {name} {s.Job}{spec}");
                         ClearBotBoxes();
                     }
 

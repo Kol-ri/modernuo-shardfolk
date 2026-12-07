@@ -12,8 +12,9 @@
 //    master       85-95        95-100           85-95
 //
 //  Adventurers: the main skill is a rolled weapon skill (Swords 40%, Macing 25%, Fencing 20%,
-//  Archery 15%), and Tactics is rolled in the same band. Mages: Magery. Crafters: Blacksmith,
-//  with Tailoring, Carpentry and Mining about 15 lower (never below 30). Miners: Mining, with
+//  Archery 15%), and Tactics is rolled in the same band. Mages: Magery. Crafters: their speciality's
+//  skill (BotCrafting: Blacksmith, Tailoring, Carpentry, Tinkering or Fletching), with its side
+//  skills about 15 lower (never below 30). Miners: Mining, with
 //  Lumberjacking about 15 lower. Builders: Carpentry. Socialites and merchants have no level.
 //
 //  A roll is a pure function of a seed, so the start-up preview of a re-roll shows exactly
@@ -68,7 +69,7 @@ public static class BotLevels
     public static bool Rolls(string job) => job?.ToLowerInvariant() is "adventurer" or "mage" or "crafter" or "miner" or "builder";
 
     /// <summary>The level roll for a bot of <paramref name="job"/>, or null if the job has none.</summary>
-    public static LevelRoll Roll(string job, uint seed)
+    public static LevelRoll Roll(string job, uint seed, CrafterSpeciality speciality = CrafterSpeciality.Blacksmith)
     {
         if (!Rolls(job))
         {
@@ -98,14 +99,16 @@ public static class BotLevels
                 }
             case "crafter":
                 {
-                    r.MainSkill = SkillName.Blacksmith;
+                    var spec = BotCrafting.Get(speciality);
+                    r.MainSkill = spec.Main;
                     r.MainValue = InBand(SkillBands[level], R(seed, 3));
-                    r.Sides = new[]
+                    r.Sides = new (SkillName, double)[spec.Sides.Length];
+
+                    for (var i = 0; i < spec.Sides.Length; i++)
                     {
-                        (SkillName.Tailoring, Side(r.MainValue, R(seed, 6))),
-                        (SkillName.Carpentry, Side(r.MainValue, R(seed, 7))),
-                        (SkillName.Mining, Side(r.MainValue, R(seed, 8)))
-                    };
+                        r.Sides[i] = (spec.Sides[i], Side(r.MainValue, R(seed, 6 + i)));
+                    }
+
                     break;
                 }
             case "miner":
@@ -160,6 +163,6 @@ public static class BotLevels
     private static double InBand((int Min, int Max) band, ulong roll) => band.Min + (int)(roll % (ulong)(band.Max - band.Min + 1));
 
     /// <summary>About 15 below the main skill (12-18), never below 30 or above the start cap.</summary>
-    private static double Side(double main, ulong roll) =>
+    internal static double Side(double main, ulong roll) =>
         Math.Clamp(main - SideBelow + (int)(roll % 7) - 3, SideFloor, MaxStartSkill);
 }

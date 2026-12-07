@@ -13,7 +13,12 @@
 //    Mine     the nearest mountainside to each banker and Miner NPC where a bot can stand on or
 //             next to mineable ground and walk there from the town (over the road graph, if
 //             the facet has one); unusable spots are passed over quietly
+//    Tree     the nearest stand of trees to each banker (several trees the real Lumberjacking
+//             system accepts within a few tiles) where a bot can stand within chopping reach
+//             and walk there from the town; unusable spots are passed over quietly
 //    Dungeon  the entrance of every dungeon region that has one defined
+//
+//  [BotAutoWaypoints trees adds Tree waypoints only, for a shard that already has the rest.
 //
 //  It needs a populated world (NPC vendors spawned). It never adds a duplicate close to
 //  an existing waypoint of the same kind, so it is safe to run again after you add towns,
@@ -37,6 +42,14 @@ namespace Server.Shardfolk;
 public static class BotAutoWaypoints
 {
     private const int MineSearchRadius = 120; // How far from a town to look for mountains
+    private const int TreeSearchRadius = 60;  // How far from a town to look for trees
+
+    // Trees within 3 tiles of a candidate tree for it to count as a stand worth a waypoint. Low: near
+    // towns trees stand apart, and a bot chops at one spot anyway.
+    private const int MinTreeCluster = 2;
+
+    // Tree candidates tested per town before giving up.
+    private const int TreeCandidates = 40;
 
     // How far from a smith to look for its forge: a smithy, not the next town.
     private const int ForgeSearchRadius = 30;
@@ -59,8 +72,8 @@ public static class BotAutoWaypoints
         CommandSystem.Register("BotAutoWaypoints", AccessLevel.Administrator, BotAutoWaypoints_OnCommand);
     }
 
-    [Usage("BotAutoWaypoints")]
-    [Description("Creates Hangout, Forge, Mine and Dungeon waypoints from the NPCs and regions in the world.")]
+    [Usage("BotAutoWaypoints [trees]")]
+    [Description("Creates Hangout, Forge, Mine, Tree and Dungeon waypoints from the NPCs, trees and regions in the world; 'trees' adds Tree waypoints only. Never next to one of the same kind.")]
     private static void BotAutoWaypoints_OnCommand(CommandEventArgs e)
     {
         var from = e.Mobile;
@@ -78,8 +91,9 @@ public static class BotAutoWaypoints
             }
         }
 
+        var treesOnly = e.Length > 0 && e.GetString(0).Equals("trees", StringComparison.OrdinalIgnoreCase);
         var skipped = new List<string>();
-        BotReply.Send(from, Generate(facets, from, skipped));
+        BotReply.Send(from, Generate(facets, from, skipped, treesOnly));
 
         foreach (var line in skipped)
         {
@@ -94,11 +108,13 @@ public static class BotAutoWaypoints
     /// A spot [BotCheckWaypoints would reject is not added but listed in <paramref name="skipped"/>;
     /// <paramref name="walker"/> stands in for a bot in that check, as in [BotCheckWaypoints.
     /// </summary>
-    internal static string Generate(List<Map> facets, Mobile walker, List<string> skipped)
+    internal static string Generate(List<Map> facets, Mobile walker, List<string> skipped, bool treesOnly = false)
     {
         int hangouts = 0, forges = 0, mines = 0, dungeons = 0;
         var skippedBefore = skipped.Count;
         var mineSeeds = new List<(Map Map, Point3D Loc, string Label)>();
+        var treeSeeds = new List<(Map Map, Point3D Loc, string Label)>();
+        var treesPerFacet = new Dictionary<Map, int>();
 
         // One pass over all mobiles. Fine for a one-off admin command; never do this per tick.
         foreach (var m in World.Mobiles.Values)
@@ -114,6 +130,13 @@ public static class BotAutoWaypoints
             {
                 case Banker:
                     {
+                        treeSeeds.Add((m.Map, m.Location, town));
+
+                        if (treesOnly)
+                        {
+                            break;
+                        }
+
                         if (TryAddNear("Hangout", m.Map, m.Location, $"{town} bank", 15, walker, skipped))
                         {
                             hangouts++;
@@ -122,7 +145,7 @@ public static class BotAutoWaypoints
                         mineSeeds.Add((m.Map, m.Location, town));
                         break;
                     }
-                case Blacksmith or Weaponsmith:
+                case Blacksmith or Weaponsmith when !treesOnly:
                     {
                         if (BotForges.TryFindForgeSpot(m.Map, m.Location, ForgeSearchRadius, out var forgeSpot) &&
                             TryAdd("Forge", m.Map, forgeSpot, $"{town} smithy", 15, walker, skipped))
@@ -132,7 +155,7 @@ public static class BotAutoWaypoints
 
                         break;
                     }
-                case Miner:
+                case Miner when !treesOnly:
                     {
                         mineSeeds.Add((m.Map, m.Location, town));
                         break;
@@ -140,7 +163,15 @@ public static class BotAutoWaypoints
             }
         }
 
-        foreach (var (map, loc, label) in mineSeeds)
+        foreach (var (map, loc, label) in treeSeeds)
+        {
+            if (TryFindTrees(map, loc, walker, out var spot) && TryAdd("Tree", map, spot, $"Trees near {label}", 30, walker, skipped))
+            {
+                treesPerFacet[map] = treesPerFacet.GetValueOrDefault(map) + 1;
+            }
+        }
+
+        foreach (var (map, loc, label) in treesOnly ? new List<(Map, Point3D, string)>() : mineSeeds)
         {
             if (TryFindMine(map, loc, walker, out var spot) && TryAdd("Mine", map, spot, $"Mine near {label}", 30, walker, skipped))
             {
@@ -150,7 +181,7 @@ public static class BotAutoWaypoints
 
         foreach (var region in Region.Regions)
         {
-            if (region is DungeonRegion d && d.Entrance != Point3D.Zero && facets.Contains(d.Map) &&
+            if (!treesOnly && region is DungeonRegion d && d.Entrance != Point3D.Zero && facets.Contains(d.Map) &&
                 TryAddNear("Dungeon", d.Map, d.Entrance, d.Name ?? "Dungeon", 20, walker, skipped))
             {
                 dungeons++;
@@ -173,10 +204,22 @@ public static class BotAutoWaypoints
             ? $" No road graph on {string.Join(", ", noGraph)}: mines there are not checked for a walk from town ([BotRoads build first)."
             : "";
 
+        var trees = 0;
+        var perFacet = new List<string>();
+
+        foreach (var map in facets)
+        {
+            var n = treesPerFacet.GetValueOrDefault(map);
+            trees += n;
+            perFacet.Add($"{map.Name} {n}");
+        }
+
+        var added = treesOnly
+            ? $"Added {trees} tree waypoints ({string.Join(", ", perFacet)})."
+            : $"Added {hangouts} hangouts, {forges} forges, {mines} mines, {trees} trees ({string.Join(", ", perFacet)}), {dungeons} dungeons.";
+
         var skips = skipped.Count - skippedBefore;
-        return skips > 0
-            ? $"Added {hangouts} hangouts, {forges} forges, {mines} mines, {dungeons} dungeons.{reach} Skipped {skips} spots [BotCheckWaypoints would reject:"
-            : $"Added {hangouts} hangouts, {forges} forges, {mines} mines, {dungeons} dungeons.{reach}";
+        return skips > 0 ? $"{added}{reach} Skipped {skips} spots [BotCheckWaypoints would reject:" : $"{added}{reach}";
     }
 
     /// <summary>Adds a waypoint on a free standing tile within a few steps of <paramref name="near"/>.</summary>
@@ -368,6 +411,98 @@ public static class BotAutoWaypoints
 
                 if (tx >= 0 && ty >= 0 && tx < map.Width && ty < map.Height &&
                     ore.Validate(map.Tiles.GetLandTile(tx, ty).ID, true))
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Searches outward from a town for a Tree spot: a stand of trees the real Lumberjacking system
+    /// accepts (at least <see cref="MinTreeCluster"/> within 3 tiles), with a tree within chopping
+    /// reach (2 tiles) of where a bot stands, passing the shared check (<see cref="BotWaypoints.Problem"/>)
+    /// and reachable on foot from the town. Like mines, at most <see cref="TreeCandidates"/> are tested.
+    /// </summary>
+    private static bool TryFindTrees(Map map, Point3D from, Mobile walker, out Point3D spot)
+    {
+        var wood = Lumberjacking.System.Definitions[0];
+        var tested = 0;
+
+        // Every tile, nearest ring first: a trunk is one tile, so sampling skips most trees.
+        for (var r = 4; r <= TreeSearchRadius; r++)
+        {
+            for (var i = -r; i <= r; i++)
+            {
+                if (TryTreeAt(map, wood, from, walker, from.X + i, from.Y - r, ref tested, out spot) ||
+                    TryTreeAt(map, wood, from, walker, from.X + i, from.Y + r, ref tested, out spot) ||
+                    TryTreeAt(map, wood, from, walker, from.X - r, from.Y + i, ref tested, out spot) ||
+                    TryTreeAt(map, wood, from, walker, from.X + r, from.Y + i, ref tested, out spot))
+                {
+                    return true;
+                }
+
+                if (tested >= TreeCandidates)
+                {
+                    spot = default;
+                    return false;
+                }
+            }
+        }
+
+        spot = default;
+        return false;
+    }
+
+    private static bool TryTreeAt(
+        Map map, HarvestDefinition wood, Point3D town, Mobile walker, int x, int y, ref int tested, out Point3D spot
+    )
+    {
+        spot = default;
+
+        if (tested >= TreeCandidates || x < 0 || y < 0 || x >= map.Width || y >= map.Height || !IsTree(map, wood, x, y) ||
+            CountTrees(map, wood, x, y, 3) < MinTreeCluster)
+        {
+            return false;
+        }
+
+        tested++;
+
+        return BotPopulator.TryFindSpot(map, x, y, map.GetAverageZ(x, y), 2, out spot) &&
+               CountTrees(map, wood, spot.X, spot.Y, 2) > 0 &&
+               BotWaypoints.Problem("Tree", map, spot, walker) == null &&
+               ReachableFromTown(walker, map, town, spot);
+    }
+
+    /// <summary>Does (x, y) hold a static the real Lumberjacking system chops?</summary>
+    private static bool IsTree(Map map, HarvestDefinition wood, int x, int y)
+    {
+        foreach (var tile in map.Tiles.GetStaticTiles(x, y))
+        {
+            if (wood.Validate(tile.ID, false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>How many tiles within <paramref name="radius"/> of (x, y) hold a choppable tree.</summary>
+    internal static int CountTrees(Map map, HarvestDefinition wood, int x, int y, int radius)
+    {
+        var count = 0;
+
+        for (var dx = -radius; dx <= radius; dx++)
+        {
+            for (var dy = -radius; dy <= radius; dy++)
+            {
+                var tx = x + dx;
+                var ty = y + dy;
+
+                if (tx >= 0 && ty >= 0 && tx < map.Width && ty < map.Height && IsTree(map, wood, tx, ty))
                 {
                     count++;
                 }

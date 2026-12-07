@@ -204,6 +204,7 @@ public static class BotStats
         Array.Clear(_minutes);
         Array.Fill(_minuteOf, long.MinValue);
         _since = DateTime.UtcNow;
+        ResetCrafters();
     }
 
     /// <summary>World-save writer thread: records one bots.json write.</summary>
@@ -357,6 +358,8 @@ public static class BotStats
         BotOutfits.CountWorn(out var bodies, out var worn, out var outfit);
         lines.Add($"Worn by bots: {worn} items on {bodies} bodies ({outfit} outfit items); items in the world {World.Items.Count}");
 
+        AddCrafterLines(lines);
+
         BotManager.ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs, out var slowest);
         lines.Add(
             $"Think, last minute: {BotManager.BotCount} brains, {calls} calls, {totalUs / 1000.0:F1} ms, avg {(calls > 0 ? (double)totalUs / calls : 0):F1} us, busiest second {worstSecondUs / 1000.0:F1} ms, slowest call {worstCallUs / 1000.0:F1} ms"
@@ -483,6 +486,150 @@ public static class BotStats
         if (_watched == brain)
         {
             StopWatching();
+        }
+    }
+
+    // ---- Crafters, per speciality ([BotStats section "Crafters") --------------------
+
+    /// <summary>What is counted per crafter speciality.</summary>
+    public enum CrafterStat
+    {
+        Made,
+        Exceptional,
+        Failed,
+        Refused,
+        ToolsBought,
+        GoldIn,
+        GoldOut,
+    }
+
+    private static readonly int CrafterStatCount = Enum.GetValues<CrafterStat>().Length;
+    private static readonly int SpecCount = Enum.GetValues<CrafterSpeciality>().Length;
+    private static readonly long[] _crafterTotal = new long[SpecCount * CrafterStatCount];
+    private static readonly long[,] _crafterMinutes = new long[WindowMinutes, SpecCount * CrafterStatCount];
+    private static readonly long[] _crafterMinuteOf = NewMinuteRows();
+
+    /// <summary>Counts <paramref name="n"/> of <paramref name="stat"/> for a speciality. Game thread.</summary>
+    public static void AddCrafter(CrafterSpeciality spec, CrafterStat stat, long n = 1)
+    {
+        if (n == 0)
+        {
+            return;
+        }
+
+        var minute = Core.TickCount / 60000;
+        var row = (int)((minute % WindowMinutes + WindowMinutes) % WindowMinutes);
+
+        if (_crafterMinuteOf[row] != minute)
+        {
+            _crafterMinuteOf[row] = minute;
+
+            for (var s = 0; s < _crafterTotal.Length; s++)
+            {
+                _crafterMinutes[row, s] = 0;
+            }
+        }
+
+        var i = (int)spec * CrafterStatCount + (int)stat;
+        _crafterMinutes[row, i] += n;
+        _crafterTotal[i] += n;
+    }
+
+    /// <summary>Counts what one craft did.</summary>
+    public static void AddCrafter(CrafterSpeciality spec, BotCrafting.CraftOutcome outcome)
+    {
+        switch (outcome)
+        {
+            case BotCrafting.CraftOutcome.Made:
+                {
+                    AddCrafter(spec, CrafterStat.Made);
+                    break;
+                }
+            case BotCrafting.CraftOutcome.Exceptional:
+                {
+                    AddCrafter(spec, CrafterStat.Made);
+                    AddCrafter(spec, CrafterStat.Exceptional);
+                    break;
+                }
+            case BotCrafting.CraftOutcome.Failed:
+                {
+                    AddCrafter(spec, CrafterStat.Failed);
+                    break;
+                }
+            case BotCrafting.CraftOutcome.Refused or BotCrafting.CraftOutcome.NoTool:
+                {
+                    AddCrafter(spec, CrafterStat.Refused);
+                    break;
+                }
+        }
+    }
+
+    private static long CrafterLastHour(CrafterSpeciality spec, CrafterStat stat)
+    {
+        var now = Core.TickCount / 60000;
+        var i = (int)spec * CrafterStatCount + (int)stat;
+        long sum = 0;
+
+        for (var row = 0; row < WindowMinutes; row++)
+        {
+            var minute = _crafterMinuteOf[row];
+
+            if (minute != long.MinValue && now - minute >= 0 && now - minute < WindowMinutes)
+            {
+                sum += _crafterMinutes[row, i];
+            }
+        }
+
+        return sum;
+    }
+
+    private static string CrafterPair(CrafterSpeciality spec, CrafterStat stat) =>
+        $"{CrafterLastHour(spec, stat)}/{_crafterTotal[(int)spec * CrafterStatCount + (int)stat]}";
+
+    /// <summary>A crafter count since start (tests).</summary>
+    internal static long CrafterTotal(CrafterSpeciality spec, CrafterStat stat) =>
+        _crafterTotal[(int)spec * CrafterStatCount + (int)stat];
+
+    private static void ResetCrafters()
+    {
+        Array.Clear(_crafterTotal);
+        Array.Clear(_crafterMinutes);
+        Array.Fill(_crafterMinuteOf, long.MinValue);
+    }
+
+    /// <summary>The "Crafters" section: per speciality, how many, what they made, and gold in and out.</summary>
+    private static void AddCrafterLines(List<string> lines)
+    {
+        var count = new int[SpecCount];
+        var waiting = 0;
+
+        foreach (var p in BotManager.AllProfiles)
+        {
+            if (!BotCrafting.IsCrafter(p))
+            {
+                continue;
+            }
+
+            if (BotCrafting.Find(p.Speciality) is { } s)
+            {
+                count[(int)s.Id]++;
+            }
+            else
+            {
+                waiting++;
+            }
+        }
+
+        lines.Add(
+            $"Crafters (specialities {(BotConfig.CrafterSpecialities ? "on" : "off")}): {(waiting > 0 ? $"{waiting} without a speciality (work as blacksmiths){(BotConfig.CrafterSpecialities ? ", waiting for their upgrade" : "")}" : "all have a speciality")}"
+        );
+
+        foreach (var spec in BotCrafting.Specs)
+        {
+            var id = spec.Id;
+            lines.Add(
+                $"  {spec.Name} {count[(int)id]}: made {CrafterPair(id, CrafterStat.Made)} (exceptional {CrafterPair(id, CrafterStat.Exceptional)}), failed {CrafterPair(id, CrafterStat.Failed)}, refused {CrafterPair(id, CrafterStat.Refused)}, tools bought {CrafterPair(id, CrafterStat.ToolsBought)}; gold in {CrafterPair(id, CrafterStat.GoldIn)}, out {CrafterPair(id, CrafterStat.GoldOut)}, net last 60 min {CrafterLastHour(id, CrafterStat.GoldIn) - CrafterLastHour(id, CrafterStat.GoldOut)}"
+            );
         }
     }
 }

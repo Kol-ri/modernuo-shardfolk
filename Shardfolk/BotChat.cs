@@ -26,7 +26,10 @@ public enum ChatTopic
 public static class BotChat
 {
     private static readonly string[] GreetingWords =
-        { "hi", "hello", "hail", "hey", "greetings", "gm", "good morning", "good evening" };
+        {
+            "hi", "hello", "hail", "hey", "greetings", "gm", "good morning", "good evening",
+            "hai", "hiya", "heya", "howdy", "ahoy"
+        };
 
     private static readonly string[] ThanksWords = { "thanks", "thank", "ty", "thx" };
 

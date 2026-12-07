@@ -10,8 +10,10 @@
 //  JOBS
 //    socialite   Hangs around, wanders, window-shops
 //    miner       Mines ore -> smelts at a forge -> sells ingots to an NPC vendor -> banks gold
-//    crafter     Buys ingots from an NPC vendor (or mines its own if stock is out) ->
-//                crafts weapons/armor at a forge -> sells them to an NPC vendor
+//    crafter     One of five specialities (BotCrafting): blacksmith, tailor, carpenter, tinker,
+//                bowyer. Buys materials and a tool from NPCs (smiths and tinkers mine their own
+//                ingots, carpenters and bowyers chop their own logs when they cannot), crafts
+//                with ModernUO's own craft code, sells to NPC vendors
 //    merchant    Browses player vendors and buys what it wants; sells leftovers to NPCs
 //    adventurer  Travels to a dungeon waypoint, "hunts" for a while, returns with gold
 //                and gems, sells the gems
@@ -19,9 +21,10 @@
 //                NPC shop that sells them
 //    builder     Saves gold, buys a house deed, walks to a build site and places it
 //
-//  WORK IS SIMULATED. Bots do not drive the real mining/crafting/combat code (that code
-//  expects a client with gumps and target cursors). Instead they walk to the right place,
-//  play the real animation and sound, wait, and then the result appears in their pack.
+//  MOST WORK IS SIMULATED. Bots do not drive the real mining/chopping/combat code (that code
+//  expects a client with target cursors). Instead they walk to the right place, play the real
+//  animation and sound, wait, and then the result appears in their pack. Crafting is the
+//  exception: it calls the craft system's own CompleteCraft (BotCrafting).
 //  It looks right to a watching player and is robust. The numbers that decide how much
 //  money this injects into your economy are all in BotConfig.cs.
 //
@@ -164,7 +167,7 @@ public static class BotJobs
         brain.Profile.Job.ToLowerInvariant() switch
         {
             "miner"                => IsMiningGoods,
-            "crafter"              => item => IsMadeBy(item, bot),
+            "crafter"              => CrafterSurplus(bot, BotCrafting.SpecOf(brain.Profile)),
             "merchant"             => IsTradeGood,
             "adventurer" or "mage" => IsGem,
             _                      => null
@@ -180,11 +183,13 @@ public static class BotJobs
     /// </summary>
     public static void PlanFullPack(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
-        // Ore is heavy and its ingots light: a bot that smelts (miners, and crafters mining their
-        // own) unloads at the forge first, as its job would anyway.
+        // Ore is heavy and its ingots light: a bot that smelts (miners, and smiths and tinkers mining
+        // their own) unloads at the forge first, as its job would anyway.
         var job = brain.Profile.Job.ToLowerInvariant();
 
-        if ((job is "miner" or "crafter") && bot.Backpack.GetAmount(typeof(IronOre)) > 0 && PlanSmelt(brain, bot, plan))
+        var smelts = job == "miner" || job == "crafter" && BotCrafting.SpecOf(brain.Profile).Mines;
+
+        if (smelts && bot.Backpack.GetAmount(typeof(IronOre)) > 0 && PlanSmelt(brain, bot, plan))
         {
             BotStats.Add(BotStat.PackFullSmelt);
             return;
@@ -195,7 +200,9 @@ public static class BotJobs
         var keepGold = brain.Profile.GoldReserve * 2;
         var extraGold = BotEconomy.PackGold(bot) > keepGold;
 
-        if (hasGoods && PlanSellTrip(brain, bot, plan, surplus))
+        if (hasGoods && (job == "crafter"
+                ? PlanCrafterSellTrip(brain, bot, plan, BotCrafting.SpecOf(brain.Profile), surplus)
+                : PlanSellTrip(brain, bot, plan, surplus)))
         {
             BotStats.Add(BotStat.PackFullUnload);
             return;
@@ -308,6 +315,10 @@ public static class BotJobs
                 },
                 b =>
                 {
+                    // A real skill check for gain, as Mining's own for iron ore (0-100, with the
+                    // anti-macro limits); the yield stays as below.
+                    b.CheckSkill(SkillName.Mining, 0.0, 100.0);
+
                     // Better miners dig more per round (1-3). Higher-skill ores (dull copper,
                     // shadow iron, ...) would be a natural extension here.
                     var skill = b.Skills[SkillName.Mining].Base;
@@ -329,11 +340,18 @@ public static class BotJobs
     /// </summary>
     private static bool PlanSmelt(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
-        if (!FindWaypoint(brain, bot, "Forge", out var forge, out var allBlocked))
+        var map = bot.Map;
+
+        // A Forge waypoint with no workable forge by it would fail the smelt and block the bot's way
+        // there: pass over it, as smiths pass over ones without an anvil.
+        if (!FindWaypoint(
+                brain, bot, "Forge", p => !BotForges.HasWorkableForge(map, p, BotForges.WaypointRange), out var forge,
+                out var allBlocked
+            ))
         {
             if (!allBlocked)
             {
-                WarnOnce(brain, "no Forge waypoint in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge");
+                WarnOnce(brain, "no Forge waypoint with a workable forge in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge");
             }
 
             return false;
@@ -363,184 +381,608 @@ public static class BotJobs
     }
 
     // =================================================================================
-    //  CRAFTER
+    //  CRAFTER (BotCrafting: specialities, what to make, the real craft call)
     // =================================================================================
 
-    // Approximate ingot costs; adjust to match your craft gumps. Costs are what the bot
-    // pays, skill is the minimum Blacksmith skill to choose the item.
-    private sealed record CraftItem(string Name, Func<Item> Make, int Ingots, double MinSkill);
-
-    private static readonly CraftItem[] CraftCatalog =
-    {
-        new("dagger", () => new Dagger(), 3, 0),
-        new("mace", () => new Mace(), 6, 25),
-        new("kryss", () => new Kryss(), 8, 45),
-        new("longsword", () => new Longsword(), 12, 35),
-        new("broadsword", () => new Broadsword(), 14, 40),
-        new("buckler", () => new Buckler(), 10, 40),
-        new("chainmail tunic", () => new ChainChest(), 20, 60),
-        new("heater shield", () => new HeaterShield(), 18, 60),
-        new("plate helm", () => new PlateHelm(), 15, 65),
-        new("plate legs", () => new PlateLegs(), 20, 65),
-        new("plate armor", () => new PlateChest(), 25, 75),
-    };
+    private const int AnimHammer = 9; // One-handed swing, as a smith at the anvil
 
     private static void PlanCrafter(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
-        var pack = bot.Backpack;
-        var ingots = pack.GetAmount(typeof(IronIngot));
-        var made = CountMade(bot);
-
-        // 1. Lots of finished goods: sell them.
-        if (made >= 6 && PlanSellTrip(brain, bot, plan, item => IsMadeBy(item, bot)))
+        var spec = BotCrafting.SpecOf(brain.Profile);
+        // Until the outfit pass gives it a speciality (within seconds of start-up) it would plan as
+        // a smith and buy a smith's tools.
+        if (BotCrafting.NeedsSpeciality(brain.Profile))
         {
-            return;
-        }
-
-        // 2. Short of ingots: buy some from an NPC vendor, or mine our own if the shop is empty.
-        if (ingots < 25)
-        {
-            var shortage = Core.TickCount - brain.IngotShortageUntil < 0;
-            var vendor = shortage ? null : BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(IronIngot), brain.IsTargetBlocked);
-
-            if (vendor != null)
-            {
-                var keep = brain.Profile.GoldReserve / 4;
-
-                plan.Enqueue(BotStep.WalkTo("heading to the blacksmith to buy ingots", bot.Map, vendor, BotConfig.ShopRange));
-                plan.Enqueue(BotStep.Do("buying ingots", b =>
-                {
-                    var bought = BotEconomy.BuyFromNpcVendor(b, vendor, typeof(IronIngot), BotConfig.CrafterIngotsWanted, keep);
-
-                    if (bought == 0)
-                    {
-                        // Out of stock or out of money: mine our own for a while instead.
-                        brain.IngotShortageUntil = Core.TickCount + 10 * 60 * 1000L;
-                    }
-                }));
-                return;
-            }
-
-            // Fallback: mine ore, then smelt it.
-            if (pack.GetAmount(typeof(IronOre)) >= 12)
-            {
-                if (!PlanSmelt(brain, bot, plan))
-                {
-                    PlanSocialite(brain, bot, plan);
-                }
-            }
-            else
-            {
-                PlanMining(brain, bot, plan, 6);
-            }
-
-            return;
-        }
-
-        // 3. Craft at a forge with an anvil, as a player must. Forge waypoints need only a forge
-        // (enough to smelt), so a smith passes over those without an anvil in reach.
-        var map = bot.Map;
-
-        if (!FindWaypoint(
-                brain, bot, "Forge", p => !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange),
-                out var forge, out var allBlocked
-            ))
-        {
-            if (!allBlocked)
-            {
-                WarnOnce(brain, "no Forge waypoint with an anvil in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge and anvil");
-            }
-
             PlanSocialite(brain, bot, plan);
             return;
         }
 
-        plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, BotForges.WaypointRange));
+        var state = brain.Crafter ??= new BotCrafterState();
+
+        // 0. Once, after a trade change: sell the old trade's goods and materials, bank the rest.
+        if (PlanLeftovers(brain, bot, plan, spec))
+        {
+            return;
+        }
+
+        // 1. Lots of goods some NPC buys: sell them.
+        var sellable = BotCrafting.SellableFilter(brain, bot, spec);
+
+        if (CountOf(bot, sellable) >= 6 && PlanCrafterSellTrip(brain, bot, plan, spec, sellable))
+        {
+            return;
+        }
+
+        // 2. No tool: buy one, as a player must.
+        if (BotCrafting.FindTool(bot, spec) == null)
+        {
+            if (!PlanBuyFirst(brain, bot, plan, spec, spec.Tools, $"a {spec.Name}'s tool"))
+            {
+                WarnOnce(brain, $"no tool to work with and no NPC in reach selling one ({spec.Tools[0].Name})");
+                PlanSocialite(brain, bot, plan);
+            }
+
+            return;
+        }
+
+        // 3. Short of materials, or nothing it can make: buy them, or gather its own.
+        if (MaterialsLow(bot, spec) || !BotCrafting.CanMakeAny(bot, spec, state))
+        {
+            if (PlanBuyMaterials(brain, bot, plan, spec, state))
+            {
+                return;
+            }
+
+            // Only when short: with materials but nothing it may make (the caps on unsold goods), more
+            // would only fill its pack.
+            if (MaterialsLow(bot, spec) &&
+                (spec.Mines && PlanGatherOre(brain, bot, plan) || spec.Chops && PlanChopping(brain, bot, plan, 6)))
+            {
+                return;
+            }
+
+            if (!BotCrafting.CanMakeAny(bot, spec, state))
+            {
+                PlanSocialite(brain, bot, plan);
+                return;
+            }
+        }
+
+        // 4. Work: a smith at a forge with an anvil, the others near a shop of their trade.
+        if (!PlanWorkplace(brain, bot, plan, spec, out var site))
+        {
+            PlanSocialite(brain, bot, plan);
+            return;
+        }
+
+        var system = spec.System();
 
         for (var i = 0; i < BotConfig.CrafterCyclesPerTrip; i++)
         {
             var work = BotStep.Work(
-                "smithing at the forge",
+                spec.Working,
                 BotConfig.WorkCycleSeconds * 1000,
                 b =>
                 {
-                    b.Animate(AnimSwing, 5, 1, true, false, 0);
-                    b.PlaySound(SoundAnvil);
+                    if (spec.Id is CrafterSpeciality.Blacksmith or CrafterSpeciality.Carpenter)
+                    {
+                        b.Animate(AnimHammer, 5, 1, true, false, 0);
+                    }
+
+                    system.PlayCraftEffect(b);
                 },
-                CraftOne
+                b => BotCrafting.CraftOnce(b, brain)
             );
-            work.Needs = BotStation.ForgeAndAnvil;
-            work.Tool = "SmithHammer";
-            work.Site = forge;
+            work.Tool = spec.OutfitTool;
+            work.RealTool = b => BotCrafting.FindTool(b, spec);
+
+            if (spec.Id == CrafterSpeciality.Blacksmith)
+            {
+                work.Needs = BotStation.ForgeAndAnvil;
+                work.Site = site;
+            }
+
             plan.Enqueue(work);
         }
     }
 
-    /// <summary>Pick something the bot can afford and has the skill for, and make it.</summary>
-    private static void CraftOne(PlayerMobile bot)
+    /// <summary>
+    /// Once per bot, after a trade change (or its first speciality): the goods and materials of the
+    /// old trade go to any NPC near home that buys them, and what nobody buys to the bank on the
+    /// same trip. False if there is nothing to clear (it is then marked done) or nowhere to take it.
+    /// </summary>
+    private static bool PlanLeftovers(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, CraftSpec spec)
     {
-        var have = bot.Backpack.GetAmount(typeof(IronIngot));
-        var skill = bot.Skills[SkillName.Blacksmith].Base;
-        var options = new List<CraftItem>();
+        var profile = brain.Profile;
 
-        foreach (var c in CraftCatalog)
+        if (profile.LeftoversCleared)
         {
-            if (c.Ingots <= have && c.MinSkill <= skill)
+            return false;
+        }
+
+        var leftover = BotCrafting.LeftoverFilter(bot, spec);
+
+        if (CountOf(bot, leftover) == 0)
+        {
+            profile.LeftoversCleared = true;
+            return false;
+        }
+
+        // The sell trip ends at this same banker, if there is one.
+        var banker = BotEconomy.FindBanker(bot.Map, brain.Home, BotConfig.VendorSearchRange, brain.IsTargetBlocked);
+        var selling = PlanSellTrip(brain, bot, plan, leftover);
+
+        if (banker == null)
+        {
+            profile.LeftoversCleared = true;
+            return selling;
+        }
+
+        if (!selling)
+        {
+            plan.Enqueue(BotStep.WalkTo("taking goods to the bank", bot.Map, banker, BotConfig.ShopRange));
+        }
+
+        plan.Enqueue(BotStep.Do("banking what nobody bought", b =>
+        {
+            BotEconomy.DepositGoods(b, banker, leftover);
+            profile.LeftoversCleared = true;
+        }));
+
+        return true;
+    }
+
+    /// <summary>
+    /// What a crafter's full pack may unload: its goods, another trade's leftovers, tools beyond one
+    /// spare, and a material it holds more than twice crafterIngotsWanted of.
+    /// </summary>
+    private static Func<Item, bool> CrafterSurplus(PlayerMobile bot, CraftSpec spec)
+    {
+        var made = BotCrafting.MadeFilter(bot, spec);
+        var leftover = BotCrafting.LeftoverFilter(bot, spec);
+        var extra = BotCrafting.ExtraToolFilter(bot, spec);
+        var plenty = BotConfig.CrafterIngotsWanted * 2;
+
+        return item =>
+        {
+            if (made(item) || leftover(item) || extra(item))
             {
-                options.Add(c);
+                return true;
+            }
+
+            for (var g = 0; g < spec.Materials.Length; g++)
+            {
+                if (Array.IndexOf(spec.Materials[g], item.GetType()) >= 0)
+                {
+                    return BotCrafting.Have(bot, spec, g) > plenty;
+                }
+            }
+
+            return false;
+        };
+    }
+
+    /// <summary>True if any material group is below RebuyPercent of crafterIngotsWanted.</summary>
+    private static bool MaterialsLow(PlayerMobile bot, CraftSpec spec)
+    {
+        var low = BotConfig.CrafterIngotsWanted * BotCrafting.RebuyPercent / 100;
+
+        for (var g = 0; g < spec.Materials.Length; g++)
+        {
+            if (BotCrafting.Have(bot, spec, g) < low)
+            {
+                return true;
             }
         }
 
-        if (options.Count == 0)
-        {
-            return;
-        }
-
-        var pick = options[Utility.Random(options.Count)];
-
-        if (!bot.Backpack.ConsumeTotal(typeof(IronIngot), pick.Ingots))
-        {
-            return;
-        }
-
-        var item = pick.Make();
-
-        // Same marker the real crafting system uses, so it shows "crafted by <bot>".
-        // IsMadeBy() relies on it to tell its own goods from things it bought.
-        switch (item)
-        {
-            case BaseWeapon w:
-                {
-                    w.Crafter = bot.RawName;
-                    break;
-                }
-            case BaseArmor a:
-                {
-                    a.Crafter = bot.RawName;
-                    break;
-                }
-        }
-
-        BotEconomy.GiveItem(bot, item);
+        return false;
     }
 
-    private static bool IsMadeBy(Item item, PlayerMobile bot) =>
-        item is BaseWeapon w && w.Crafter == bot.RawName || item is BaseArmor a && a.Crafter == bot.RawName;
-
-    private static int CountMade(PlayerMobile bot)
+    /// <summary>
+    /// Buys every material group that is low, from the nearest NPC with one of its kinds in stock
+    /// (cheapest kind first; as far as <see cref="FindSupplier"/> goes). Only with more gold than
+    /// its reserve, pack and bank: below that it gathers its own or waits. With nothing that pays at
+    /// its skill it buys only within crafterPractiseGold a day. An empty shop or an empty purse backs off ten minutes. False if nothing planned.
+    /// </summary>
+    private static bool PlanBuyMaterials(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, CraftSpec spec, BotCrafterState state)
     {
-        var n = 0;
+        if (Core.TickCount - state.MaterialShortageUntil < 0 ||
+            (long)BotEconomy.PackGold(bot) + Banker.GetBalance(bot) <= brain.Profile.GoldReserve)
+        {
+            return false;
+        }
+
+        // Nothing pays at its skill: it buys only to practise, from a small daily budget.
+        var practising = BotCrafting.Practising(bot, spec, state);
+
+        if (practising && BotCrafting.PractiseGoldLeft(state) <= 0)
+        {
+            return false;
+        }
+
+        var wanted = BotConfig.CrafterIngotsWanted;
+        var low = wanted * BotCrafting.RebuyPercent / 100;
+        var planned = false;
+
+        // Twice maxWorkDistance only for one that cannot gather its own: bots cross the wild with no
+        // thought of monsters, so a long trip is a last resort when a Tree waypoint by town would do.
+        var farther = !CanGatherOwn(brain, bot, spec);
+
+        for (var g = 0; g < spec.Materials.Length; g++)
+        {
+            if (BotCrafting.Have(bot, spec, g) >= low)
+            {
+                continue;
+            }
+
+            var types = spec.Materials[g];
+            var index = FindSupplier(brain, bot, types, out var vendor, farther);
+
+            if (index < 0)
+            {
+                continue;
+            }
+
+            var type = types[index];
+            var group = g;
+            var keep = brain.Profile.GoldReserve / 4;
+
+            plan.Enqueue(BotStep.WalkTo($"heading to buy {type.Name.ToLowerInvariant()}", bot.Map, vendor, BotConfig.ShopRange));
+            plan.Enqueue(BotStep.Do($"buying {type.Name.ToLowerInvariant()}", b =>
+            {
+                var gold = BotEconomy.PackGold(b);
+                var amount = wanted - BotCrafting.Have(b, spec, group);
+
+                if (practising)
+                {
+                    var price = BotEconomy.NpcPriceAt(vendor, type);
+                    amount = price > 0 ? Math.Min(amount, BotCrafting.PractiseGoldLeft(state) / price) : 0;
+                }
+
+                var bought = amount > 0 ? BotEconomy.BuyFromNpcVendor(b, vendor, type, amount, keep) : 0;
+                var spent = gold - BotEconomy.PackGold(b);
+                BotStats.AddCrafter(spec.Id, BotStats.CrafterStat.GoldOut, spent);
+
+                if (practising)
+                {
+                    state.PractiseSpent += spent;
+                }
+
+                if (bought == 0)
+                {
+                    state.MaterialShortageUntil = Core.TickCount + 10 * 60 * 1000L;
+                }
+            }));
+            planned = true;
+        }
+
+        if (!planned)
+        {
+            state.MaterialShortageUntil = Core.TickCount + 10 * 60 * 1000L;
+        }
+
+        return planned;
+    }
+
+    // How much further than vendorSearchRange a crafter looks before it goes as far as maxWorkDistance.
+    private const int ToolSearchFactor = 4;
+
+    /// <summary>
+    /// The nearest NPC with one of <paramref name="types"/> in stock (index into types, or -1):
+    /// within vendorSearchRange of home, else four times that, else as far as any trip from home
+    /// (maxWorkDistance), as for outfit pieces. Some tools have a single trade selling them
+    /// (fletcher's tools: Bowyers only), and near shops run out of ingots when many smiths and
+    /// tinkers share them. <paramref name="material"/>: then, as a last resort, twice that: a town
+    /// with one shop of 20 boards and no trees to chop would otherwise leave its crafters idle.
+    /// Only shops with a road route from home count (BotRoads.Connected): never one on an island.
+    /// </summary>
+    private static int FindSupplier(BotBrain brain, PlayerMobile bot, Type[] types, out BaseVendor vendor, bool material = false)
+    {
+        var range = BotConfig.VendorSearchRange;
+
+        // Only a shop it can reach by road from home: fast travel would otherwise cross the sea.
+        var map = bot.Map;
+        var home = brain.Home;
+        Predicate<Mobile> skip = v => brain.IsTargetBlocked(v) || !BotRoads.Connected(map, home, v.Location);
+        var index = BotEconomy.FindVendorSellingFirst(bot, brain.Home, range, types, out vendor, skip);
+
+        if (index < 0)
+        {
+            index = BotEconomy.FindVendorSellingFirst(bot, brain.Home, range * ToolSearchFactor, types, out vendor, skip);
+        }
+
+        if (index < 0 && BotConfig.MaxWorkDistance > range * ToolSearchFactor)
+        {
+            index = BotEconomy.FindVendorSellingFirst(bot, brain.Home, BotConfig.MaxWorkDistance, types, out vendor, skip);
+        }
+
+        if (index < 0 && material)
+        {
+            index = BotEconomy.FindVendorSellingFirst(bot, brain.Home, BotConfig.MaxWorkDistance * 2, types, out vendor, skip);
+        }
+
+        return index;
+    }
+
+    /// <summary>
+    /// Buys the first of <paramref name="types"/> an NPC sells (one item: a tool), near home first,
+    /// else up to <see cref="ToolSearchFactor"/> times further; paid from pack and bank down to a
+    /// quarter of the gold reserve. False if no NPC sells any; it then waits ten minutes before
+    /// searching again.
+    /// </summary>
+    private static bool PlanBuyFirst(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, CraftSpec spec, Type[] types, string what)
+    {
+        var state = brain.Crafter ??= new BotCrafterState();
+
+        if (Core.TickCount - state.ToolSearchUntil < 0)
+        {
+            return false;
+        }
+
+        var index = FindSupplier(brain, bot, types, out var vendor);
+
+        if (index < 0)
+        {
+            state.ToolSearchUntil = Core.TickCount + 10 * 60 * 1000L;
+            return false;
+        }
+
+        var type = types[index];
+        var reserve = brain.Profile.GoldReserve / 4;
+
+        plan.Enqueue(BotStep.WalkTo($"heading to buy {what}", bot.Map, vendor, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.Do($"buying {what}", b =>
+        {
+            if (BotEconomy.BuyOneFromNpcVendor(b, vendor, type, reserve, out var price) != null)
+            {
+                BotStats.AddCrafter(spec.Id, BotStats.CrafterStat.ToolsBought);
+                BotStats.AddCrafter(spec.Id, BotStats.CrafterStat.GoldOut, price);
+            }
+            else
+            {
+                // Sold out, or too poor (revived with an empty pack, say): not every think.
+                state.ToolSearchUntil = Core.TickCount + 10 * 60 * 1000L;
+            }
+        }));
+
+        return true;
+    }
+
+    /// <summary>A smith or tinker short of ingots: smelt the ore it carries, or mine some. False if it cannot.</summary>
+    private static bool PlanGatherOre(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    {
+        if (bot.Backpack.GetAmount(typeof(IronOre)) >= 12)
+        {
+            return PlanSmelt(brain, bot, plan);
+        }
+
+        if (!FindWaypoint(brain, bot, "Mine", out _, out var allBlocked))
+        {
+            if (!allBlocked)
+            {
+                WarnOnce(brain, "no ingots for sale in reach and no Mine waypoint in range to mine its own - use [BotAddWaypoint Mine");
+            }
+
+            return false;
+        }
+
+        return PlanMining(brain, bot, plan, 6);
+    }
+
+    /// <summary>
+    /// Where a crafter works: a smith at a forge with an anvil, as a player must (Forge waypoints
+    /// need only a forge, so it passes over those without an anvil in reach); the others next to
+    /// the nearest NPC of their trade, else at a Hangout waypoint, else at their own house. Plans
+    /// the walk there. False (nothing planned) if a smith has no forge.
+    /// </summary>
+    private static bool PlanWorkplace(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, CraftSpec spec, out Point3D site)
+    {
+        var map = bot.Map;
+
+        if (spec.Id == CrafterSpeciality.Blacksmith)
+        {
+            if (!FindWaypoint(
+                    brain, bot, "Forge", p => !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange),
+                    out site, out var allBlocked
+                ))
+            {
+                if (!allBlocked)
+                {
+                    WarnOnce(brain, "no Forge waypoint with an anvil in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge and anvil");
+                }
+
+                return false;
+            }
+
+            plan.Enqueue(BotStep.WalkTo("walking to the forge", map, site, BotForges.WaypointRange));
+            return true;
+        }
+
+        if (FindTradeVendor(brain, bot, spec) is { } shop)
+        {
+            site = shop.Location;
+            plan.Enqueue(BotStep.WalkTo($"walking to the {shop.GetType().Name.ToLowerInvariant()}'s shop to work", map, shop, 4));
+            return true;
+        }
+
+        if (FindWaypoint(brain, bot, "Hangout", out site, out _))
+        {
+            plan.Enqueue(BotStep.WalkTo("finding a quiet spot to work", map, site, 2));
+            return true;
+        }
+
+        var house = Multis.BaseHouse.GetHouses(bot) is { Count: > 0 } houses ? houses[0] : null;
+
+        if (house?.Sign is { Deleted: false } sign && sign.Map == map)
+        {
+            site = sign.Location;
+            plan.Enqueue(BotStep.WalkTo("going home to work", map, site, 3));
+            return true;
+        }
+
+        site = brain.Home;
+        plan.Enqueue(BotStep.WalkTo("going home to work", map, site, 3));
+        return true;
+    }
+
+    /// <summary>The nearest NPC of the crafter's trade near home that this bot has not given up on, or null.</summary>
+    private static BaseVendor FindTradeVendor(BotBrain brain, PlayerMobile bot, CraftSpec spec)
+    {
+        BaseVendor best = null;
+        var bestDist = int.MaxValue;
+
+        foreach (var v in bot.Map.GetMobilesInRange<BaseVendor>(brain.Home, BotConfig.VendorSearchRange))
+        {
+            if (v.Deleted || brain.IsTargetBlocked(v) || Array.IndexOf(spec.TradeVendors, v.GetType()) < 0)
+            {
+                continue;
+            }
+
+            var d = BotEconomy.CrowdedDistance(bot.Map, bot.Location, v.Location);
+
+            if (d < bestDist)
+            {
+                best = v;
+                bestDist = d;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// A crafter's sell trip: PlanSellTrip, counting the gold per speciality and noting what went
+    /// unsold (BotCrafting.NoteSellResult), so it stops making that once it holds UnsellableKeep.
+    /// </summary>
+    private static bool PlanCrafterSellTrip(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, CraftSpec spec, Func<Item, bool> filter)
+    {
+        var offered = new HashSet<Type>();
 
         foreach (var item in bot.Backpack.Items)
         {
-            if (IsMadeBy(item, bot))
+            if (filter(item))
             {
-                n++;
+                offered.Add(item.GetType());
             }
         }
 
-        return n;
+        return PlanSellTrip(brain, bot, plan, filter, (b, gold, visited) =>
+        {
+            BotStats.AddCrafter(spec.Id, BotStats.CrafterStat.GoldIn, gold);
+
+            // A trip goes to the nearest NPC buying any of its goods; what that one does not buy may
+            // still sell elsewhere, and only goods no NPC in reach buys count as unsold.
+            BotCrafting.NoteSellResult(brain, b, spec, filter, offered, t => BotEconomy.FindVendorBuying(
+                b, brain.Home, BotConfig.VendorSearchRange, item => item.GetType() == t,
+                m => m == visited || brain.IsTargetBlocked(m)
+            ) != null);
+        });
     }
+
+    // =================================================================================
+    //  CHOPPING (carpenters and bowyers short of boards)
+    // =================================================================================
+
+    private const int SoundChop = 0x13E; // Lumberjacking's own effect sound
+    private const int AnimChop = 13;     // Lumberjacking's own effect action
+
+    /// <summary>
+    /// Walks to a Tree waypoint and chops for <paramref name="cycles"/> rounds with a real axe the
+    /// bot owns, held in its hands as lumberjacking requires (one is bought first if it has none).
+    /// The wood is simulated like mining: logs by Lumberjacking skill. The axe wears as the real
+    /// lumberjacking code wears it. False if there is no Tree waypoint or no axe to be had.
+    /// </summary>
+    private static bool PlanChopping(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, int cycles)
+    {
+        if (!FindTree(brain, bot, out var tree, out var allBlocked))
+        {
+            if (!allBlocked)
+            {
+                WarnOnce(brain, "no Tree waypoint in range - run [BotAutoWaypoints trees, or [BotAddWaypoint Tree");
+            }
+
+            return false;
+        }
+
+        if (BotCrafting.FindAxe(bot) == null)
+        {
+            return PlanBuyFirst(brain, bot, plan, BotCrafting.SpecOf(brain.Profile), BotCrafting.AxeTypes, "an axe");
+        }
+
+        plan.Enqueue(BotStep.WalkTo("walking to the trees", bot.Map, tree, 2));
+
+        for (var i = 0; i < cycles; i++)
+        {
+            var chop = BotStep.Work(
+                "chopping wood",
+                BotConfig.WorkCycleSeconds * 1000,
+                b =>
+                {
+                    b.Animate(AnimChop, 5, 1, true, false, 0);
+                    b.PlaySound(SoundChop);
+                },
+                b =>
+                {
+                    var axe = BotCrafting.FindAxe(b);
+
+                    // Lumberjacking needs the axe in hand ("The axe must be equipped...").
+                    if (axe == null || !BotCrafting.Hold(b, axe))
+                    {
+                        return;
+                    }
+
+                    // A real skill check for gain, as Lumberjacking's own for ordinary logs (0-100, with
+                    // the anti-macro limits); the yield stays as below.
+                    b.CheckSkill(SkillName.Lumberjacking, 0.0, 100.0);
+
+                    var skill = b.Skills[SkillName.Lumberjacking].Base;
+                    var amount = 2 + Utility.Random(3) + (skill >= 70.0 ? 2 : 0);
+                    BotEconomy.GiveItem(b, new Log(amount));
+
+                    // HarvestSystem: a tool wears only if it counts its uses.
+                    if (axe is IUsesRemaining uses)
+                    {
+                        uses.ShowUsesRemaining = true;
+
+                        if (uses.UsesRemaining > 0)
+                        {
+                            uses.UsesRemaining--;
+                        }
+
+                        if (uses.UsesRemaining < 1)
+                        {
+                            axe.Delete();
+                        }
+                    }
+                }
+            );
+            chop.Tool = "Hatchet";
+            chop.RealTool = BotCrafting.FindAxe;
+            plan.Enqueue(chop);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A Tree waypoint the road network joins to home, by a guarded town (BotWaypoints.NearGuards):
+    /// a bot chops with no thought of monsters, so never out in the wild, and never on an island
+    /// it would only reach by fast travel. [BotCheckWaypoints flags the others.
+    /// </summary>
+    private static bool FindTree(BotBrain brain, PlayerMobile bot, out Point3D tree, out bool allBlocked)
+    {
+        var map = bot.Map;
+        var home = brain.Home;
+
+        return FindWaypoint(
+            brain, bot, "Tree", p => !BotRoads.Connected(map, home, p) || !BotWaypoints.NearGuards(map, p, out _),
+            out tree, out allBlocked
+        );
+    }
+
+    /// <summary>Could it gather its own material: a usable Tree waypoint (carpenters, bowyers) or Mine waypoint (smiths, tinkers)?</summary>
+    private static bool CanGatherOwn(BotBrain brain, PlayerMobile bot, CraftSpec spec) =>
+        spec.Chops && FindTree(brain, bot, out _, out _) || spec.Mines && FindWaypoint(brain, bot, "Mine", out _, out _);
 
     // =================================================================================
     //  MERCHANT
@@ -965,7 +1407,10 @@ public static class BotJobs
     /// sell it, then walk to a banker and deposit the takings. Returns false if no vendor
     /// near home will buy anything (the caller should then do something else).
     /// </summary>
-    private static bool PlanSellTrip(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, Func<Item, bool> filter)
+    private static bool PlanSellTrip(
+        BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, Func<Item, bool> filter,
+        Action<PlayerMobile, int, BaseVendor> sold = null
+    )
     {
         var vendor = BotEconomy.FindVendorBuying(bot, brain.Home, BotConfig.VendorSearchRange, filter, brain.IsTargetBlocked);
 
@@ -982,7 +1427,11 @@ public static class BotJobs
         }
 
         plan.Enqueue(BotStep.WalkTo("taking goods to sell", bot.Map, vendor, BotConfig.ShopRange));
-        plan.Enqueue(BotStep.Do("selling to a vendor", b => BotEconomy.SellToNpcVendor(b, vendor, filter)));
+        plan.Enqueue(BotStep.Do("selling to a vendor", b =>
+        {
+            var gold = BotEconomy.SellToNpcVendor(b, vendor, filter);
+            sold?.Invoke(b, gold, vendor);
+        }));
 
         var keep = brain.Profile.GoldReserve * 2;
         var banker = BotEconomy.FindBanker(bot.Map, brain.Home, BotConfig.VendorSearchRange, brain.IsTargetBlocked);

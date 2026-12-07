@@ -32,6 +32,7 @@ using System.Text.Json;
 using Server.Commands;
 using Server.Engines.Harvest;
 using Server.Logging;
+using Server.Regions;
 
 namespace Server.Shardfolk;
 
@@ -402,11 +403,46 @@ public static class BotWaypoints
     /// Why a waypoint of <paramref name="kind"/> at <paramref name="p"/> does not work on a facet,
     /// or null if it does: a bot must be able to stand at it (within 2 tiles), on its level (not
     /// a roof), and walk away from there (<paramref name="walker"/> stands in for the bot); a mine
-    /// needs rock in reach, and a forge a workable forge (BotForges.HasWorkableForge: in sight, and a
+    /// needs rock in reach, a tree spot a tree within 2 tiles, and a forge a workable forge (BotForges.HasWorkableForge: in sight, and a
     /// walk of at most 3 steps away, not behind a wall) within <see cref="BotForges.WaypointRange"/>,
     /// so a bot arriving within its walk range can smelt there. [BotCheckWaypoints and
     /// [BotAutoWaypoints both use it, so one never adds what the other removes.
     /// </summary>
+    /// <summary>How far from a guarded town a Tree waypoint may be (trees stand outside town walls).</summary>
+    internal const int TreeGuardTiles = 15;
+
+    /// <summary>
+    /// True if <paramref name="p"/> is in a guarded region (guards on), or one is within
+    /// <see cref="TreeGuardTiles"/> (sampled every 5 tiles); <paramref name="town"/> is that point.
+    /// </summary>
+    internal static bool NearGuards(Map map, Point3D p, out Point3D town)
+    {
+        for (var r = 0; r <= TreeGuardTiles; r += 5)
+        {
+            for (var dx = -r; dx <= r; dx += 5)
+            {
+                for (var dy = -r; dy <= r; dy += 5)
+                {
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r)
+                    {
+                        continue; // Only the ring at r: nearer ones came first.
+                    }
+
+                    var q = new Point3D(p.X + dx, p.Y + dy, p.Z);
+
+                    if (Region.Find(q, map).GetRegion<GuardedRegion>() is { } g && !g.IsDisabled())
+                    {
+                        town = q;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        town = p;
+        return false;
+    }
+
     internal static string Problem(string kind, Map map, Point3D p, Mobile walker)
     {
         if (!BotPopulator.TryFindNearestSpot(map, p, 2, out _, walker))
@@ -418,6 +454,27 @@ public static class BotWaypoints
             BotAutoWaypoints.CountMineable(map, Mining.System.OreAndStone, p.X, p.Y, 2) == 0)
         {
             return "no mineable ground";
+        }
+
+        if (kind.Equals("Tree", StringComparison.OrdinalIgnoreCase) &&
+            BotAutoWaypoints.CountTrees(map, Lumberjacking.System.Definitions[0], p.X, p.Y, 2) == 0)
+        {
+            return "no tree within chopping reach";
+        }
+
+        // Bots chop with no thought of monsters: only where the guards are near, and only where the
+        // road network joins the spot to that town.
+        if (kind.Equals("Tree", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!NearGuards(map, p, out var town))
+            {
+                return $"out in the wild: no guarded town within {TreeGuardTiles} tiles";
+            }
+
+            if (!BotRoads.Connected(map, town, p))
+            {
+                return "no road route from the guarded town next to it";
+            }
         }
 
         if (kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) &&

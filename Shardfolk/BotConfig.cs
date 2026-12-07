@@ -404,8 +404,25 @@ public static class BotConfig
     public static readonly int IngotsToSell = Int("ingotsToSell", 30);
     public static readonly int OreToSmelt = Int("oreToSmelt", 24);
 
-    /// <summary>shardfolk.crafterIngotsWanted: how many ingots a crafter buys at once.</summary>
+    /// <summary>shardfolk.crafterIngotsWanted: how much of each material a crafter buys at once
+    /// (ingots, cloth, hides, boards); it buys again below a quarter of it.</summary>
     public static readonly int CrafterIngotsWanted = Int("crafterIngotsWanted", 100);
+
+    /// <summary>shardfolk.crafterPractiseGold: gold a day a crafter with nothing that pays at its
+    /// skill may spend on materials to practise (only above its gold reserve). 0 = never.</summary>
+    public static readonly int CrafterPractiseGold = Int("crafterPractiseGold", 500);
+
+    /// <summary>shardfolk.crafterTrainPercent: while something pays, this share of a crafter's choices
+    /// goes to the cheapest item it can still gain skill on (raw chance 0.5 to 1). 0 = off.</summary>
+    public static readonly int CrafterTrainPercent = Math.Clamp(Int("crafterTrainPercent", 20), 0, 100);
+
+    /// <summary>shardfolk.crafterSpecialities: new crafters roll a speciality by crafterMix, and
+    /// crafters from before specialities roll one once. Off: new crafters are blacksmiths and none
+    /// is upgraded; crafters that already have a speciality keep it (a rollout switch, not an undo).</summary>
+    public static readonly bool CrafterSpecialities = Bool("crafterSpecialities", true);
+
+    /// <summary>shardfolk.crafterMix: the weights of the specialities new and upgraded crafters roll.</summary>
+    public static readonly string CrafterMix = String("crafterMix", "blacksmith:35,tailor:25,carpenter:20,tinker:12,bowyer:8");
 
     /// <summary>shardfolk.mageReagentsWanted: a mage keeps this many of each of the eight
     /// reagents, restocking at an NPC shop when any falls below a quarter of it. Each hunting
