@@ -210,8 +210,8 @@ public sealed class BotBrain
     /// <summary>What the bot is doing right now, in plain English. Used in the LLM prompt.</summary>
     public string Activity { get; private set; } = "standing around";
 
-    /// <summary>Tick count until which a crafter should stop trying to buy ingots (shop empty).</summary>
-    public long IngotShortageUntil;
+    /// <summary>A crafter's state between plans (BotCrafting): unsold goods, material shortage. Null until used.</summary>
+    public BotCrafterState Crafter;
 
     /// <summary>Tick count until which a mage should stop trying to buy reagents (no shop, or empty).</summary>
     public long ReagentShortageUntil = Core.TickCount;
@@ -577,7 +577,7 @@ public sealed class BotBrain
                 return;
             }
 
-            BotOutfits.HoldToolFor(bot, Profile, _current.Kind == StepKind.Work ? _current.Tool : null);
+            BotOutfits.HoldToolFor(bot, Profile, _current.Kind == StepKind.Work ? _current.Tool : null, _current.Kind == StepKind.Work ? _current.RealTool : null);
         }
 
         var step = _current;
@@ -827,6 +827,14 @@ public sealed class BotBrain
 
         Watch?.Add($"no {(step.Needs == BotStation.ForgeAndAnvil ? "forge and anvil" : "forge")} in range at {bot.Location}: waypoint {step.Site} blocked");
         BlockGoal(map, step.Site);
+        AbortPlan();
+    }
+
+    /// <summary>A crafter that took up a new trade: its next plan is in that trade, with no tool
+    /// search back-off or shortage left over from the old one.</summary>
+    internal void ChangedTrade()
+    {
+        Crafter = null;
         AbortPlan();
     }
 
@@ -2606,7 +2614,7 @@ public sealed class BotBrain
         };
 
         var line = lines[Utility.Random(lines.Length)];
-        return line.Contains('{') ? string.Format(line, Activity, Profile.Job) : line;
+        return line.Contains('{') ? string.Format(line, Activity, BotCrafting.JobLabel(Profile)) : line;
     }
 
     /// <summary>Back on the game thread. Re-check everything: the world has moved on.</summary>
@@ -2670,7 +2678,7 @@ public sealed class BotBrain
 
         sb.Append("You are ").Append(Profile.Name).Append(", a player in the online game Ultima Online. ");
         sb.Append(Profile.Persona).Append(' ');
-        sb.Append("Your trade is ").Append(Profile.Job).Append(". ");
+        sb.Append("Your trade is ").Append(BotCrafting.JobLabel(Profile)).Append(". ");
         sb.Append("Right now you are at ").Append(bot.Region?.Name ?? "an unknown place");
         sb.Append(" and you are ").Append(Activity).Append(". ");
 

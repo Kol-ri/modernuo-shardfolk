@@ -126,8 +126,9 @@ The start-up log then shows `Shardfolk: add-on Shardfolk.Parties loaded`.
 
 1. Log in with a GameMaster (or higher) account. On a new shard, generate the world first
    (see "Quick start", step 1): `[BotAutoWaypoints` builds from the NPCs and forges in it.
-2. `[BotAutoWaypoints` (Administrator) creates Hangout, Forge, Mine and Dungeon waypoints
-   on each facet in `shardfolk.facets`, from that facet's own world.
+2. `[BotAutoWaypoints` (Administrator) creates Hangout, Forge, Mine, Tree and Dungeon waypoints
+   on each facet in `shardfolk.facets`, from that facet's own world. A shard set up before
+   Tree waypoints existed runs `[BotAutoWaypoints trees` once to add only those.
 3. On each facet, `[BotAddTownSpawns` adds a spawn point at every town.
 4. `[BotPopulate 20` creates bots, or set `shardfolk.autoPopulateTarget` (one total) or
    `shardfolk.autoPopulateFacets` (a target per facet) to keep a population topped up at
@@ -339,7 +340,11 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `adventurerGoldMin` / `adventurerGoldMax` | `10` / `60` | Gold per hunting round, before `goldPayoutPercent`. |
 | `ingotsToSell` | `30` | A miner sells once it holds this many. |
 | `oreToSmelt` | `24` | |
-| `crafterIngotsWanted` | `100` | Ingots a crafter buys at once. |
+| `crafterIngotsWanted` | `100` | How much of each material a crafter buys at once (ingots, cloth, leather or boards); it buys again when one falls below a quarter of this. |
+| `crafterPractiseGold` | `500` | Gold a day a crafter with nothing that pays at its skill may spend on materials to practise (only above its gold reserve); it then makes the cheapest item it can still gain skill on. 0 = such crafters buy no materials. Counted from server start-up, not saved. |
+| `crafterTrainPercent` | `20` | While a crafter has something that pays, this share of its choices goes to the cheapest item it can still gain skill on (raw success chance 0.5 to 1, an NPC buyer first), so its skill keeps rising. 0 = off. |
+| `crafterSpecialities` | `true` | Crafters have a speciality (see "Crafters"). This is a rollout switch, not an undo: off, new crafters are blacksmiths and crafters without a speciality are not upgraded, but crafters that already have one keep it, with their moved skills. |
+| `crafterMix` | `blacksmith:35,tailor:25,carpenter:20,tinker:12,bowyer:8` | How often each speciality is rolled, for new crafters and at the one-time upgrade: `name:weight` pairs, weights relative. Trades whose tool no NPC within `maxWorkDistance` of a crafter's home, reachable by road, sells weigh 0 for that crafter (blacksmith never does). A bad value falls back to the default, with a warning in the log. |
 | `mageReagentsWanted` | `20` | Of each of the eight reagents a mage keeps; it restocks at an NPC shop when any falls below a quarter of this. 0 = never buys. |
 | `houseDeedCost` | `45000` | What a builder pays for a house deed. |
 | `vendorPriceMultiplier` | `3` | Bots skip a player-vendor listing that costs more than this many times what an NPC shop charges for the same item (times its amount). NPC prices come from the shard's own shop lists. |
@@ -355,7 +360,7 @@ existing bots keep theirs. `[BotCreate <name> <job>` picks one.
 
 | Job | Weight | Main skills (±10) | What it does |
 |---|---|---|---|
-| crafter | 20 | Blacksmith 75, Tailoring 60, Carpentry 55, Mining 50 | Buys ingots from an NPC (or mines its own), crafts weapons and armor at a forge, sells them |
+| crafter | 20 | By speciality (see "Crafters") | Buys materials and a tool from NPCs (or gathers its own), crafts with the real craft system, sells to NPCs |
 | adventurer | 20 | Swords 70, Tactics 70, Anatomy 60, Healing 60, Parry 50 | Travels to a dungeon waypoint, hunts for gold and gems, sells the gems |
 | merchant | 15 | Item ID 60, Arms Lore 55 | Browses player vendors and buys what it wants; sells leftovers to NPCs |
 | miner | 10 | Mining 75, Lumberjacking 50 | Mines ore, smelts it at a forge, sells the ingots |
@@ -367,7 +372,7 @@ existing bots keep theirs. `[BotCreate <name> <job>` picks one.
 
 Before a bot plans gathering, work or shopping, and after each round of work, it checks its
 backpack. Over `packFullPercent` of the pack's item or weight limit, it drops the rest of the
-trip and unloads like a player would. A miner or crafter carrying ore first smelts it at a
+trip and unloads like a player would. A miner, smith or tinker carrying ore first smelts it at a
 forge (ore is heavy, ingots light). Otherwise it walks to an NPC vendor and sells its job's
 surplus (ore and ingots for a miner, its own goods for a crafter, gems for adventurers and
 mages, weapons and armor for a merchant), then banks the takings. If no vendor will buy, it
@@ -394,7 +399,8 @@ Forge waypoints therefore sit within 1 tile of a forge, and bots walk to within 
 waypoint itself (other kinds spread bots up to 2 tiles around theirs). Smiths only pick Forge
 waypoints with an anvil within 1 tile too; for them a Forge waypoint without one does not count
 at all, so it does not hold its town's place under `waypointSpreadTiles` and the town's
-smithy with an anvil is still chosen. A bot that reaches a Forge waypoint and finds no
+smithy with an anvil is still chosen. Likewise, a bot going to smelt passes over Forge waypoints with no
+workable forge within 1 tile. A bot that reaches a Forge waypoint and finds no
 forge (or anvil) in reach drops the plan and avoids that waypoint for `walkBlockMinutes`, and
 the server log names the waypoint once: it then uses another forge, or banks or sells its ore,
 or goes on mining. It never smelts or smiths without a forge. `[BotStats` counts these as
@@ -414,12 +420,112 @@ do for any player.
 | Job | Str | Dex | Int | Why |
 |---|---|---|---|---|
 | socialite | 25–40 | 35–50 | 45–65 | Bard skills |
-| crafter | 60–80 | 30–45 | 30–45 | Smithing and mining train Str |
+| crafter | by speciality | | | See "Crafters" |
 | merchant | 25–40 | 25–40 | 55–75 | Lore skills train Int |
 | adventurer | 50–100 | 50–70 | 25–40 | Warrior; Str is set by its level (see "Outfits and levels") |
 | mage | 35–50 | 25–40 | 55–95 | Caster; Int is set by its level; full leather needs 25 Str at most |
 | miner | 70–90 | 30–45 | 20–35 | Mining and lumberjacking train Str |
 | builder | 50–70 | 35–50 | 35–50 | Carpentry trains Str, then Dex |
+
+### Crafters
+
+Each crafter has a speciality (`Speciality` in `bots.json`), rolled by `crafterMix` among the
+trades whose tool an NPC within `maxWorkDistance` of its home, and reachable from it by road,
+sells, where the facet has a road graph (a crafter could never work at the others; fletcher's
+tools, for one, are sold only by Bowyers). Blacksmith is always open,
+and takes the whole weight where nothing else is. The job is still `crafter`; `[BotList` and the `[Bots` panel show it as "crafter (tailor)", and
+`[BotCreate <name> crafter <speciality>` or the panel's "Crafter as" picker choose one.
+
+| Speciality | Main skill | Side skills (about 15 lower, at least 30) | Str | Dex | Int | Materials | Tool | Works at | Short of materials |
+|---|---|---|---|---|---|---|---|---|---|
+| blacksmith | Blacksmith | Mining, Arms Lore | 60–80 | 30–45 | 30–45 | iron ingots | tongs or smith's hammer | a Forge waypoint with an anvil in reach | mines and smelts |
+| tailor | Tailoring | Arms Lore | 35–50 | 55–75 | 40–55 | cloth, leather | sewing kit | next to a tailor or weaver | waits |
+| carpenter | Carpentry | Lumberjacking | 60–80 | 40–55 | 25–40 | boards or logs | dovetail saw, saw or hammer | next to a carpenter | chops logs |
+| tinker | Tinkering | Mining | 35–50 | 55–70 | 45–60 | iron ingots, boards or logs | tinker's tools | next to a tinker | mines and smelts |
+| bowyer | Fletching | Lumberjacking, Archery | 45–60 | 55–75 | 25–40 | boards or logs | fletcher's tools | next to a bowyer | chops logs |
+
+The other crafting skills are 0. No crafter starts above 95 in any skill; stats keep to the stat
+cap. Without a shop of its trade near home, a crafter works at a Hangout waypoint, else at its
+own house.
+
+**As a player crafts.** A crafter makes items from its craft system's own list with ModernUO's
+own craft code: the real success chance (a failure uses up materials, as for a player), the
+real exceptional chance, real skill and stat gains, and tool wear. It leaves out recipes, items
+that need heat, an oven or a mill, items of a later expansion, and items that need materials of
+another speciality. It picks what to make by expected NPC price against material cost, at
+random among the profitable items, else among the three least bad. Items no NPC buys, or that
+went unsold on its last trip, it makes only while it holds fewer than 3 of that item and fewer
+than 10 such goods in all (pack and bank), so they never pile up. A crafter with nothing that pays at its skill
+practises: it makes the cheapest item it can still gain skill on (one an NPC buys first), and buys
+materials for it only within `crafterPractiseGold` a day. If it can gain on nothing it has the
+materials for, it makes the item that loses least, one an NPC buys first. While something
+does pay, `crafterTrainPercent` of its choices (default 20%) go to the cheapest item it can still
+gain skill on with a raw success chance of 0.5 or more (an NPC buyer first): items far below its
+skill pay best but, as for a player, give no gain. Like a
+player using "make last", it makes the same item up to 5 times in a row while it still can,
+then chooses again.
+
+**Tools and materials are bought.** A crafter buys its tool from an NPC, and a new one when it
+wears out; with no NPC selling one within `vendorSearchRange` of home it goes up to four times
+as far, then as far as `maxWorkDistance` (fletcher's tools are sold only by Bowyers, which many
+towns lack), and if none sells one even there, or it cannot pay, it looks again ten minutes later.
+It uses its most worn tool first (as a player uses up the old one before the new), so tools in
+the pack are worn out before it buys another, and it keeps at most one spare: further tools of
+its trade go with its goods to an NPC or the bank. A tool breaks on the craft that uses its last
+use (ModernUO's own wear).
+Materials come from NPC shops at their real prices (the nearest shop with them in stock, as far as
+for a tool; twice that, if none nearer has them, only for a crafter that cannot gather its own,
+since near shops run out of ingots when many smiths and tinkers share them, and a town may have
+one shop of 20 boards). Only a shop
+with a road route from home counts (the road graph, where the facet has one): never one on an
+island such as Skara Brae. A shop refills
+for bots as it does for players: an hour after its last refill, and an item that sold out comes
+back doubled, up to 999 (ModernUO's own restock), so supply grows where bots buy most. Buying
+happens only while the bot has more gold than its reserve (pack and bank): gold paid to NPCs
+leaves the economy. Without the gold or a
+shop in stock, smiths and tinkers mine and smelt their own ingots, carpenters and bowyers chop
+logs at a Tree waypoint (with an axe they bought, held in hand as lumberjacking requires: only one
+by a guarded town, in its guarded area or within 15 tiles of it, that the road graph joins to
+home, since bots chop with no thought of monsters), and
+a tailor waits. Gathering is simulated as for miners: each chop or mining cycle makes one real
+skill check (Lumberjacking or Mining over 0-100, as for ordinary logs and iron ore, with the
+shard's anti-macro limits) for gain, and yields the same either way. They gather only when short of materials: with
+plenty but nothing they may make (see the caps above) more would only fill the pack. Only smiths
+and tinkers smelt or mine because they hold ore; a full pack of a crafter's own material, more
+than twice `crafterIngotsWanted`, goes to the bank.
+
+**Selling.** It sells its own work (items its speciality makes, made by a craft) to NPCs once it
+has 6 an NPC buys. Never sold: anything worn, its work tool, or a free outfit item (in hand or
+in the pack). A trip goes to the nearest NPC that buys any of them; what that one does not buy
+waits for a trip to another NPC in reach that does, and only goods no NPC in reach buys count as
+unsold (see the caps above). As NPCs buy only empty containers, it empties the boxes and crates
+it made first: the key a crafted box holds is thrown away with it, anything else goes in the pack
+and is sold too. `[BotStats` shows, per speciality, how many crafters there are, items made,
+exceptional, failed and refused, tools bought, and gold in and out over the last hour.
+
+**Upgrading crafters from before specialities.** Each crafter without a speciality gets one
+once, in the outfit pass (`crafterSpecialities` on): rolled from its serial by `crafterMix`, with
+the same tool-seller rule.
+Its level is kept: its Blacksmith value moves to the new main skill, side skills are set about
+15 lower, and the other crafting skills go to 0. Stats move into the speciality's ranges. Its
+persona, LLM job line and wants follow the speciality. `[BotOutfit preview` (and the start-up
+log) shows the mix and the main-skill spread before the pass runs.
+
+**Crafters with no tool seller.** A crafter that already has a speciality is checked once, in
+the outfit pass: if no NPC within `maxWorkDistance` of its home (and on its road network) sells its tool, it re-rolls by
+the rule above, its main skill value moves to the new trade (level kept, as in the upgrade), and
+it is dressed for it. The check is not repeated, so a vendor that dies or respawns later changes
+nothing. `SpecialityChecked` in `bots.json` records it; crafters rolled with the rule have it
+from the start, and so do crafters given a speciality with `[BotCreate`. `[BotOutfit preview`
+lists the changes before the pass runs, and the log counts them after.
+
+**Leftovers of an old trade.** After a trade change (the one-time upgrade, or the tool-seller
+check), and once for every crafter that has not had it yet, a crafter clears out what its old trade
+left in its pack: another trade's materials, ore (unless its trade mines) and goods it made or
+marked that its own trade does not make. On its next plan it takes them to the nearest NPC near
+home that buys any of them, and banks the rest on the same trip; its own goods, tools and outfit
+stay. `LeftoversCleared` in `bots.json` records it, and a trade change clears it. Old goods already
+in the bank stay there.
 
 ### Outfits and levels
 
@@ -445,7 +551,8 @@ skill starts above 95.
 - Adventurers roll a weapon skill (Swords 40%, Macing 25%, Fencing 20%, Archery 15%) and
   Tactics in the same band.
 - Mages: Magery.
-- Crafters: Blacksmith, with Tailoring, Carpentry and Mining about 15 lower (never below 30).
+- Crafters: their speciality's main skill, with its side skills about 15 lower (never below
+  30); see "Crafters".
 - Miners: Mining, with Lumberjacking about 15 lower.
 - Builders: Carpentry.
 - Other stats stay in the job's range (see "Job stats"). Socialites and merchants have no
@@ -476,15 +583,23 @@ sandals and hold a spellbook, never a shield. The other jobs wear job clothes:
 |---|---|---|
 | socialite | fancy shirt, long pants, doublet or surcoat, boots, feathered or tricorne hat, cloak; women a fancy dress, shoes, feathered hat or bonnet, cloak | |
 | merchant | fancy shirt, long pants, surcoat (women a plain dress), shoes, wide-brim hat | |
-| crafter | full apron, shirt, long pants, boots | smith's hammer (a pickaxe while it mines its own ore) |
+| crafter (blacksmith) | full apron, shirt, long pants, boots | smith's hammer |
+| crafter (tailor) | dyed fancy shirt, long pants and doublet, shoes | sewing kit |
+| crafter (carpenter) | shirt, long pants, full apron, boots | saw |
+| crafter (tinker) | shirt, long pants, half apron, shoes | tinker's tools |
+| crafter (bowyer) | shirt, long pants, tunic, boots | fletcher's tools |
 | miner | shirt, long pants, thigh boots, bandana, full apron | pickaxe |
 | builder | shirt, kilt or long pants, boots, straw hat | hatchet |
 
 Hues come from the bot's serial, so they survive restarts: dye-tub hues for clothes, neutral
 hues for work clothes and footwear, natural colour for armour, weapons and tools.
 
-A worker holds the tool for the work it is doing, as a player swaps tools: a crafter short of
-ingots takes up a pickaxe at the mine and its hammer again for everything else.
+A worker holds the tool for the work it is doing, as a player swaps tools: a smith short of
+ingots takes up a pickaxe at the mine and its hammer again for everything else. The tool in
+hand is put in the pack, not deleted, and taken out again next time. The free outfit tool is
+for show only: a crafter crafts with a real tool it bought, and chops with a real axe it
+bought (see "Crafters"); while it works, that tool is in its hand and the outfit tool in its
+pack.
 
 **When.**
 
@@ -559,7 +674,7 @@ and module are back; nothing fails at load.
 At most one bot answers each line a player says aloud, chosen among the bots in `hearingRange` that are alive and off their `replyCooldownSeconds`:
 
 1. A bot named in the line, by full or first name as a whole word ("Bob" names Bob Ironhand; "thanks" does not name Hank). If several are named, the nearest answers.
-   A first name that is also a common word (a built-in list of about 65: Will, Rose, Mark, Grace, Willow, Rowan, Sable, Finn, ...) names a bot only when the line speaks to it: the line is just the name, or the name is followed by `,` `:` `!` or `?`, or comes after a greeting, thanks or farewell word or `@` ("Will", "hail Will", "Will, ore?", "thanks Will"; not "I will go", "Will you sell" or "I know what I will."). The full name ("Will Cooper") names it anywhere.
+   A first name that is also a common word (a built-in list of about 65: Will, Rose, Mark, Grace, Willow, Rowan, Sable, Finn, ...) names a bot only when the line speaks to it: the line is just the name, or the name is followed by `,` `:` `!` or `?`, or comes after a greeting (hi, hai, hiya, hello, hail, ...), thanks or farewell word or `@` ("Will", "hail Will", "Will, ore?", "thanks Will"; not "I will go", "Will you sell" or "I know what I will."). The full name ("Will Cooper") names it anywhere.
    If the line names only someone in range who can't answer (a player, a dormant bot, a bot on its reply cooldown), no bot answers it.
 2. Otherwise the bot this player is talking with: the one that answered them within `chatFollowUpSeconds`.
 3. Otherwise, unless a bot answered such a line from this player within `chatAmbientCooldownSeconds`, the first bot in random order that passes its Chattiness roll.
@@ -832,24 +947,24 @@ levels", Upgrades).
 |---|---|---|
 | `[Bots` | GameMaster | Opens the staff panel: every command below as a button, with the reply shown at the top. See "Staff panel ([Bots)" below. |
 | `[BotList` | GameMaster | Shows the Shardfolk version and lists active bots: job, location, facet. |
-| `[BotStats [reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, gold in and out, full-pack trips, outfits (dressed, re-rolled, pieces given and bought, upgrade gold), items worn by bots, items in the world, full-pack trips, think time (with the slowest bot of the last minute) and the last `bots.json` writes. `reset` clears the counters. |
+| `[BotStats [reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, gold in and out, full-pack trips, outfits (dressed, re-rolled, pieces given and bought, upgrade gold), items worn by bots, crafters (per speciality: how many, made, exceptional, failed, refused, tools bought, gold in and out over the last hour), items in the world, full-pack trips, think time (with the slowest bot of the last minute) and the last `bots.json` writes. `reset` clears the counters. |
 | `[BotWatch <name>` / `[BotWatch` / `[BotWatch off` | GameMaster | Records the last 20 decisions of one bot (plans, steps, walk legs and results, chat); `[BotWatch` shows them. One bot at a time; nothing is recorded for other bots. |
 | `[GoBot [name]` | GameMaster | Teleports you to the named bot (the nearest one if several share the name), or with no name to the nearest active bot. Only with `devCommands`. |
 | `[BotChatTest` | GameMaster | Checks which chat lines name which bot (see "Chat") against fixed cases and prints pass/fail for each. Only with `devCommands`. |
-| `[BotCreate <name> [job]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. Names are one word; an unknown job is refused, with the list of jobs. |
+| `[BotCreate <name> [job] [speciality]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. A crafter takes a speciality (blacksmith, tailor, carpenter, tinker, bowyer); without one it is rolled by `crafterMix`. Names are one word; an unknown job or speciality is refused, with the list. |
 | `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points (by facet target if `autoPopulateFacets` is set), or around you. |
 | `[BotDelete <name>` | GameMaster | Deletes a bot and its body. A running bot whose body is deleted another way (`[remove`, `[Delete`) is removed the same way at its next think, and the log says so. |
 | `[BotUnstick [range]` | GameMaster | Sends bots near you home. |
-| `[BotOutfit <name \| all \| preview>`<br>`[BotOutfit <name> show \| shopnow` | GameMaster | Dresses a bot again for its job and its current skills and Str, free and at once: upgrade pieces it was saving for are given too, its wanted list is cleared, and lowered skills dress it down. It never re-rolls the level (plain clothes with `outfits` off); only outfit items are replaced. `all`: every bot, 25 a second, each when no player can see it. `preview`: what the one-time level re-roll will do, per job, or the levels bots have once it has run (see "Outfits and levels"). `<name> show`: its level, gold and reserve, each wanted piece with the shop, price and distance, and why it is or is not shopping yet. `<name> shopnow`: drops what it is doing and goes to buy the next piece now, by the normal rules (real walk, the shop's price, its own gold above its reserve). |
+| `[BotOutfit <name \| all \| preview>`<br>`[BotOutfit <name> show \| shopnow` | GameMaster | Dresses a bot again for its job and its current skills and Str, free and at once: upgrade pieces it was saving for are given too, its wanted list is cleared, and lowered skills dress it down. It never re-rolls the level (plain clothes with `outfits` off); only outfit items are replaced. `all`: every bot, 25 a second, each when no player can see it. `preview`: what the one-time level re-roll will do, per job, or the levels bots have once it has run (see "Outfits and levels"), and what the one-time crafter speciality upgrade will do: the mix and each speciality's main-skill spread (see "Crafters"). `<name> show`: its level, gold and reserve, each wanted piece with the shop, price and distance, and why it is or is not shopping yet. `<name> shopnow`: drops what it is doing and goes to buy the next piece now, by the normal rules (real walk, the shop's price, its own gold above its reserve). |
 | `[BotAddSpawn [radius]` | GameMaster | Adds your location as a spawn point. |
 | `[BotAddTownSpawns [radius]` | GameMaster | Adds a spawn point at every town on your facet. |
 | `[BotAddWaypoint <kind> [label] [this]` | GameMaster | Adds your location as a waypoint (Mine, Forge, Tree, Dungeon, Hangout, BuildSite): "Both" on Felucca or Trammel unless `this`, this facet only elsewhere. A Forge needs a forge within 1 tile of you, on your side of any wall. |
 | `[BotListWaypoints` / `[BotRemoveWaypoint <n>` / `[BotClearWaypoints <kind>` | GameMaster | Manage waypoints. An unknown kind is refused, with the list of kinds. |
-| `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint and says why one fails: a bot must be able to stand there (not on a roof) and walk away from it, a Mine needs mineable ground and a Forge a forge within 1 tile on its side of any wall (see "Forges"). `fix` removes failing ones (or limits a "Both" one to the facet where it works). |
+| `[BotCheckWaypoints [fix]` | GameMaster | Tests every waypoint and says why one fails: a bot must be able to stand there (not on a roof) and walk away from it, a Mine needs mineable ground, a Tree a tree in chopping reach, a guarded town within 15 tiles and a road from that town and a Forge a forge within 1 tile on its side of any wall (see "Forges"). `fix` removes failing ones (or limits a "Both" one to the facet where it works). |
 | `[BotLlm [on\|off]` | Administrator | Shows or toggles LLM chat until restart, and any back-off still running. `on` also ends a back-off, e.g. after starting the LLM server. |
 | `[BotDeleteFacet [confirm]` | Administrator | Deletes every bot, active or idle, on your facet. Without `confirm` it only counts. |
 | `[BotOrphans [delete]` | GameMaster (`delete`: Administrator) | Lists bot bodies with no profile (name, serial, location, facet, house owner). `delete` removes them, except house owners; refused if `bots.json` looks broken. |
-| `[BotAutoWaypoints` | Administrator | Builds waypoints from the world: a hangout at each banker, a Forge waypoint within 1 tile of the forge nearest each smith (within 30 tiles), mines (the nearest mountainside to each banker and miner where a bot can stand on or next to mineable ground and walk there from the town, judged over the road graph when the facet has one; unusable spots are passed over without a report) and dungeon entrances. Never adds one close to an existing waypoint of the same kind, nor one `[BotCheckWaypoints` would reject (it runs the same check, and lists the spots it skipped with the reason). |
+| `[BotAutoWaypoints [trees]` | Administrator | Builds waypoints from the world: a hangout at each banker, a Forge waypoint within 1 tile of the forge nearest each smith (within 30 tiles), mines (the nearest mountainside to each banker and miner where a bot can stand on or next to mineable ground and walk there from the town, judged over the road graph when the facet has one; unusable spots are passed over without a report), trees (the nearest choppable trees to each banker, at least 2 within 3 tiles, with one in chopping reach of where a bot stands, reachable from the town, in or within 15 tiles of a guarded town and joined to it by road) and dungeon entrances. `trees` adds Tree waypoints only, and says how many per facet. Never adds one close to an existing waypoint of the same kind, nor one `[BotCheckWaypoints` would reject (it runs the same check, and lists the spots it skipped with the reason). |
 | `[BotRoads build [facet]` | Administrator | Builds the road graph of a facet (all facets in `facets` without one), reporting progress; see "Road graph". |
 | `[BotRoads info` / `[BotRoads route` / `[BotRoads tile` | GameMaster | What road graphs are loaded; the route from you to a target, shown with markers for 60 s; the land tile id and name under you. |
 | `[BotRetireFacet <facet>` | Administrator | Deletes a facet's bots, waypoints and spawn points. Retiring Felucca or Trammel limits "Both" entries to the other one. A name that is not a facet is refused. |
@@ -882,7 +997,7 @@ redraws the page.
 
 - **Name / Job / Facet + Filter**: list only bots whose name contains, job starts with, or facet
   starts with the text; **X** clears the filter. The list pages with the arrows at the bottom.
-- **New bot + job buttons + Create at my feet**: `[BotCreate <name> <job>`. The name is one word.
+- **New bot + job buttons + "Crafter as" + Create at my feet**: `[BotCreate <name> <job> [speciality]` ("rolled" leaves the speciality to `crafterMix`). The name is one word. The list's job filter also matches a speciality.
 - **Count, here, radius + Populate**: `[BotPopulate <count> [here [radius]]`.
 - **Range + Unstick**: `[BotUnstick [range]`.
 - The name, count, radius and range boxes and the "here" box empty after one of these runs, so a

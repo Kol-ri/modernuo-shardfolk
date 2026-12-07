@@ -604,8 +604,8 @@ public static class BotManager
 
     // ---- Commands -----------------------------------------------------------------
 
-    [Usage("BotCreate <name> [job]")]
-    [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, mage, merchant, builder. Default: the first job not in shardfolk.disabledJobs.")]
+    [Usage("BotCreate <name> [job] [speciality]")]
+    [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, mage, merchant, builder. Default: the first job not in shardfolk.disabledJobs. A crafter takes a speciality (blacksmith, tailor, carpenter, tinker, bowyer); without one it rolls by shardfolk.crafterMix.")]
     private static void BotCreate_OnCommand(CommandEventArgs e)
     {
         if (RefuseWhileReadOnly(e.Mobile))
@@ -617,7 +617,7 @@ public static class BotManager
 
         if (e.Length < 1)
         {
-            BotReply.Send(gm, "Usage: [BotCreate <name> [job]");
+            BotReply.Send(gm, "Usage: [BotCreate <name> [job] [speciality]");
             return;
         }
 
@@ -639,7 +639,30 @@ public static class BotManager
         }
 
         job = template.Job;
-        var profile = SpawnBot(name, job, gm.Map, gm.Location, Utility.RandomBool(), template);
+        string speciality = null;
+
+        if (e.Length > 2)
+        {
+            var spec = job == "crafter" ? BotCrafting.Find(e.GetString(2)) : null;
+
+            if (spec == null)
+            {
+                if (job == "crafter")
+                {
+                    BotReply.Send(gm, $"Unknown speciality '{e.GetString(2)}'. Specialities: {BotCrafting.Names}.");
+                }
+                else
+                {
+                    BotReply.Send(gm, $"Only crafters take a speciality ({BotCrafting.Names}).");
+                }
+
+                return;
+            }
+
+            speciality = spec.Name;
+        }
+
+        var profile = SpawnBot(name, job, gm.Map, gm.Location, Utility.RandomBool(), template, speciality);
 
         if (profile == null)
         {
@@ -649,7 +672,7 @@ public static class BotManager
 
         SaveProfiles();
 
-        BotReply.Send(gm, $"Created bot {name} ({job}). To customise its persona, edit Data/Shardfolk/bots.json while the server is stopped (keep a copy: a JSON mistake makes the file unreadable).");
+        BotReply.Send(gm, $"Created bot {name} ({BotCrafting.JobLabel(profile)}). To customise its persona, edit Data/Shardfolk/bots.json while the server is stopped (keep a copy: a JSON mistake makes the file unreadable).");
     }
 
     [Usage("BotPopulate <count> [here [radius]]")]
@@ -1125,7 +1148,13 @@ public static class BotManager
     /// Does NOT write bots.json - call SaveProfiles() after a batch.
     /// Returns null if the cap is reached.
     /// </summary>
-    public static BotProfile SpawnBot(string name, string job, Map map, Point3D location, bool female, JobTemplate template)
+    public static BotProfile SpawnBot(string name, string job, Map map, Point3D location, bool female, JobTemplate template) =>
+        SpawnBot(name, job, map, location, female, template, null);
+
+    /// <summary>As above; a crafter gets <paramref name="speciality"/> (BotCrafting) instead of a rolled one.</summary>
+    public static BotProfile SpawnBot(
+        string name, string job, Map map, Point3D location, bool female, JobTemplate template, string speciality
+    )
     {
         if (Brains.Count >= BotConfig.MaxBots)
         {
@@ -1159,6 +1188,7 @@ public static class BotManager
             HomeY = location.Y,
             HomeZ = location.Z,
             HomeMap = map?.Name ?? BotConfig.DefaultFacet.Name,
+            Speciality = speciality,
             WantList = { "Sword", "Mace", "Armor", "Spellbook" } // Overwritten below if a template applies
         };
 
@@ -1327,11 +1357,11 @@ public static class BotManager
 
             if (extra != null)
             {
-                BotReply.Send(e.Mobile, $"  {brain.Profile.Name} ({brain.Profile.Job}) at {body?.Location} on {body?.Map} - {extra}");
+                BotReply.Send(e.Mobile, $"  {brain.Profile.Name} ({BotCrafting.JobLabel(brain.Profile)}) at {body?.Location} on {body?.Map} - {extra}");
             }
             else
             {
-                BotReply.Send(e.Mobile, $"  {brain.Profile.Name} ({brain.Profile.Job}) at {body?.Location} on {body?.Map}");
+                BotReply.Send(e.Mobile, $"  {brain.Profile.Name} ({BotCrafting.JobLabel(brain.Profile)}) at {body?.Location} on {body?.Map}");
             }
         }
     }

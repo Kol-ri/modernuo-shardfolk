@@ -63,6 +63,10 @@ public sealed class BotStep
     /// </summary>
     public string Tool;
 
+    /// <summary>The real tool a Work step is done with, if it needs one the bot owns (a crafter's sewing kit, a
+    /// lumberjack's axe): put in the bot's hands when the step starts, in place of the outfit <see cref="Tool"/>.</summary>
+    public Func<PlayerMobile, Item> RealTool;
+
     /// <summary>A Wait spent chatting with whoever is around (the [Bots panel shows "Chatting").</summary>
     public bool Social;
 

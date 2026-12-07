@@ -528,6 +528,36 @@ public static class BotRoads
 
     internal static void Install(RoadGraph graph) => _graphs[graph.Map] = graph;
 
+    internal static void Uninstall(Map map) => _graphs.Remove(map);
+
+    /// <summary>
+    /// False only if the road graph shows no road route between <paramref name="a"/> and
+    /// <paramref name="b"/>: their nearest nodes lie in different pieces (an island, a walled-off
+    /// spot). With no graph, or no node near either point, nothing is known and it is true. Cheap:
+    /// two nearest-node lookups, no route search.
+    /// </summary>
+    public static bool Connected(Map map, Point3D a, Point3D b)
+    {
+        var graph = For(map);
+
+        if (graph == null)
+        {
+            return true;
+        }
+
+        Span<int> one = stackalloc int[1];
+
+        if (graph.Nearest(a, NodeSearchTiles, -1, one, 1) == 0)
+        {
+            return true;
+        }
+
+        var piece = graph.Piece[one[0]];
+
+        // Nodes of a's piece first: any one near b means a route exists.
+        return graph.Nearest(b, NodeSearchTiles, piece, one, 1) == 0 || graph.Piece[one[0]] == piece;
+    }
+
     public static string FilePath(Map map) => Path.Combine(ShardfolkPaths.DataDir, $"roads-{map.Name}.bin");
 
     /// <summary>Takes one of this tick's roadSearchesPerTick route searches, if any are left.</summary>

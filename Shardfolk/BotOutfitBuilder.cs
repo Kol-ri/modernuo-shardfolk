@@ -52,6 +52,9 @@ public sealed class OutfitRequest
 {
     public OutfitRole Role;
     public string Job = "";
+
+    /// <summary>A crafter's speciality (BotCrafting), or null.</summary>
+    public string Speciality;
     public bool Female;
     public int Str;
     public uint Seed;
@@ -178,6 +181,10 @@ public sealed class OutfitRules
         r.Add("Pickaxe", Layer.OneHanded, 50);
         r.Add("SmithHammer", Layer.OneHanded, 0);
         r.Add("Hatchet", Layer.TwoHanded, 20);
+        r.Add("SewingKit", Layer.OneHanded, 0);
+        r.Add("Saw", Layer.OneHanded, 0);
+        r.Add("TinkerTools", Layer.OneHanded, 0);
+        r.Add("FletcherTools", Layer.OneHanded, 0);
 
         r.Add("Shirt", Layer.Shirt, 0);
         r.Add("FancyShirt", Layer.Shirt, 0);
@@ -186,6 +193,8 @@ public sealed class OutfitRules
         r.Add("Doublet", Layer.MiddleTorso, 0);
         r.Add("Surcoat", Layer.MiddleTorso, 0);
         r.Add("FullApron", Layer.MiddleTorso, 0);
+        r.Add("HalfApron", Layer.Waist, 0);
+        r.Add("Tunic", Layer.MiddleTorso, 0);
         r.Add("Robe", Layer.OuterTorso, 0);
         r.Add("FancyDress", Layer.OuterTorso, 0);
         r.Add("PlainDress", Layer.OuterTorso, 0);
@@ -491,13 +500,9 @@ public static class BotOutfitBuilder
                     Wear(result, rules, "WideBrimHat", Dyed(s, 3));
                     break;
                 }
-            case "crafter": // Smiths; other crafts get their own clothes with their specialities
+            case "crafter":
                 {
-                    Wear(result, rules, "FullApron", Neutral(s, 5));
-                    Wear(result, rules, "Shirt", Neutral(s, 1));
-                    Wear(result, rules, "LongPants", Neutral(s, 2));
-                    Wear(result, rules, "Boots", Neutral(s, 6));
-                    Tool(req, result, rules, JobTool("crafter"));
+                    CrafterClothes(req, rules, result);
                     break;
                 }
             case "miner":
@@ -530,14 +535,67 @@ public static class BotOutfitBuilder
     }
 
     /// <summary>The tool a worker holds for its own job's work, or null (shardfolk.outfitTools).</summary>
-    public static string JobTool(string job) =>
+    public static string JobTool(string job, string speciality = null) =>
         job?.ToLowerInvariant() switch
         {
-            "crafter" => "SmithHammer",
+            "crafter" => BotCrafting.Find(speciality)?.OutfitTool ?? "SmithHammer",
             "miner"   => "Pickaxe",
             "builder" => "Hatchet",
             _         => null
         };
+
+    /// <summary>A crafter's work clothes, by speciality (a crafter without one dresses as a smith).</summary>
+    private static void CrafterClothes(OutfitRequest req, OutfitRules rules, OutfitResult result)
+    {
+        var s = req.Seed;
+
+        switch (BotCrafting.Find(req.Speciality)?.Id ?? CrafterSpeciality.Blacksmith)
+        {
+            case CrafterSpeciality.Tailor:
+                {
+                    // A tailor shows off its own work: dyed.
+                    Wear(result, rules, "FancyShirt", Dyed(s, 1));
+                    Wear(result, rules, "LongPants", Dyed(s, 2));
+                    Wear(result, rules, "Doublet", Dyed(s, 5));
+                    Wear(result, rules, "Shoes", Neutral(s, 6));
+                    break;
+                }
+            case CrafterSpeciality.Carpenter:
+                {
+                    Wear(result, rules, "Shirt", Neutral(s, 1));
+                    Wear(result, rules, "LongPants", Neutral(s, 2));
+                    Wear(result, rules, "FullApron", Neutral(s, 5));
+                    Wear(result, rules, "Boots", Neutral(s, 6));
+                    break;
+                }
+            case CrafterSpeciality.Tinker:
+                {
+                    Wear(result, rules, "Shirt", Neutral(s, 1));
+                    Wear(result, rules, "LongPants", Neutral(s, 2));
+                    Wear(result, rules, "HalfApron", Neutral(s, 5));
+                    Wear(result, rules, "Shoes", Neutral(s, 6));
+                    break;
+                }
+            case CrafterSpeciality.Bowyer:
+                {
+                    Wear(result, rules, "Shirt", Neutral(s, 1));
+                    Wear(result, rules, "LongPants", Neutral(s, 2));
+                    Wear(result, rules, "Tunic", Neutral(s, 5));
+                    Wear(result, rules, "Boots", Neutral(s, 6));
+                    break;
+                }
+            default:
+                {
+                    Wear(result, rules, "FullApron", Neutral(s, 5));
+                    Wear(result, rules, "Shirt", Neutral(s, 1));
+                    Wear(result, rules, "LongPants", Neutral(s, 2));
+                    Wear(result, rules, "Boots", Neutral(s, 6));
+                    break;
+                }
+        }
+
+        Tool(req, result, rules, JobTool("crafter", req.Speciality));
+    }
 
     private static void Tool(OutfitRequest req, OutfitResult result, OutfitRules rules, string type)
     {

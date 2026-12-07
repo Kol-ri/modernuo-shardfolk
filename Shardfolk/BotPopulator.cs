@@ -772,15 +772,11 @@ public static class BotPopulator
         new()
         {
             Job = "crafter", Weight = 20, MinChat = 30, MaxChat = 60, MinGold = 1500, MaxGold = 6000,
-            Personas = new[]
-            {
-                "A blacksmith who takes pride in their work and complains about the price of ingots.",
-                "A tailor who notices what everyone is wearing and has opinions about it.",
-                "A carpenter who dreams of building a big house."
-            },
-            Skills = new[] { (SkillName.Blacksmith, 75.0), (SkillName.Tailoring, 60.0), (SkillName.Carpentry, 55.0), (SkillName.Mining, 50.0) },
+            // Personas, skills, stats and wants come from the speciality (BotCrafting.Specs); these are a blacksmith's.
+            Personas = new[] { "A blacksmith who takes pride in their work and complains about the price of ingots." },
+            Skills = new[] { (SkillName.Blacksmith, 75.0), (SkillName.Mining, 60.0), (SkillName.ArmsLore, 60.0) },
             Str = (60, 80), Dex = (30, 45), Int = (30, 45), // Smithing and mining train Str
-            Wants = new[] { "Ingot", "Hammer", "Tongs", "Boards" }
+            Wants = new[] { "Ingot" }
         },
         new()
         {
@@ -951,11 +947,24 @@ public static class BotPopulator
     /// <summary>Fills a profile and body from a template. Called by BotManager.SpawnBot.</summary>
     public static void ApplyTemplate(JobTemplate t, BotProfile profile, PlayerMobile body)
     {
-        profile.Persona = t.Personas[Utility.Random(t.Personas.Length)] + " " + Quirks[Utility.Random(Quirks.Length)];
-        profile.Chattiness = Utility.RandomMinMax(t.MinChat, t.MaxChat);
-        profile.WantList = new List<string>(t.Wants);
+        // A crafter's speciality: the one asked for ([BotCreate), else rolled by crafterMix among the
+        // trades it can buy a tool for near home. With crafterSpecialities off a new crafter is a
+        // blacksmith with none, so turning it on later upgrades it too.
+        CraftSpec spec = null;
 
-        foreach (var (skill, value) in t.Skills)
+        if (BotCrafting.IsCrafter(profile))
+        {
+            spec = BotCrafting.Find(profile.Speciality) ?? BotCrafting.RollNew(BotCrafting.HomeMapOf(profile), BotCrafting.HomeOf(profile));
+            profile.Speciality = profile.Speciality != null || BotConfig.CrafterSpecialities ? spec.Name : null;
+            profile.SpecialityChecked = profile.Speciality != null;
+        }
+
+        var personas = spec?.Personas ?? t.Personas;
+        profile.Persona = personas[Utility.Random(personas.Length)] + " " + Quirks[Utility.Random(Quirks.Length)];
+        profile.Chattiness = Utility.RandomMinMax(t.MinChat, t.MaxChat);
+        profile.WantList = new List<string>(spec?.Wants ?? t.Wants);
+
+        foreach (var (skill, value) in spec != null ? SpecSkills(spec) : t.Skills)
         {
             // +/- 10 so no two bots of the same job are identical.
             body.Skills[skill].Base = Math.Clamp(value + Utility.RandomMinMax(-10, 10), 30.0, BotLevels.MaxStartSkill);
@@ -967,15 +976,16 @@ public static class BotPopulator
         // Starting gold comes from the template, not the generic 2000 in CreateBody.
         body.Backpack?.DropItem(new Items.Gold(gold));
 
+        var (strRange, dexRange, intRange) = StatRanges(profile, t);
         ApplyStats(
             body,
-            Utility.RandomMinMax(t.Str.Min, t.Str.Max),
-            Utility.RandomMinMax(t.Dex.Min, t.Dex.Max),
-            Utility.RandomMinMax(t.Int.Min, t.Int.Max)
+            Utility.RandomMinMax(strRange.Min, strRange.Max),
+            Utility.RandomMinMax(dexRange.Min, dexRange.Max),
+            Utility.RandomMinMax(intRange.Min, intRange.Max)
         );
 
         // Levelled jobs: the roll sets the main skills and stat (a fresh body, so it is filled up again).
-        if (BotLevels.Roll(t.Job, (uint)Utility.Random(int.MaxValue)) is { } roll)
+        if (BotLevels.Roll(t.Job, (uint)Utility.Random(int.MaxValue), spec?.Id ?? CrafterSpeciality.Blacksmith) is { } roll)
         {
             ApplyLevel(roll, profile, body);
             body.Hits = body.HitsMax;
@@ -1014,6 +1024,18 @@ public static class BotPopulator
             skills[SkillName.Tactics].Base = roll.Tactics;
         }
 
+        // A crafter keeps only its speciality's skills among the crafting ones.
+        if (job == "crafter")
+        {
+            foreach (var s in BotCrafting.CrafterSkills)
+            {
+                if (s != roll.MainSkill && Array.FindIndex(roll.Sides, x => x.Skill == s) < 0)
+                {
+                    skills[s].Base = 0;
+                }
+            }
+        }
+
         skills[roll.MainSkill].Base = roll.MainValue;
 
         foreach (var (skill, value) in roll.Sides)
@@ -1025,9 +1047,10 @@ public static class BotPopulator
 
         if (FindJob(profile.Job) is { } t)
         {
-            str = Math.Clamp(str, t.Str.Min, t.Str.Max);
-            dex = Math.Clamp(dex, t.Dex.Min, t.Dex.Max);
-            intel = Math.Clamp(intel, t.Int.Min, t.Int.Max);
+            var (s1, d1, i1) = StatRanges(profile, t);
+            str = Math.Clamp(str, s1.Min, s1.Max);
+            dex = Math.Clamp(dex, d1.Min, d1.Max);
+            intel = Math.Clamp(intel, i1.Min, i1.Max);
         }
 
         if (job == "adventurer")
@@ -1048,6 +1071,42 @@ public static class BotPopulator
         profile.MainSkill = roll.MainSkill.ToString();
     }
 
+    /// <summary>A job's starting stat ranges; a crafter's are its speciality's.</summary>
+    internal static ((int Min, int Max) Str, (int Min, int Max) Dex, (int Min, int Max) Int) StatRanges(BotProfile p, JobTemplate t) =>
+        BotCrafting.IsCrafter(p) && BotCrafting.Find(p.Speciality) is { } s ? (s.Str, s.Dex, s.Int) : (t.Str, t.Dex, t.Int);
+
+    /// <summary>A crafter speciality's starting skills before its level roll: main 75, sides 55.</summary>
+    private static (SkillName, double)[] SpecSkills(CraftSpec spec)
+    {
+        var skills = new (SkillName, double)[1 + spec.Sides.Length];
+        skills[0] = (spec.Main, 75.0);
+
+        for (var i = 0; i < spec.Sides.Length; i++)
+        {
+            skills[i + 1] = (spec.Sides[i], 55.0);
+        }
+
+        return skills;
+    }
+
+    /// <summary>Moves the bot's stats into its job's ranges (a crafter's: its speciality's), under the stat cap.</summary>
+    public static void FitStats(BotProfile profile, PlayerMobile body)
+    {
+        if (FindJob(profile.Job) is not { } t)
+        {
+            return;
+        }
+
+        var (s, d, i) = StatRanges(profile, t);
+        var str = Math.Clamp(body.RawStr, s.Min, s.Max);
+        var dex = Math.Clamp(body.RawDex, d.Min, d.Max);
+        var intel = Math.Clamp(body.RawInt, i.Min, i.Max);
+        TrimToCap(body, ref str, ref dex, ref intel);
+        body.RawStr = str;
+        body.RawDex = dex;
+        body.RawInt = intel;
+    }
+
     /// <summary>
     /// Raises any stat below the minimum of the bot's job range up to it (bodies made before
     /// bots had stats start at 0). Never lowers a stat, never exceeds the body's stat cap, and
@@ -1062,9 +1121,10 @@ public static class BotPopulator
             return false;
         }
 
-        var str = Math.Max(body.RawStr, t.Str.Min);
-        var dex = Math.Max(body.RawDex, t.Dex.Min);
-        var intel = Math.Max(body.RawInt, t.Int.Min);
+        var (strRange, dexRange, intRange) = StatRanges(profile, t);
+        var str = Math.Max(body.RawStr, strRange.Min);
+        var dex = Math.Max(body.RawDex, dexRange.Min);
+        var intel = Math.Max(body.RawInt, intRange.Min);
 
         if (str == body.RawStr && dex == body.RawDex && intel == body.RawInt)
         {

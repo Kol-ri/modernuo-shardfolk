@@ -304,8 +304,22 @@ public static class BotEconomy
     // in the world. So these methods do the same price lookups and payments through the
     // vendor's public data (GetSellInfo / GetBuyInfo) and skip the BOD and buyback parts.
     //
-    // MAINTENANCE NOTE: this mirrors BaseVendor.OnSellItems / OnBuyItems. If you update
-    // ModernUO and vendor behaviour changes, compare them.
+    // MAINTENANCE NOTE: this mirrors BaseVendor.OnSellItems / OnBuyItems, and VendorBuy's hourly
+    // restock (RestockIfDue). If you update ModernUO and vendor behaviour changes, compare them.
+
+    /// <summary>
+    /// A vendor refills its stock only when a player opens its buy list an hour or more after the
+    /// last refill (BaseVendor.VendorBuy); a bot opens no list, so it makes the same check wherever
+    /// it looks at or buys from that stock. Without it a shop bots emptied stays empty until a
+    /// player shops there or the server restarts.
+    /// </summary>
+    internal static void RestockIfDue(BaseVendor vendor)
+    {
+        if (Core.Now - vendor.LastRestock > vendor.RestockDelay)
+        {
+            vendor.Restock();
+        }
+    }
 
     /// <summary>Tile distance (the bigger of the X and Y gaps), the way UO measures range.</summary>
     public static int Distance(Point3D a, Point3D b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
@@ -412,7 +426,7 @@ public static class BotEconomy
 
         foreach (var item in items)
         {
-            if (item.Deleted || !item.Movable || !filter(item) || item is Container)
+            if (item.Deleted || !item.Movable || !filter(item) || item is Container c && !EmptyCrafted(bot, c))
             {
                 continue;
             }
@@ -528,6 +542,8 @@ public static class BotEconomy
                 continue;
             }
 
+            RestockIfDue(v);
+
             foreach (var bii in v.GetBuyInfo())
             {
                 if (bii is GenericBuyInfo g && g.Type == type && g.Amount > 0)
@@ -574,6 +590,8 @@ public static class BotEconomy
             {
                 continue;
             }
+
+            RestockIfDue(v);
 
             foreach (var bii in v.GetBuyInfo())
             {
@@ -637,6 +655,43 @@ public static class BotEconomy
     }
 
     /// <summary>
+    /// Empties a crafted container before it is sold or banked, as a player would: NPCs buy only
+    /// empty ones. The key a lockable craft puts inside it (LockableContainer.OnCraft) is thrown
+    /// away with the box; anything else goes into the pack. False if it is not one the bot made, or
+    /// something would not fit; an empty container is true.
+    /// </summary>
+    internal static bool EmptyCrafted(PlayerMobile bot, Container box)
+    {
+        if (box.Items.Count == 0)
+        {
+            return true;
+        }
+
+        if (!box.PlayerConstructed || bot.Backpack == null)
+        {
+            return false;
+        }
+
+        var keyValue = box is ILockable lockable ? lockable.KeyValue : 0;
+
+        for (var i = box.Items.Count - 1; i >= 0; i--)
+        {
+            var inner = box.Items[i];
+
+            if (inner is Key key && keyValue != 0 && key.KeyValue == keyValue)
+            {
+                key.Delete();
+            }
+            else if (!bot.Backpack.TryDropItem(bot, inner, false))
+            {
+                return false;
+            }
+        }
+
+        return box.Items.Count == 0;
+    }
+
+    /// <summary>
     /// Sells every pack item matching <paramref name="filter"/> that this vendor buys.
     /// Returns the gold earned (already added to the bot's pack).
     /// </summary>
@@ -652,10 +707,11 @@ public static class BotEconomy
         var buyInfo = vendor.GetBuyInfo();
         var items = new List<Item>(bot.Backpack.Items); // Snapshot: we change the pack as we go
         var total = 0;
+        var emptied = false;
 
         foreach (var item in items)
         {
-            if (item.Deleted || !item.Movable || !filter(item) || item is Container c && c.Items.Count != 0)
+            if (item.Deleted || !item.Movable || !filter(item))
             {
                 continue;
             }
@@ -665,6 +721,18 @@ public static class BotEconomy
                 if (!ssi.IsSellable(item))
                 {
                     continue;
+                }
+
+                if (item is Container c)
+                {
+                    var had = c.Items.Count != 0;
+
+                    if (!EmptyCrafted(bot, c))
+                    {
+                        break;
+                    }
+
+                    emptied |= had;
                 }
 
                 var amount = item.Amount;
@@ -706,7 +774,8 @@ public static class BotEconomy
             bot.PlaySound(0x37); // Gold dropping
         }
 
-        return total;
+        // What came out of a box is in the pack now, not in the snapshot: one more pass sells it.
+        return emptied ? total + SellToNpcVendor(bot, vendor, filter) : total;
     }
 
     /// <summary>
@@ -721,6 +790,8 @@ public static class BotEconomy
         {
             return 0;
         }
+
+        RestockIfDue(vendor);
 
         foreach (var bii in vendor.GetBuyInfo())
         {
@@ -763,6 +834,8 @@ public static class BotEconomy
     /// <summary>What this vendor asks for one <paramref name="type"/> it has in stock, or 0 if it has none.</summary>
     public static int NpcPriceAt(BaseVendor vendor, Type type)
     {
+        RestockIfDue(vendor);
+
         foreach (var bii in vendor.GetBuyInfo())
         {
             if (bii is GenericBuyInfo g && g.Type == type && g.Amount > 0 && g.Price > 0)
@@ -789,6 +862,8 @@ public static class BotEconomy
         {
             return null;
         }
+
+        RestockIfDue(vendor);
 
         foreach (var bii in vendor.GetBuyInfo())
         {

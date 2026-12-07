@@ -102,6 +102,10 @@ public static class BotOutfits
         ["Pickaxe"] = () => new Pickaxe(),
         ["SmithHammer"] = () => new SmithHammer(),
         ["Hatchet"] = () => new Hatchet(),
+        ["SewingKit"] = () => new SewingKit(),
+        ["Saw"] = () => new Saw(),
+        ["TinkerTools"] = () => new TinkerTools(),
+        ["FletcherTools"] = () => new FletcherTools(),
         ["Shirt"] = () => new Shirt(),
         ["FancyShirt"] = () => new FancyShirt(),
         ["LongPants"] = () => new LongPants(),
@@ -109,6 +113,8 @@ public static class BotOutfits
         ["Doublet"] = () => new Doublet(),
         ["Surcoat"] = () => new Surcoat(),
         ["FullApron"] = () => new FullApron(),
+        ["HalfApron"] = () => new HalfApron(),
+        ["Tunic"] = () => new Tunic(),
         ["Robe"] = () => new Robe(),
         ["FancyDress"] = () => new FancyDress(),
         ["PlainDress"] = () => new PlainDress(),
@@ -146,6 +152,8 @@ public static class BotOutfits
     private static int _passDone;
     private static long _passTicks;      // Stopwatch ticks spent dressing, for the done line
     private static long _passWorstTicks;
+    private static int _specialitiesDone; // Crafters upgraded to a speciality by this pass
+    private static int _tradesChanged;    // Crafters that changed trade for want of a tool seller
 
     /// <summary>Bots waiting for the one-time pass or a staff re-dress.</summary>
     internal static int Pending => _queue.Count;
@@ -214,9 +222,9 @@ public static class BotOutfits
             logger.Information("Shardfolk: {Line}", line);
         }
 
-        if (!Enabled)
+        foreach (var line in SpecialityPreviewLines())
         {
-            return;
+            logger.Information("Shardfolk: {Line}", line);
         }
 
         foreach (var p in BotManager.AllProfiles)
@@ -235,7 +243,8 @@ public static class BotOutfits
 
     /// <summary>Does this bot still need its free one-time outfit pass (and re-roll)?</summary>
     public static bool NeedsPass(BotProfile p) =>
-        Enabled && (p.OutfitVersion < CurrentVersion || NeedsReroll(p));
+        Enabled && (p.OutfitVersion < CurrentVersion || NeedsReroll(p)) || BotCrafting.NeedsSpeciality(p) ||
+        BotCrafting.NeedsToolSellerCheck(p);
 
     private static bool NeedsReroll(BotProfile p) =>
         BotConfig.OutfitRelevelExisting && p.OutfitLevel < 0 && BotLevels.Rolls(p.Job);
@@ -266,6 +275,7 @@ public static class BotOutfits
     {
         var started = Stopwatch.GetTimestamp();
         var done = 0;
+        var checkedOnly = 0;
 
         for (var tries = _queue.Count; tries > 0 && done < BatchSize && _queue.Count > 0; tries--)
         {
@@ -289,14 +299,50 @@ public static class BotOutfits
 
             Dequeued(serial);
 
-            if (!staff && NeedsReroll(profile))
+            // A crafter whose tool no NPC near home sells changes trade, once (BotCrafting.CheckToolSeller);
+            // one that keeps its trade is not dressed again.
+            if (!staff && BotCrafting.NeedsToolSellerCheck(profile))
             {
-                BotPopulator.ApplyLevel(BotLevels.Roll(profile.Job, BotLevels.RerollSeed(serial)), profile, body);
+                if (BotCrafting.CheckToolSeller(profile, body))
+                {
+                    _tradesChanged++;
+                    BotManager.GetBrain(body)?.ChangedTrade();
+                }
+                else if (!NeedsPass(profile))
+                {
+                    checkedOnly++;
+                    continue;
+                }
+            }
+
+            // A crafter from before specialities rolls one, and its level moves with it (BotCrafting.Upgrade).
+            if (!staff && BotCrafting.NeedsSpeciality(profile))
+            {
+                var rerolled = NeedsReroll(profile);
+                BotCrafting.Upgrade(profile, body, rerolled);
+                BotManager.GetBrain(body)?.ChangedTrade();
+                _specialitiesDone++;
+
+                if (rerolled)
+                {
+                    BotStats.Add(BotStat.OutfitRerolled);
+                }
+            }
+            else if (!staff && NeedsReroll(profile))
+            {
+                BotPopulator.ApplyLevel(
+                    BotLevels.Roll(profile.Job, BotLevels.RerollSeed(serial), BotCrafting.SpecOf(profile).Id), profile, body
+                );
                 BotStats.Add(BotStat.OutfitRerolled);
             }
 
             Dress(body, profile);
             done++;
+        }
+
+        if (done == 0 && checkedOnly > 0)
+        {
+            BotManager.SaveProfiles();
         }
 
         if (done > 0)
@@ -323,6 +369,21 @@ public static class BotOutfits
                 _passDone = 0;
                 _passTicks = 0;
                 _passWorstTicks = 0;
+
+                if (_specialitiesDone > 0)
+                {
+                    logger.Information("Shardfolk: {Count} crafters now have a speciality", _specialitiesDone);
+                    _specialitiesDone = 0;
+                }
+            }
+
+            if (_tradesChanged > 0)
+            {
+                logger.Information(
+                    "Shardfolk: {Count} crafters changed trade: no NPC within {Range} tiles of home sold their tool",
+                    _tradesChanged, BotConfig.MaxWorkDistance
+                );
+                _tradesChanged = 0;
             }
         }
     }
@@ -345,6 +406,14 @@ public static class BotOutfits
     public static bool IsOutfit(Item item) =>
         item is { Deleted: false, LootType: LootType.Blessed, Movable: false, Parent: Mobile } && OutfitLayers.Contains(item.Layer);
 
+    /// <summary>An outfit tool put away in the pack while the bot works with a real one (blessed, cannot be moved).</summary>
+    public static bool IsStowedOutfit(Item item) =>
+        item is { Deleted: false, LootType: LootType.Blessed, Movable: false, Parent: Container { Parent: Mobile } } &&
+        Factories.ContainsKey(item.GetType().Name);
+
+    /// <summary>Any free outfit item, worn or put away: never sold, banked, crafted with or counted as goods.</summary>
+    public static bool IsOutfitItem(Item item) => IsOutfit(item) || IsStowedOutfit(item);
+
     internal static OutfitRequest RequestFor(PlayerMobile body, BotProfile p, int forceLevel = -1) =>
         new()
         {
@@ -352,6 +421,7 @@ public static class BotOutfits
             Job = p?.Job ?? "",
             Female = body.Female,
             Str = body.Str,
+            Speciality = p?.Speciality,
             Seed = BotOutfitBuilder.SeedOf(body.Serial.Value),
             Skill = s => body.Skills[s].Base,
             Tools = BotConfig.OutfitTools,
@@ -476,6 +546,18 @@ public static class BotOutfits
                     !result.Pieces.Exists(p => p.Layer == item.Layer))
                 {
                     item.Delete();
+                }
+            }
+
+            // Outfit tools put away in the pack: the new outfit brings its own.
+            if (body.Backpack is { } pack)
+            {
+                for (var i = pack.Items.Count - 1; i >= 0; i--)
+                {
+                    if (i < pack.Items.Count && IsStowedOutfit(pack.Items[i]))
+                    {
+                        pack.Items[i].Delete();
+                    }
                 }
             }
         }
@@ -715,28 +797,48 @@ public static class BotOutfits
     }
 
     /// <summary>
-    /// A worker holds the tool for the work it is doing, as a player swaps tools: a pickaxe at
-    /// the mine, a smith hammer at the forge (<paramref name="tool"/>, from the Work step), and its
-    /// job's own tool otherwise (null). Both are outfit items, so the swap replaces one with the
-    /// other. Nothing happens if the bot already holds it, holds something that is not an outfit
-    /// item, or is not strong enough. Called when a step starts, never per tick.
+    /// A worker holds the tool for the work it is doing, as a player swaps tools. A step that
+    /// needs a real tool the bot owns (<paramref name="realTool"/>: a crafter's sewing kit, a
+    /// lumberjack's axe) gets it in hand, whatever the outfit settings. Otherwise the outfit tool:
+    /// a pickaxe at the mine, a smith hammer at the forge (<paramref name="tool"/>, from the Work
+    /// step), and its job's own tool otherwise (null). Tools are swapped, not made anew: the one
+    /// put down goes into the pack and a free outfit tool already there is taken out again; one
+    /// is made only the first time. A real tool of the bot's own is put in the pack too; nothing
+    /// happens if the bot already holds the tool, holds something else of its own (a weapon it
+    /// bought), or is not strong enough. Called when a step starts, never per tick.
     /// </summary>
-    internal static void HoldToolFor(PlayerMobile bot, BotProfile p, string tool)
+    internal static void HoldToolFor(PlayerMobile bot, BotProfile p, string tool, Func<PlayerMobile, Item> realTool = null)
     {
+        if (realTool?.Invoke(bot) is { } real)
+        {
+            BotCrafting.Hold(bot, real);
+            return;
+        }
+
         if (!Enabled || !BotConfig.OutfitTools || p.OutfitVersion < CurrentVersion ||
             BotOutfitBuilder.RoleOf(p.Job) != OutfitRole.Clothes)
         {
             return;
         }
 
-        tool ??= BotOutfitBuilder.JobTool(p.Job);
+        tool ??= BotOutfitBuilder.JobTool(p.Job, p.Speciality);
 
         if (tool == null || !Rules.TryGet(tool, out var rule) || !Factories.TryGetValue(tool, out var make))
         {
             return;
         }
 
-        Item held = null;
+        if (!BotOutfitBuilder.Fits(rule, new OutfitRequest { Str = bot.Str, Female = bot.Female }))
+        {
+            return;
+        }
+
+        var pack = bot.Backpack;
+
+        if (pack == null)
+        {
+            return;
+        }
 
         foreach (var layer in Hands)
         {
@@ -745,41 +847,76 @@ public static class BotOutfits
                 continue;
             }
 
-            if (item.GetType().Name == tool)
+            if (IsOutfit(item) && item.GetType().Name == tool || item.GetType().Name == tool && IsOwnTool(item))
             {
                 return;
             }
 
-            if (!IsOutfit(item))
+            if (!IsOutfit(item) && !IsOwnTool(item))
             {
                 return; // Not ours to swap.
             }
-
-            held = item;
         }
 
-        if (!BotOutfitBuilder.Fits(rule, new OutfitRequest { Str = bot.Str, Female = bot.Female }))
+        var next = TakeStowed(pack, tool);
+        var made = next == null;
+
+        if (made)
         {
-            return;
+            next = make();
+            MakeOutfit(next, rule.Layer, 0);
         }
 
-        held?.Internalize();
+        // Put down what is in the way, into the pack.
+        var putDown = new List<Item>(2);
 
-        var next = make();
-        MakeOutfit(next, rule.Layer, 0);
+        foreach (var layer in Hands)
+        {
+            if (bot.FindItemOnLayer(layer) is { } held &&
+                (layer == next.Layer || next.Layer == Layer.TwoHanded || held.Layer == Layer.TwoHanded))
+            {
+                putDown.Add(held);
+                pack.DropItem(held);
+            }
+        }
 
         if (bot.EquipItem(next))
         {
-            held?.Delete();
             return;
         }
 
-        next.Delete();
+        // Could not hold it: back as it was.
+        if (made)
+        {
+            next.Delete();
+        }
+        else
+        {
+            pack.DropItem(next);
+        }
 
-        if (held != null)
+        foreach (var held in putDown)
         {
             bot.EquipItem(held);
         }
+    }
+
+    /// <summary>A real work tool the bot owns (movable, not blessed): a craft tool or an axe or pickaxe.</summary>
+    private static bool IsOwnTool(Item item) =>
+        item is BaseTool or BaseAxe && item.Movable && item.LootType != LootType.Blessed;
+
+    /// <summary>Takes a free outfit tool of <paramref name="type"/> the bot put away earlier out of its pack, or null.</summary>
+    private static Item TakeStowed(Container pack, string type)
+    {
+        foreach (var item in pack.Items)
+        {
+            if (item.GetType().Name == type && IsStowedOutfit(item))
+            {
+                return item;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The ladder skill of the outfit weapon in the bot's hands, or null.</summary>
@@ -1180,6 +1317,8 @@ public static class BotOutfits
                 lines = LevelSpreadLines();
             }
 
+            lines.AddRange(SpecialityPreviewLines());
+
             foreach (var line in lines)
             {
                 BotReply.Send(m, line);
@@ -1377,7 +1516,8 @@ public static class BotOutfits
 
             foreach (var (p, body) in bots)
             {
-                var roll = BotLevels.Roll(job, BotLevels.RerollSeed(p.Serial));
+                var spec = BotCrafting.Find(p.Speciality) ?? (BotCrafting.NeedsSpeciality(p) ? BotCrafting.RollFor(p) : null);
+                var roll = BotLevels.Roll(job, BotLevels.RerollSeed(p.Serial), spec?.Id ?? CrafterSpeciality.Blacksmith);
                 levels[roll.Level]++;
 
                 var before = lowerJob == "adventurer"
@@ -1413,7 +1553,7 @@ public static class BotOutfits
             {
                 "adventurer" => "best weapon skill",
                 "mage"       => "Magery",
-                "crafter"    => "Blacksmith",
+                "crafter"    => "main craft skill",
                 "miner"      => "Mining",
                 _            => "Carpentry"
             };
@@ -1442,6 +1582,125 @@ public static class BotOutfits
             {
                 lines.Add($"    Int: {intel} -> {intelAfter}");
             }
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// What the one-time crafter upgrade does to the crafters still without a speciality: the mix
+    /// rolled (fixed per serial, as the upgrade does it), and per speciality its main skill before
+    /// (Blacksmith) and after; a crafter that rolls a level instead is counted apart. Empty when
+    /// none waits; with crafterSpecialities off, one line saying so.
+    /// </summary>
+    internal static List<string> SpecialityPreviewLines()
+    {
+        var lines = new List<string>();
+        var waiting = 0;
+        var count = new int[BotCrafting.Specs.Length];
+        var levels = new int[BotCrafting.Specs.Length, 4];
+        var before = new Spread[BotCrafting.Specs.Length];
+        var after = new Spread[BotCrafting.Specs.Length];
+        var rerolls = 0;
+        var checks = 0;
+        var changes = new SortedDictionary<string, int>();
+
+        for (var i = 0; i < before.Length; i++)
+        {
+            before[i] = new Spread();
+            after[i] = new Spread();
+        }
+
+        foreach (var p in BotManager.AllProfiles)
+        {
+            if (!BotCrafting.IsCrafter(p))
+            {
+                continue;
+            }
+
+            // Has a trade: changes it once if no NPC near home sells its tool (BotCrafting.CheckToolSeller).
+            if (BotCrafting.Find(p.Speciality) is { } has)
+            {
+                if (BotCrafting.NeedsToolSellerCheck(p))
+                {
+                    checks++;
+
+                    if (!BotCrafting.ToolSellerInReach(has, BotCrafting.HomeMapOf(p), BotCrafting.HomeOf(p)) &&
+                        BotCrafting.RollFor(p) is { } to && to != has)
+                    {
+                        var key = $"{has.Name} -> {to.Name}";
+                        changes[key] = changes.GetValueOrDefault(key) + 1;
+                    }
+                }
+
+                continue;
+            }
+
+            waiting++;
+
+            if (!BotConfig.CrafterSpecialities || World.FindMobile((Serial)p.Serial) is not PlayerMobile { Deleted: false } body)
+            {
+                continue;
+            }
+
+            var spec = BotCrafting.RollFor(p);
+            var i = (int)spec.Id;
+            count[i]++;
+
+            if (p.OutfitLevel < 0)
+            {
+                rerolls++;
+                continue;
+            }
+
+            levels[i, Math.Clamp(p.OutfitLevel, 0, 3)]++;
+            before[i].Add(body.Skills[SkillName.Blacksmith].Base);
+            after[i].Add(BotCrafting.MoveRoll(p, body, spec).MainValue);
+        }
+
+        if (checks > 0)
+        {
+            var changed = 0;
+
+            foreach (var n in changes.Values)
+            {
+                changed += n;
+            }
+
+            lines.Add(
+                $"Crafter tool sellers ({checks} crafters to check once, with the outfit pass): {changed} change trade, no NPC within {BotConfig.MaxWorkDistance} tiles of home sells their tool{(changed > 0 ? ":" : "")}"
+            );
+
+            foreach (var (change, n) in changes)
+            {
+                lines.Add($"  {change}: {n}");
+            }
+        }
+
+        if (waiting == 0)
+        {
+            return lines;
+        }
+
+        if (!BotConfig.CrafterSpecialities)
+        {
+            lines.Add($"Crafter specialities: {waiting} crafters have none and stay blacksmiths (shardfolk.crafterSpecialities is off)");
+            return lines;
+        }
+
+        lines.Add($"Crafter speciality upgrade preview ({waiting} crafters, runs with the outfit pass; level kept, Blacksmith moves to the new main skill; only trades whose tool an NPC within {BotConfig.MaxWorkDistance} tiles of home sells):");
+
+        foreach (var spec in BotCrafting.Specs)
+        {
+            var i = (int)spec.Id;
+            lines.Add(
+                $"  {spec.Name} {count[i]} ({(waiting > 0 ? count[i] * 100.0 / waiting : 0):F0}%): novice {levels[i, 0]}, journeyman {levels[i, 1]}, veteran {levels[i, 2]}, master {levels[i, 3]}; Blacksmith {before[i]} -> {spec.Main} {after[i]}"
+            );
+        }
+
+        if (rerolls > 0)
+        {
+            lines.Add($"  {rerolls} of them never rolled a level: they roll one in their new speciality{(BotConfig.OutfitRelevelExisting ? "" : " (not now: shardfolk.outfitRelevelExisting is off; they keep their skills)")}");
         }
 
         return lines;

@@ -88,6 +88,18 @@ public class BotProfile
     /// <summary>The main skill of that roll (e.g. "Blacksmith", "Macing"), or null.</summary>
     public string MainSkill { get; set; }
 
+    /// <summary>A crafter's speciality (BotCrafting: "blacksmith", "tailor", "carpenter", "tinker", "bowyer");
+    /// null = a crafter from before specialities, which works as a blacksmith until its one-time upgrade.</summary>
+    public string Speciality { get; set; }
+
+    /// <summary>Its speciality was checked once for an NPC selling its tool within maxWorkDistance
+    /// (BotCrafting.CheckToolSeller); a crafter rolled with that rule is checked from the start.</summary>
+    public bool SpecialityChecked { get; set; }
+
+    /// <summary>Goods and materials of another trade (from before its speciality, or before a trade
+    /// change) were sold or banked once (BotJobs.PlanLeftovers); a trade change clears it.</summary>
+    public bool LeftoversCleared { get; set; }
+
     /// <summary>The level the bot is dressed (or being re-geared) for; -1 = job clothes.</summary>
     public int OutfitTier { get; set; } = -1;
 
@@ -138,6 +150,9 @@ public class BotProfile
         copy.OutfitVersion = OutfitVersion;
         copy.OutfitLevel = OutfitLevel;
         copy.MainSkill = MainSkill;
+        copy.Speciality = Speciality;
+        copy.SpecialityChecked = SpecialityChecked;
+        copy.LeftoversCleared = LeftoversCleared;
         copy.OutfitTier = OutfitTier;
         copy.OutfitStr = OutfitStr;
         Refill(copy.OutfitWanted ??= new List<string>(), OutfitWanted);
