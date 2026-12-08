@@ -6,8 +6,9 @@
 //  spawn counts. Rated once per waypoint and facet at start-up (and again after [BotRoads
 //  build or [BotAutoWaypoints), then read from the cache: never per think.
 //
-//  An adventurer or mage picks only dungeons whose typical spawn rates below huntMaxDanger
-//  for its own power (BotCombat.Power); with none in range, the least dangerous one.
+//  An adventurer or mage picks a dungeon whose typical spawn rates below huntMaxDanger for
+//  its own power (BotCombat.Power); with none in range, one with no hostile spawn found (not
+//  rated: unknown, not safe); with none of those, the least dangerous rated one.
 //
 //  Most dungeon waypoints stand at an entrance whose teleporter leads to the real dungeon
 //  elsewhere on the map (Destard's to x 5240). The teleporter within GateRange of the
@@ -413,6 +414,22 @@ public static class BotDungeons
     public static double RatioFor(PlayerMobile bot, Map map, Point3D p) =>
         Get(map, p).Threat / BotCombat.Power(bot, BotCombat.CastSkill);
 
+    /// <summary>
+    /// A dungeon with no hostile spawn found near it or inside is not rated: its danger is
+    /// unknown (spawners missing, or out of SpawnRange), not nil.
+    /// </summary>
+    public static bool IsRated(Rating r) => r.Threat > 0;
+
+    /// <summary>Matches rated Dungeon waypoints.</summary>
+    internal static Predicate<Point3D> IsRated(Map map) => p => IsRated(Get(map, p));
+
+    /// <summary>Matches Dungeon waypoints that are not rated, or rate at or above huntMaxDanger for this bot.</summary>
+    internal static Predicate<Point3D> NoFitFor(PlayerMobile bot, Map map)
+    {
+        var tooDangerous = TooDangerousFor(bot, map);
+        return p => !IsRated(Get(map, p)) || tooDangerous(p);
+    }
+
     /// <summary>Matches Dungeon waypoints whose typical spawn rates at or above huntMaxDanger for this bot.</summary>
     internal static Predicate<Point3D> TooDangerousFor(PlayerMobile bot, Map map)
     {
@@ -421,7 +438,7 @@ public static class BotDungeons
     }
 
     /// <summary>
-    /// The least dangerous Dungeon waypoint within the bot's work range that it has not recently
+    /// The least dangerous rated Dungeon waypoint within the bot's work range that it has not recently
     /// failed to reach, with a little spread around it; false if there is none.
     /// </summary>
     internal static bool TryLeastDangerous(BotBrain brain, PlayerMobile bot, out Point3D point, out double ratio)
@@ -440,7 +457,7 @@ public static class BotDungeons
 
             var threat = Get(map, wp.Location).Threat;
 
-            if (threat < bestThreat)
+            if (threat > 0 && threat < bestThreat)
             {
                 best = wp;
                 bestThreat = threat;
@@ -469,9 +486,9 @@ public static class BotDungeons
     {
         var power = BotCombat.Power(bot, BotCombat.CastSkill);
         var label = string.IsNullOrWhiteSpace(site.Label) ? "Dungeon" : site.Label;
-        var spawn = site.Threat <= 0 ? "no hostile spawn" : $"typical spawn threat {site.Threat:F1} ({site.Typical})";
-
-        return $"{label} ({site.Map?.Name} {site.Waypoint.X},{site.Waypoint.Y}): {spawn}; its power {power:F1}, danger {site.Threat / power:F2} (picks below {BotConfig.HuntMaxDanger:F2})";
+        return IsRated(site)
+            ? $"{label} ({site.Map?.Name} {site.Waypoint.X},{site.Waypoint.Y}): typical spawn threat {site.Threat:F1} ({site.Typical}); its power {power:F1}, danger {site.Threat / power:F2} (picks below {BotConfig.HuntMaxDanger:F2})"
+            : $"{label} ({site.Map?.Name} {site.Waypoint.X},{site.Waypoint.Y}): no hostile spawn found (not rated); its power {power:F1}";
     }
 
     /// <summary>[BotStats fights: every Dungeon waypoint's rating.</summary>
@@ -500,7 +517,7 @@ public static class BotDungeons
 
                 lines.Add(
                     r.Threat <= 0
-                        ? $"  {label} ({map.Name} {wp.X},{wp.Y}): no hostile spawn ({r.Spawners} spawners{inside})"
+                        ? $"  {label} ({map.Name} {wp.X},{wp.Y}): no hostile spawn ({r.Spawners} spawners{inside}) (not rated)"
                         : $"  {label} ({map.Name} {wp.X},{wp.Y}): threat {r.Threat:F1} ({r.Typical}; {r.Spawners} spawners{inside}), {r.Threat / NovicePower:F2} / {r.Threat / VeteranPower:F2}"
                 );
             }

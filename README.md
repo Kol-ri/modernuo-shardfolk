@@ -722,9 +722,10 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   build` or `[BotAutoWaypoints`, by the hostile creatures the spawners within 60 tiles make
   (their typical threat, weighted by spawn count). When a teleporter within 15 tiles of the
   waypoint leads more than 100 tiles away (a dungeon entrance), the spawn within 60 tiles of
-  where it lands counts too, and that is the dungeon's way in. An adventurer or mage goes only
-  to dungeons whose typical spawn rates below `huntMaxDanger` for its own power; with none in
-  range, to the least dangerous one. `[BotStats fights` lists every rating and way in;
+  where it lands counts too, and that is the dungeon's way in. A dungeon with no hostile spawn
+  found is "not rated": its danger is unknown, not nil. An adventurer or mage goes to a rated
+  dungeon whose typical spawn rates below `huntMaxDanger` for its own power; with none in
+  range, to a dungeon that is not rated; with none of those, to the least dangerous rated one. `[BotStats fights` lists every rating and way in;
   `[BotWatch <name>` shows the bot's power against the dungeon it last chose.
 - **Inside the dungeon.** With a way in, the bot walks to the entrance teleporter and goes
   through (ModernUO's teleporters take only mobiles with the Player flag, so the module moves

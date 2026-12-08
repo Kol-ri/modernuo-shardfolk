@@ -1042,9 +1042,23 @@ public static class BotJobs
             return;
         }
 
-        // 2. Go "hunting" at a dungeon waypoint whose spawn the bot can take (BotDungeons);
-        // with none in range, the least dangerous one.
-        if (!FindWaypoint(brain, bot, "Dungeon", BotDungeons.TooDangerousFor(bot, bot.Map), out var dungeon, out var allBlocked))
+        // 2. Go "hunting" at a dungeon waypoint whose rated spawn the bot can take (BotDungeons);
+        // else one with no hostile spawn found (not rated: unknown, not safe); else the least
+        // dangerous rated one.
+        var found = FindWaypoint(brain, bot, "Dungeon", BotDungeons.NoFitFor(bot, bot.Map), out var dungeon, out var allBlocked);
+
+        if (!found)
+        {
+            found = FindWaypoint(brain, bot, "Dungeon", BotDungeons.IsRated(bot.Map), out dungeon, out var unratedBlocked);
+            allBlocked |= unratedBlocked;
+
+            if (found)
+            {
+                brain.Watch?.Add("no rated dungeon in range fits it: an unrated one");
+            }
+        }
+
+        if (!found)
         {
             if (!allBlocked && BotDungeons.TryLeastDangerous(brain, bot, out dungeon, out var ratio))
             {
