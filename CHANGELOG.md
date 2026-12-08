@@ -6,6 +6,22 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Dungeon exits: any walk that starts inside a dungeon reached by teleporter and goes outside it
+  (a trip to a healer, shop or bank, another dungeon, home after fleeing, a plan begun in there
+  after a restart or a dropped plan) first leaves by the dungeon's exit teleporter, or straight
+  out with none, as a player would; fast travel across a gate is timed as the walk to the gate
+  plus the walk on from the entrance, never the straight line, so bots no longer stand for
+  minutes on a dungeon's landing tile. A bot already inside the dungeon it chooses hunts on in
+  there; vendors are chosen by their distance from the entrance; a death inside counts against
+  the dungeon's waypoint (as meant since v2.4.0), and `[BotStats` lists deaths per dungeon and
+  the exits taken.
+- Busy hangouts: new settings `spotHangoutRingTiles` and `spotDungeonRingTiles` (6, at most 8)
+  widen the spot rings at hangouts and dungeons; a bot that finds its hangout full goes to the
+  next hangout in range, else strolls near home, before the walk made before spots; with a full
+  dungeon ring it walks onto any free tile within reach instead of staying on the landing tile,
+  and a bot coming out of a dungeon steps off the exit teleporter's destination tile. `[BotStats`
+  lists the 5 hangouts whose ring was full most often.
+
 ## v2.4.1 (2026-12-08)
 
 - Personal spots: bots at a bank, shop, healer, player vendor, forge, mine, tree, dungeon, hangout

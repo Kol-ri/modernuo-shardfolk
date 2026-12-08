@@ -157,6 +157,15 @@ public static class BotConfig
     /// <summary>shardfolk.spotRingTiles: the farthest (tiles) a spot may be from its bank, shop or waypoint; each kind has its own smaller limit too (README).</summary>
     public static readonly int SpotRingTiles = Math.Clamp(Int("spotRingTiles", 4), 0, 4);
 
+    /// <summary>
+    /// shardfolk.spotHangoutRingTiles / spotDungeonRingTiles: the farthest (tiles) a spot may be
+    /// from a Hangout or Dungeon waypoint (or a dungeon's landing tile). Their crowds are the
+    /// largest, so they have their own limit instead of spotRingTiles.
+    /// </summary>
+    public static readonly int SpotHangoutRingTiles = Math.Clamp(Int("spotHangoutRingTiles", 6), 0, BotSpots.MaxRingTiles);
+
+    public static readonly int SpotDungeonRingTiles = Math.Clamp(Int("spotDungeonRingTiles", 6), 0, BotSpots.MaxRingTiles);
+
     /// <summary>shardfolk.spotClaimSeconds: a spot's claim lapses after this long if nothing renews or releases it.</summary>
     public static readonly int SpotClaimSeconds = Math.Max(10, Int("spotClaimSeconds", 180));
 

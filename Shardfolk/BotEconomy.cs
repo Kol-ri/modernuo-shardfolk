@@ -504,6 +504,7 @@ public static class BotEconomy
 
         BaseVendor best = null;
         var bestDist = int.MaxValue;
+        var from = BotDungeons.MeasureFrom(bot);
 
         foreach (var v in bot.Map.GetMobilesInRange<BaseVendor>(near, range))
         {
@@ -512,7 +513,7 @@ public static class BotEconomy
                 continue;
             }
 
-            var d = CrowdedDistance(bot.Map, bot.Location, v.Location);
+            var d = CrowdedDistance(bot.Map, from, v.Location);
 
             if (d < bestDist)
             {
@@ -534,6 +535,7 @@ public static class BotEconomy
 
         BaseVendor best = null;
         var bestDist = int.MaxValue;
+        var from = BotDungeons.MeasureFrom(bot);
 
         foreach (var v in bot.Map.GetMobilesInRange<BaseVendor>(near, range))
         {
@@ -548,7 +550,7 @@ public static class BotEconomy
             {
                 if (bii is GenericBuyInfo g && g.Type == type && g.Amount > 0)
                 {
-                    var d = CrowdedDistance(bot.Map, bot.Location, v.Location);
+                    var d = CrowdedDistance(bot.Map, from, v.Location);
 
                     if (d < bestDist)
                     {
@@ -583,6 +585,7 @@ public static class BotEconomy
 
         var bestIndex = int.MaxValue;
         var bestDist = int.MaxValue;
+        var from = BotDungeons.MeasureFrom(bot);
 
         foreach (var v in bot.Map.GetMobilesInRange<BaseVendor>(near, range))
         {
@@ -616,7 +619,7 @@ public static class BotEconomy
                     continue;
                 }
 
-                var d = CrowdedDistance(bot.Map, bot.Location, v.Location);
+                var d = CrowdedDistance(bot.Map, from, v.Location);
 
                 if (index < bestIndex || d < bestDist)
                 {

@@ -833,6 +833,7 @@ public static class BotJobs
     {
         BaseVendor best = null;
         var bestDist = int.MaxValue;
+        var from = BotDungeons.MeasureFrom(bot);
 
         foreach (var v in bot.Map.GetMobilesInRange<BaseVendor>(brain.Home, BotConfig.VendorSearchRange))
         {
@@ -841,7 +842,7 @@ public static class BotJobs
                 continue;
             }
 
-            var d = BotEconomy.CrowdedDistance(bot.Map, bot.Location, v.Location);
+            var d = BotEconomy.CrowdedDistance(bot.Map, from, v.Location);
 
             if (d < bestDist)
             {
@@ -1089,10 +1090,24 @@ public static class BotJobs
             brain.Watch?.Add($"chose {brain.DungeonNote}");
         }
 
-        plan.Enqueue(BotStep.WalkTo("travelling to the dungeon", bot.Map, dungeon, 2).Spread(SpotKind.Dungeon));
+        // Already inside the dungeon it chose (its last plan ended in there): it hunts on from
+        // there, at a spot of its own around the landing point, instead of leaving to come back in.
+        if (site != null && BotDungeons.IsInside(site, bot.Map, bot.Location))
+        {
+            if (BotConfig.SpotSpread)
+            {
+                var spread = BotStep.WalkTo("finding a spot in the dungeon", site.InsideMap, site.Inside, 2).Spread(SpotKind.Dungeon);
+                spread.OnlyWithin = BotDungeons.SpawnRange;
+                plan.Enqueue(spread);
+            }
+        }
+        else
+        {
+            plan.Enqueue(BotStep.WalkTo("travelling to the dungeon", bot.Map, dungeon, 2).Spread(SpotKind.Dungeon));
+        }
 
         // Through the entrance to where the spawn is; the cycles below then run (and hunt) there.
-        if (site?.HasInside == true)
+        if (site?.HasInside == true && !BotDungeons.IsInside(site, bot.Map, bot.Location))
         {
             plan.Enqueue(BotStep.WalkTo("walking into the dungeon", bot.Map, site.Gate, 1));
             plan.Enqueue(BotStep.Do("entering the dungeon", b => BotDungeons.Enter(b, site)));
@@ -1453,7 +1468,7 @@ public static class BotJobs
     /// A random spot within 10 tiles of home to stroll to: standable, on about home's level
     /// (not a roof or a cellar), not blocked for this bot, and reachable from home on foot.
     /// </summary>
-    private static bool TryPickStrollSpot(BotBrain brain, PlayerMobile bot, out Point3D spot)
+    internal static bool TryPickStrollSpot(BotBrain brain, PlayerMobile bot, out Point3D spot)
     {
         var map = bot.Map;
         var home = brain.Home;

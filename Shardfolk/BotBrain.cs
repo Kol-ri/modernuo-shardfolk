@@ -23,6 +23,7 @@ using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
 using Server.PathAlgorithms;
+using Server.Regions;
 
 namespace Server.Shardfolk;
 
@@ -1178,6 +1179,16 @@ public sealed class BotBrain
 
         if (!_hasWalk)
         {
+            if (!step.ExitChecked)
+            {
+                step.ExitChecked = true;
+
+                if (ExitFirst(bot, step))
+                {
+                    return false;
+                }
+            }
+
             if (!step.SpotPicked)
             {
                 // Any walk leaves the spot the bot held (a dungeon trip goes on through the gate).
@@ -1195,6 +1206,17 @@ public sealed class BotBrain
             if (step.TargetMobile != null ? IsTargetBlocked(step.TargetMobile) :
                 IsGoalBlocked(map, step.SpotKind != SpotKind.None ? step.Anchor : step.Target))
             {
+                // A step that only runs where it starts (OnlyWithin: stepping off a dungeon's landing tile)
+                // is a nicety: skipped, the plan goes on from here instead of being dropped and planned
+                // again at once, to the same blocked goal.
+                if (step.OnlyWithin > 0)
+                {
+                    LogWalk(bot, "skipped (goal recently unreachable)");
+                    BotSpots.Release(Profile.Serial);
+                    ResetWalk();
+                    return true;
+                }
+
                 LogWalk(bot, "blocked (goal recently unreachable)");
                 AbortPlan();
                 PauseFor(TimeSpan.FromMilliseconds(Utility.RandomMinMax(3000, 5000)));
@@ -1270,7 +1292,15 @@ public sealed class BotBrain
                 _escapingSight = false;
                 _path = null;
 
-                var travelTiles = BotEconomy.Distance(bot.Location, _travelTo);
+                // Across a dungeon gate: to the gate and on from the far side, not the straight line.
+                var straightTiles = BotEconomy.Distance(bot.Location, _travelTo);
+                var travelTiles = BotDungeons.TravelTiles(bot.Map, bot.Location, bot.Map, _travelTo);
+
+                if (travelTiles != straightTiles)
+                {
+                    BotStats.Add(BotStat.GateTravel);
+                }
+
                 _travelDoneAt = Math.Max(1, Core.TickCount + (long)travelTiles * BotConfig.FarTravelMsPerTile);
                 BotStats.Add(BotStat.FastTravel);
                 _nextTravelSightCheck = Core.TickCount + TravelSightCheckMs;
@@ -1357,10 +1387,65 @@ public sealed class BotBrain
     private const int MaxNudgeSteps = 2;
 
     /// <summary>
+    /// A walk that starts inside a dungeon reached by teleporter (BotDungeons.SiteInside) and
+    /// goes anywhere outside it leaves the way a player would: to the exit teleporter, through
+    /// it, and only then on to the goal. The way out goes in front of this walk, which then runs
+    /// as planned from outside. Without that, an unwatched bot's fast travel would time the
+    /// straight line from the dungeon's inside (thousands of tiles off) and leave it standing for
+    /// many minutes. A bot in a dungeon with no known way in and out walks as it always did.
+    /// True if the plan now starts with the way out.
+    /// </summary>
+    private bool ExitFirst(PlayerMobile bot, BotStep step)
+    {
+        var map = bot.Map;
+        var goalMap = step.Map ?? map;
+
+        if (BotDungeons.SiteInside(map, bot.Location) is not { } site)
+        {
+            if (goalMap == map && BotEconomy.Distance(bot.Location, step.Target) > BotDungeons.SpawnRange &&
+                bot.Region.IsPartOf<DungeonRegion>())
+            {
+                BotStats.Add(BotStat.DungeonNoExit);
+            }
+
+            return false;
+        }
+
+        if (BotDungeons.IsInside(site, goalMap, step.Target))
+        {
+            return false;
+        }
+
+        var rest = new List<BotStep>(_plan.Count + 1) { step };
+        rest.AddRange(_plan);
+        _plan.Clear();
+
+        // A bot that could not reach the exit teleporter lately leaves straight from where it stands.
+        if (site.ExitGate != Point3D.Zero && !IsGoalBlocked(site.InsideMap, site.ExitGate))
+        {
+            _plan.Enqueue(BotStep.WalkTo("walking out of the dungeon", site.InsideMap, site.ExitGate, 1));
+        }
+
+        _plan.Enqueue(BotStep.Do("leaving the dungeon", b => BotDungeons.Leave(b, site)));
+
+        foreach (var s in rest)
+        {
+            _plan.Enqueue(s);
+        }
+
+        _current = null;
+        ResetWalk();
+        BotStats.Add(BotStat.DungeonExitFirst);
+        Watch?.Add($"inside {site.Label}: leaving by its gate before '{step.Description}'");
+        return true;
+    }
+
+    /// <summary>
     /// The walk starts (the old spot is already given up): with spotSpread on, pick the bot's own tile
-    /// around the step's anchor (an NPC's where it stands now) and walk to that exactly. With no
-    /// free tile the walk is the one made before spots: to the anchor (a free tile near it for a
-    /// mine, tree, dungeon or hangout) within the step's range.
+    /// around the step's anchor (an NPC's where it stands now) and walk to that exactly. A full
+    /// hangout sends the bot to the next hangout or a stroll spot; a full dungeon ring, to any free
+    /// tile within its reach. Otherwise, with no free tile, the walk is the one made before spots:
+    /// to the anchor (a free tile near it for a mine, tree or hangout) within the step's range.
     /// </summary>
     private void PickSpot(PlayerMobile bot, BotStep step, Map map)
     {
@@ -1377,25 +1462,83 @@ public sealed class BotBrain
 
         if (BotSpots.TryPick(map, step.Anchor, step.SpotKind, Profile.Serial, bot, null, out var spot, out var face))
         {
-            step.Target = spot;
-            step.RangeBefore = step.Range;
-            step.Range = 0;
-            step.HasSpot = true;
-            step.Face = face;
-            BotStats.Add(BotStat.SpotPicked);
-            Watch?.Add($"spot {spot} ({step.SpotKind}, {BotEconomy.Distance(spot, step.Anchor)} from {step.Anchor})");
+            UseSpot(step, spot, face);
             return;
         }
 
         BotStats.Add(BotStat.SpotRingFull);
 
-        if (step.SpotKind is SpotKind.Mine or SpotKind.Tree or SpotKind.Dungeon or SpotKind.Hangout &&
+        if (step.SpotKind == SpotKind.Hangout && TryOtherHangout(bot, step, map))
+        {
+            return;
+        }
+
+        // A dungeon's landing tile often stands in a corridor whose ring holds a handful of tiles,
+        // and every bot through the gate starts on it: a free tile anywhere within the ring's
+        // reach, walked onto exactly (within the step's range the bot would never leave the landing).
+        if (step.SpotKind == SpotKind.Dungeon &&
+            BotPopulator.TryFindSpot(map, step.Anchor.X, step.Anchor.Y, step.Anchor.Z, BotConfig.SpotDungeonRingTiles, out var free, bot))
+        {
+            step.Target = free;
+            step.Range = 0;
+        }
+        else if (step.SpotKind is SpotKind.Mine or SpotKind.Tree or SpotKind.Dungeon or SpotKind.Hangout &&
             BotPopulator.TryFindSpot(map, step.Anchor.X, step.Anchor.Y, step.Anchor.Z, 2, out var near))
         {
             step.Target = near;
         }
 
         Watch?.Add($"no free spot around {step.Anchor} ({step.SpotKind}): to {step.Target}, range {step.Range}");
+    }
+
+    private void UseSpot(BotStep step, Point3D spot, Point3D face)
+    {
+        step.Target = spot;
+        step.RangeBefore = step.Range;
+        step.Range = 0;
+        step.HasSpot = true;
+        step.Face = face;
+        BotStats.Add(BotStat.SpotPicked);
+        Watch?.Add($"spot {spot} ({step.SpotKind}, {BotEconomy.Distance(spot, step.Anchor)} from {step.Anchor})");
+    }
+
+    // A filter that takes every tile: a fallback pick passes it so its misses do not count as the
+    // waypoint's own (BotSpots counts misses only for picks made without a filter).
+    private static readonly Predicate<Point3D> AnyTile = _ => true;
+
+    /// <summary>
+    /// The hangout's ring is full: the next Hangout waypoint in range with a free tile (the ones
+    /// the planner would have chosen from, nearest first), else a stroll spot near home, as a
+    /// player finding the square packed would wander on. False if neither has a free tile.
+    /// </summary>
+    private bool TryOtherHangout(PlayerMobile bot, BotStep step, Map map)
+    {
+        var full = step.Anchor;
+
+        foreach (var other in BotWaypoints.Nearby("Hangout", map, Home, p => IsGoalBlocked(map, p), full))
+        {
+            if (BotSpots.TryPick(map, other, SpotKind.Hangout, Profile.Serial, bot, AnyTile, out var spot, out var face))
+            {
+                step.Anchor = other;
+                UseSpot(step, spot, face);
+                BotStats.Add(BotStat.SpotNextHangout);
+                Watch?.Add($"hangout {full} full: the next one, {other}");
+                return true;
+            }
+        }
+
+        if (BotJobs.TryPickStrollSpot(this, bot, out var stroll) &&
+            BotSpots.TryPick(map, stroll, SpotKind.Stroll, Profile.Serial, bot, AnyTile, out var strollSpot, out var strollFace))
+        {
+            step.Anchor = stroll;
+            step.SpotKind = SpotKind.Stroll;
+            UseSpot(step, strollSpot, strollFace);
+            BotStats.Add(BotStat.SpotStrollInstead);
+            Watch?.Add($"hangout {full} full: strolling instead");
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>

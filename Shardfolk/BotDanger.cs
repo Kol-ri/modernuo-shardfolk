@@ -3,7 +3,8 @@
 //
 //  Learning from deaths. When a bot dies it notes who killed it and where: the killer as a
 //  creature ("an orc"), "a player" (never a name), or "something" (poison, a trap, a field);
-//  the place as the nearest waypoint within dangerRadius, else the region.
+//  the place as the nearest waypoint within dangerRadius (inside a dungeon reached by
+//  teleporter: that dungeon's waypoint at its entrance), else the region.
 //
 //    - The bot itself avoids that waypoint for dangerHours, if it has another choice
 //      (saved in its profile as BotProfile.Dangers).
@@ -33,6 +34,9 @@ public static class BotDanger
     // Deaths by killer since start-up, for [BotStats.
     private static readonly Dictionary<string, int> _killers = new(StringComparer.OrdinalIgnoreCase);
 
+    // Deaths per Dungeon waypoint since start-up (and how many of them inside it), for [BotStats.
+    private static readonly Dictionary<(Map Map, Point3D Location), (int All, int Inside)> _dungeonDeaths = new();
+
     private static long WindowMs => BotConfig.DangerWindowMinutes * 60_000L;
 
     /// <summary>
@@ -45,7 +49,7 @@ public static class BotDanger
         _killers[killer] = _killers.TryGetValue(killer, out var n) ? n + 1 : 1;
 
         var map = bot.Map;
-        var wp = NearestWaypoint(map, bot.Location);
+        var wp = PlaceOfDeath(ref map, bot.Location, out var inside);
         string place;
 
         if (wp != null)
@@ -53,6 +57,13 @@ public static class BotDanger
             place = string.IsNullOrWhiteSpace(wp.Label) ? $"at a {wp.Kind.ToLowerInvariant()} spot in {RegionName(map, wp.Location)}" : $"at {wp.Label}";
             AvoidForBot(brain.Profile, map, wp.Location);
             CountDeath(map, wp.Location);
+
+            if (wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase))
+            {
+                var key = (map, wp.Location);
+                var (all, deep) = _dungeonDeaths.TryGetValue(key, out var d) ? d : (0, 0);
+                _dungeonDeaths[key] = (all + 1, deep + (inside ? 1 : 0));
+            }
         }
         else
         {
@@ -70,6 +81,34 @@ public static class BotDanger
     {
         var name = map == null ? null : Region.Find(p, map)?.Name;
         return string.IsNullOrEmpty(name) ? map?.Name ?? "the wild" : name;
+    }
+
+    /// <summary>
+    /// Where a death counts: inside a dungeon reached by teleporter (BotDungeons.SiteInside),
+    /// against that dungeon's waypoint at its entrance, which may be on another facet
+    /// (<paramref name="map"/> is set to it); the inside is far from every waypoint, so the
+    /// nearest-waypoint rule would never find it. Anywhere else, the nearest waypoint within
+    /// dangerRadius, or null.
+    /// </summary>
+    private static Waypoint PlaceOfDeath(ref Map map, Point3D p, out bool inside)
+    {
+        inside = false;
+
+        if (map != null && BotDungeons.SiteInside(map, p) is { } site)
+        {
+            foreach (var wp in BotWaypoints.All)
+            {
+                if (wp.Location == site.Waypoint && wp.AppliesTo(site.Map) &&
+                    wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase))
+                {
+                    inside = true;
+                    map = site.Map;
+                    return wp;
+                }
+            }
+        }
+
+        return NearestWaypoint(map, p);
     }
 
     /// <summary>The nearest waypoint of any kind within dangerRadius, or null.</summary>
@@ -292,6 +331,8 @@ public static class BotDanger
             }
         }
 
+        lines.Add(DungeonDeathsLine());
+
         if (_killers.Count == 0)
         {
             lines.Add("Bot deaths by killer since start: none");
@@ -309,6 +350,32 @@ public static class BotDanger
         }
 
         lines.Add($"Bot deaths by killer since start: {string.Join(", ", shown)}{(killers.Count > 8 ? $" (+{killers.Count - 8} more)" : "")}");
+    }
+
+    /// <summary>
+    /// "Bot deaths by dungeon since start: Destard 12 (9 inside, marked dangerous), ...", the
+    /// most first: whether bots start avoiding one shows here and in the marked list.
+    /// </summary>
+    private static string DungeonDeathsLine()
+    {
+        if (_dungeonDeaths.Count == 0)
+        {
+            return "Bot deaths by dungeon since start: none";
+        }
+
+        var all = new List<KeyValuePair<(Map Map, Point3D Location), (int All, int Inside)>>(_dungeonDeaths);
+        all.Sort((a, b) => b.Value.All.CompareTo(a.Value.All));
+
+        var parts = new List<string>(Math.Min(all.Count, 10));
+
+        for (var i = 0; i < all.Count && i < 10; i++)
+        {
+            var ((map, p), (n, inside)) = all[i];
+            var marked = _marked.ContainsKey((map, p)) ? ", marked dangerous" : "";
+            parts.Add($"{LabelAt(map, p)} {n} ({inside} inside{marked})");
+        }
+
+        return $"Bot deaths by dungeon since start: {string.Join(", ", parts)}{(all.Count > 10 ? $" (+{all.Count - 10} more)" : "")}";
     }
 
     /// <summary>
@@ -354,12 +421,17 @@ public static class BotDanger
         return "waypoint";
     }
 
-    internal static void ResetStats() => _killers.Clear();
+    internal static void ResetStats()
+    {
+        _killers.Clear();
+        _dungeonDeaths.Clear();
+    }
 
     /// <summary>Forgets every death, mark and count (tests).</summary>
     internal static void ResetAll()
     {
         _killers.Clear();
+        _dungeonDeaths.Clear();
         _deaths.Clear();
         _marked.Clear();
     }

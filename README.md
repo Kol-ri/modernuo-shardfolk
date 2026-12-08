@@ -307,7 +307,9 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `idleLife` | `true` | Bots a player can see while they wait (standing around, a deferred rescue, a watched goal) turn, glance at players, shuffle, bow or emote now and then; standing or working bots greet players who come close. See "Idle life". Bots always face a player they answer (unless walking). |
 | `idleWanderTiles` | `2` | How far an idle bot may shuffle from the spot where its wait began. 0 = never shuffles. |
 | `spotSpread` | `true` | Bots at a bank, shop, healer, player vendor, forge, mine, tree, dungeon, hangout or home each pick their own tile around it and keep it while they use it. `false` = every bot stops on the first tile in range, as before. See "Personal spots". |
-| `spotRingTiles` | `4` | The farthest (tiles, 0-4) a spot may be from what it is for; each kind has its own limit too (see "Personal spots"). |
+| `spotRingTiles` | `4` | The farthest (tiles, 0-4) a spot may be from what it is for; each kind has its own limit too (see "Personal spots"). Hangouts and dungeons use the two settings below instead. |
+| `spotHangoutRingTiles` | `6` | The farthest (tiles, 0-8) a spot may be from a Hangout waypoint: the busiest places get the widest rings. |
+| `spotDungeonRingTiles` | `6` | The farthest (tiles, 0-8) a spot may be from a Dungeon waypoint or a dungeon gate's landing tile. |
 | `spotClaimSeconds` | `180` | A spot's claim lapses after this long if nothing renews or releases it (a backstop: each step renews it, and the bot gives it up when it walks on or its plan ends). At least 10. |
 | `idleEmotePercent` | `3` | Chance, in percent at Chattiness 100, that an idle action is a text emote (*yawns*); quieter bots emote less. 0 = none. |
 | `greetRange` | `5` | Tiles within which a standing or working bot may greet a player. |
@@ -733,7 +735,15 @@ only act near players: a bot nobody is near is never attacked, and none of this 
 - **Inside the dungeon.** With a way in, the bot walks to the entrance teleporter and goes
   through (ModernUO's teleporters take only mobiles with the Player flag, so the module moves
   it, with the teleporter's effects), spends its cycles where the teleporter lands, and comes
-  back out the same way. A fleeing bot inside runs for the way out. A watched cycle that finds
+  back out the same way. A fleeing bot inside runs for the way out. Any walk that starts inside such a dungeon
+  and goes somewhere outside it (a trip to a healer, a shop or the bank, another dungeon, home
+  after fleeing, a plan that began in there after a restart or a dropped plan) leaves the same
+  way first: to the exit teleporter (straight out from where it stands if there is none),
+  through it (stepping off its destination tile when another mobile is on it), then on. Fast travel times such a trip as the walk to the gate plus the walk on
+  from the entrance, never the straight line between the two areas, and vendors are chosen by
+  their distance from the entrance. A bot already inside the dungeon it chooses next hunts on
+  in there. A bot in a dungeon with no known way in and out walks as before; `[BotStats` counts
+  those walks, the exits and the gate-timed trips. A watched cycle that finds
   nothing to hunt is spent on idle actions (turning, looking around, an emote), not on
   swinging at air; it still pays the simulated loot.
 - **Looting.** When a creature dies, the bots that damaged it get looting rights by ModernUO's
@@ -745,10 +755,11 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   `dangerRadius`) for `dangerHours`, if another one will do; `dangerDeaths` bot deaths at one
   waypoint within `dangerWindowMinutes` mark it dangerous for every bot for that long (not
   saved: a restart forgets it). With nothing else left, a dangerous waypoint is still used.
+  A death inside a dungeon with a way in counts against that dungeon's waypoint at its entrance.
   Deaths count however the bot died, also with no killer (`[kill`, poison, a field): the
   killer is then "something". `[BotStats` (or just its fight lines, `[BotStats fights`) lists
-  fights, flees, guard calls, hunts and loot, the waypoints marked dangerous, and deaths by
-  killer; `[BotWatch <name>` shows a bot's memory notes and the waypoints it avoids.
+  fights, flees, guard calls, hunts and loot, the waypoints marked dangerous, deaths per
+  dungeon (how many inside it, and whether it is marked) and deaths by killer; `[BotWatch <name>` shows a bot's memory notes and the waypoints it avoids.
 
 Party companions are driven by the Shardfolk.Parties add-on and none of this applies to them.
 
@@ -778,7 +789,8 @@ starts). The bot picks a tile in rings around it, nearest ring first:
 | Going to | Rings (tiles from the anchor) | Tiles that count |
 |---|---|---|
 | Banker, vendor, healer, mage shop, player vendor, a crafter's trade NPC | 1-4 | in sight of the NPC |
-| Hangout, dungeon entrance | 1-4 | in sight of the waypoint |
+| Hangout | 1-6 (`spotHangoutRingTiles`) | in sight of the waypoint |
+| Dungeon entrance, a dungeon gate's landing tile | 1-6 (`spotDungeonRingTiles`) | in sight of the waypoint or landing tile |
 | Mine | 0-3 | in sight; tiles next to mineable rock first |
 | Tree | 0-2 | in sight; tiles with a tree in chopping reach first |
 | Home (a house sign or the bot's home spot) | 1-3 | in sight |
@@ -793,8 +805,12 @@ until the bot walks somewhere else, its plan ends or is dropped (death, rescue, 
 over), it stops, or `spotClaimSeconds` pass. A bot that arrives to find another mobile on its tile
 moves to a free one at most 2 steps away; it then faces what it came for (the NPC, the forge, the
 rock or tree). Idle shuffling (see "Idle life") steps only onto free, unclaimed tiles of the
-bot's ring. A bot that fast-travels is put on its own spot. With every tile of a ring taken, the
-bot walks as it did before spots (to within the step's range, crowd penalty and "goal crowded"
+bot's ring. A bot that fast-travels is put on its own spot. A bot that finds its hangout's ring
+full goes to the next Hangout waypoint in range with a free tile (the ones the planner chooses
+from, nearest first), else to a stroll spot near home. A bot whose dungeon ring is full (some
+landing tiles stand in corridors with a handful of tiles in sight) walks onto any free tile within
+`spotDungeonRingTiles` of it. With every tile of a ring taken (and for a hangout, nowhere else
+free), the bot walks as it did before spots (to within the step's range, crowd penalty and "goal crowded"
 included). Dungeon gates, build sites and running for safety never use spots; a bot that goes
 through a dungeon gate lands on the gate's one destination tile, then steps off it to a spot of its
 own (Dungeon rings around the landing tile).
@@ -802,7 +818,9 @@ own (Dungeon rings around the landing tile).
 The rings are worked out once per anchor and kept for 30 minutes; `[BotCheckWaypoints fix` and a
 road build clear them. A walk that cannot reach its spot leaves that tile out until then.
 `[BotStats` shows the tiles where two or more bots stand (sampled each minute, and how many of
-them a player is near), the claims held, spots picked and, per kind, picks that found no free tile; `[BotWatch` shows the bot's spot and anchor.
+them a player is near), the claims held, spots picked and, per kind, picks that found no free tile, the hangout
+fallbacks taken and the 5 Hangout waypoints whose ring was full most often (where another
+Hangout waypoint would help); `[BotWatch` shows the bot's spot and anchor.
 
 ### Walking and travel
 
@@ -1066,7 +1084,7 @@ levels", Upgrades).
 |---|---|---|
 | `[Bots` | GameMaster | Opens the staff panel: every command below as a button, with the reply shown at the top. See "Staff panel ([Bots)" below. |
 | `[BotList` | GameMaster | Shows the Shardfolk version and lists active bots: job, location, facet. |
-| `[BotStats [fights \| reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, fights (fought back, won, fled and fled from the too strong, guards called, bandages), dungeon ratings, hunts and loot from kills, the waypoints marked dangerous and deaths by killer, gold in and out, full-pack trips, outfits (dressed, re-rolled, pieces given and bought, upgrade gold), items worn by bots, crafters (per speciality: how many, made, exceptional, failed, refused, tools bought, gold in and out over the last hour), items in the world, full-pack trips, tiles where two or more bots stand (and how many a player is near), spots claimed and picked, think time (with the slowest bot of the last minute) and the last `bots.json` writes. `fights` shows only the fight, hunt, loot and danger lines. `reset` clears the counters. |
+| `[BotStats [fights \| reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, fights (fought back, won, fled and fled from the too strong, guards called, bandages), dungeon ratings, hunts and loot from kills, the waypoints marked dangerous, deaths per dungeon and by killer, dungeon exits (left by the gate first, gate-timed trips, walks out with no known gate), gold in and out, full-pack trips, outfits (dressed, re-rolled, pieces given and bought, upgrade gold), items worn by bots, crafters (per speciality: how many, made, exceptional, failed, refused, tools bought, gold in and out over the last hour), items in the world, full-pack trips, tiles where two or more bots stand (and how many a player is near), spots claimed and picked (with the hangout fallbacks and the hangouts full most often), think time (with the slowest bot of the last minute) and the last `bots.json` writes. `fights` shows only the fight, hunt, loot and danger lines. `reset` clears the counters. |
 | `[BotWatch <name>` / `[BotWatch` / `[BotWatch off` | GameMaster | Records the last 20 decisions of one bot (plans, steps, walk legs and results, chat, fights); `[BotWatch` shows them. Both also show its memory notes (with a death note still waiting for the revive), the waypoints it avoids after dying there, its power against the dungeon it last chose, and its spot and anchor. One bot at a time; nothing is recorded for other bots. |
 | `[BotLootTest <bot name> [creature type]` | GameMaster | Spawns a creature (an orc unless a type is given) carrying 100 gold next to the bot, sets it on the bot and starts `[BotWatch` on it, to watch the bot fight, win and loot (or flee). Only with `devCommands`. |
 | `[GoBot [name]` | GameMaster | Teleports you to the named bot (the nearest one if several share the name), or with no name to the nearest active bot. Only with `devCommands`. |

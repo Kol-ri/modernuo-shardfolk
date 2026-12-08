@@ -16,7 +16,7 @@
 //  teleporter or moongate, in sight of the anchor, and for a forge the smith's own reach
 //  rule) is worked out once per anchor and cached; [BotCheckWaypoints fix, a road build and
 //  age (CacheMinutes) clear it. Nothing here runs per tick: a pick looks at the cached tiles
-//  (81 at most) once per walk.
+//  (289 at most, at MaxRingTiles) once per walk.
 // =====================================================================================
 
 using System;
@@ -54,6 +54,12 @@ public static class BotSpots
     // A cached ring is rebuilt after this long: houses are placed, doors and teleporters added.
     private const int CacheMinutes = 30;
 
+    /// <summary>The widest ring any kind may have (spotHangoutRingTiles, spotDungeonRingTiles).</summary>
+    public const int MaxRingTiles = 8;
+
+    // Ring.Group adds this to a tile that is not preferred: above every ring distance.
+    private const byte NotPreferred = MaxRingTiles + 1;
+
     // More cached anchors than this (NPCs wander, so their anchors keep changing): start over.
     private const int MaxCachedRings = 4096;
 
@@ -68,10 +74,10 @@ public static class BotSpots
     {
         var (min, max) = kind switch
         {
-            SpotKind.Hangout                            => (1, 4),
+            SpotKind.Hangout                            => (1, BotConfig.SpotHangoutRingTiles),
             SpotKind.Mine                               => (0, 3),
             SpotKind.Tree                               => (0, 2),
-            SpotKind.Dungeon                            => (1, 4),
+            SpotKind.Dungeon                            => (1, BotConfig.SpotDungeonRingTiles),
             SpotKind.Npc                                => (1, 4),
             SpotKind.Home                               => (1, 3),
             SpotKind.Stroll                             => (0, 1),
@@ -79,7 +85,13 @@ public static class BotSpots
             _                                           => (0, 0)
         };
 
-        max = Math.Clamp(Math.Min(max, BotConfig.SpotRingTiles), 0, 4);
+        // Hangouts and dungeons have their own limit; every other kind is capped by spotRingTiles.
+        if (kind is not (SpotKind.Hangout or SpotKind.Dungeon))
+        {
+            max = Math.Min(max, BotConfig.SpotRingTiles);
+        }
+
+        max = Math.Clamp(max, 0, MaxRingTiles);
         return (Math.Min(min, max), max);
     }
 
@@ -89,7 +101,7 @@ public static class BotSpots
     {
         public Point3D[] Tiles;
 
-        /// <summary>Per tile: 0-7 = ring distance, +8 = not a preferred tile (mine: no rock next to it).</summary>
+        /// <summary>Per tile: the ring distance, +NotPreferred = not a preferred tile (mine: no rock next to it).</summary>
         public byte[] Group;
 
         /// <summary>Per tile: what a bot standing there faces (the anchor, the nearest rock, tree or forge).</summary>
@@ -220,7 +232,7 @@ public static class BotSpots
                         }
                 }
 
-                tiles.Add((tile, (byte)(r + (preferred ? 0 : 8)), face));
+                tiles.Add((tile, (byte)(r + (preferred ? 0 : NotPreferred)), face));
             }
         }
 
@@ -541,6 +553,12 @@ public static class BotSpots
         if (filter == null)
         {
             (tiles.Length == 0 ? NoTilesByKind : FullByKind)[(int)kind]++;
+
+            if (kind == SpotKind.Hangout && tiles.Length > 0)
+            {
+                var key = (map, anchor);
+                _hangoutFull[key] = _hangoutFull.TryGetValue(key, out var full) ? full + 1 : 1;
+            }
         }
 
         return false;
@@ -565,6 +583,42 @@ public static class BotSpots
         }
 
         return parts.Count > 0 ? string.Join(", ", parts) : "none";
+    }
+
+    // Full hangout rings since start-up, per waypoint: where more Hangout waypoints would help.
+    private static readonly Dictionary<(Map Map, Point3D Anchor), int> _hangoutFull = new();
+
+    /// <summary>
+    /// The <paramref name="count"/> Hangout waypoints whose ring was full most often since start-up:
+    /// "Britain bank (Trammel 1434,1699) 812; ...", or "none".
+    /// </summary>
+    internal static string TopFullHangouts(int count)
+    {
+        if (_hangoutFull.Count == 0)
+        {
+            return "none";
+        }
+
+        var all = new List<KeyValuePair<(Map Map, Point3D Anchor), int>>(_hangoutFull);
+        all.Sort((a, b) => b.Value.CompareTo(a.Value));
+
+        var parts = new List<string>(Math.Min(count, all.Count));
+
+        for (var i = 0; i < all.Count && i < count; i++)
+        {
+            var ((map, p), n) = all[i];
+            parts.Add($"{BotWaypoints.LabelAt(map, p, "Hangout")} ({map?.Name} {p.X},{p.Y}) {n}");
+        }
+
+        return string.Join("; ", parts);
+    }
+
+    /// <summary>Forgets the full-hangout counts ([BotStats reset).</summary>
+    internal static void ResetStats()
+    {
+        _hangoutFull.Clear();
+        Array.Clear(NoTilesByKind);
+        Array.Clear(FullByKind);
     }
 
     // Stable across restarts (string.GetHashCode and HashCode are seeded per process).
