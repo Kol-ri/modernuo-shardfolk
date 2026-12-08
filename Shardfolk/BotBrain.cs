@@ -191,6 +191,9 @@ public sealed class BotBrain
     private bool _playersNear = true;
     private int _skipTicks;
 
+    /// <summary>Whether a player was within playerNearbyRange at the last check ([BotStats "watched").</summary>
+    internal bool PlayersNear => _playersNear;
+
     // ---- Idle life ----------------------------------------------------------------
     // While a seen bot waits, it does one small thing (turn, glance, shuffle, bow, emote) every
     // IdleMinMs-IdleMaxMs. Its shuffles stay within idleWanderTiles of where the wait began.
