@@ -460,6 +460,10 @@ public static class BotConfig
     /// <summary>shardfolk.fleeHealthPercent: a bot flees at or below this share of its max hits.</summary>
     public static readonly int FleeHealthPercent = Math.Clamp(Int("fleeHealthPercent", 35), 0, 100);
 
+    /// <summary>shardfolk.fleeDanger: a fighter flees at once from an attacker whose threat/power
+    /// ratio (BotCombat.DangerRatio) is at or above this, instead of fighting it. 0 = never.</summary>
+    public static readonly double FleeDanger = Math.Max(0, Double("fleeDanger", 1.5));
+
     /// <summary>shardfolk.fleeGiveUpSeconds: a fleeing bot stops running once its attacker has been
     /// gone this long, and carries on home.</summary>
     public static readonly int FleeGiveUpSeconds = Math.Max(1, Int("fleeGiveUpSeconds", 30));
@@ -472,8 +476,9 @@ public static class BotConfig
     /// the bot found a creature to hunt and why not (for testing; [BotWatch shows it anyway).</summary>
     public static readonly bool HuntLog = Bool("huntLog", false);
 
-    /// <summary>shardfolk.huntRange: tiles from the bot to look for a creature to hunt.</summary>
-    public static readonly int HuntRange = Int("huntRange", 8);
+    /// <summary>shardfolk.huntRange: tiles from the Dungeon waypoint a watched bot looks for a
+    /// creature to hunt, walking out to it; a hunt is given up past this plus 4 (the leash).</summary>
+    public static readonly int HuntRange = Int("huntRange", 24);
 
     /// <summary>shardfolk.huntMaxDanger: creatures with a threat/power ratio at or above this are left
     /// alone (for an average adventurer an orc is about 0.6, an ogre 1.0, a dragon 3.4).</summary>

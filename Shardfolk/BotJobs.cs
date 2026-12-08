@@ -1042,16 +1042,26 @@ public static class BotJobs
             return;
         }
 
-        // 2. Go "hunting" at a dungeon waypoint.
-        if (!FindWaypoint(brain, bot, "Dungeon", out var dungeon, out var allBlocked))
+        // 2. Go "hunting" at a dungeon waypoint whose spawn the bot can take (BotDungeons);
+        // with none in range, the least dangerous one.
+        if (!FindWaypoint(brain, bot, "Dungeon", BotDungeons.TooDangerousFor(bot, bot.Map), out var dungeon, out var allBlocked))
         {
-            if (!allBlocked)
+            if (!allBlocked && BotDungeons.TryLeastDangerous(brain, bot, out dungeon, out var ratio))
             {
-                WarnOnce(brain, "no Dungeon waypoint in range - use [BotAddWaypoint Dungeon");
+                brain.Watch?.Add($"no dungeon in range rates below huntMaxDanger for it: the least dangerous ({ratio:F2})");
             }
+            else
+            {
+                allBlocked = BotWaypoints.TryFind("Dungeon", bot.Map, brain.Home, null, null, out _);
 
-            PlanSocialite(brain, bot, plan);
-            return;
+                if (!allBlocked)
+                {
+                    WarnOnce(brain, "no Dungeon waypoint in range - use [BotAddWaypoint Dungeon");
+                }
+
+                PlanSocialite(brain, bot, plan);
+                return;
+            }
         }
 
         plan.Enqueue(BotStep.WalkTo("travelling to the dungeon", bot.Map, dungeon, 2));
@@ -1075,11 +1085,13 @@ public static class BotJobs
                         scanned = true;
                         scan = new HuntScan();
 
-                        if (BotFight.FindHuntTarget(b, ref scan) is { } prey)
+                        var huntBrain = BotManager.GetBrain(b);
+
+                        if (BotFight.FindHuntTarget(b, dungeon, huntBrain, ref scan) is { } prey)
                         {
                             couldHunt = true;
 
-                            if (BotManager.GetBrain(b)?.StartHunt(b, prey) == true)
+                            if (huntBrain?.StartHunt(b, prey, dungeon) == true)
                             {
                                 return;
                             }

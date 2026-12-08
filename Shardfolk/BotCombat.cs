@@ -179,11 +179,15 @@ public static class BotCombat
             return 0;
         }
 
-        var threat = bc.HitsMax / 10.0 + (bc.DamageMin + bc.DamageMax) + bc.Fame / 250.0;
-        var power = bot.HitsMax / 10.0 + (CombatSkill(bot) + SupportSkill(bot, pureMageSkill)) / 4.0;
-
-        return threat / Math.Max(power, 1.0);
+        return Threat(bc) / Power(bot, pureMageSkill);
     }
+
+    /// <summary>A creature's threat: HitsMax / 10 + 2 x average melee damage + Fame / 250.</summary>
+    public static double Threat(BaseCreature bc) => bc.HitsMax / 10.0 + (bc.DamageMin + bc.DamageMax) + bc.Fame / 250.0;
+
+    /// <summary>A bot's power (at least 1): HitsMax / 10 + (combat skill + Tactics or Evaluating Intelligence) / 4.</summary>
+    public static double Power(PlayerMobile bot, double pureMageSkill) =>
+        Math.Max(bot.HitsMax / 10.0 + (CombatSkill(bot) + SupportSkill(bot, pureMageSkill)) / 4.0, 1.0);
 
     /// <summary>The bot's best weapon skill or Magery.</summary>
     public static double CombatSkill(PlayerMobile bot) => Math.Max(BestWeaponSkill(bot, out _), bot.Skills.Magery.Value);

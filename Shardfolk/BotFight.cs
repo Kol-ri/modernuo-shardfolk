@@ -8,11 +8,13 @@
 //    Defend  A fighter (adventurer, mage, or anyone holding a real weapon) fights back at
 //            whoever is attacking it: a monster, or a player who hit first. Never starts a
 //            fight with a player.
-//    Flee    Non-fighters at once, and everyone at or below fleeHealthPercent: the brain walks
+//    Flee    Non-fighters at once, fighters from an attacker rated at or above fleeDanger, and
+//            everyone at or below fleeHealthPercent: the brain walks
 //            (running) to safety, a guarded home or town; when that is far, toward the dungeon
 //            entrance. Once nobody sees the bot, its normal walk travels the rest.
 //    Hunt    A watched adventurer at a Dungeon waypoint fights a real creature nobody else
-//            is fighting (BotCombat.IsFairTarget).
+//            is fighting (BotCombat.IsFairTarget) within huntRange of the waypoint: it walks
+//            out to it, gives it up past the leash or if it cannot reach it, and walks back.
 //    Loot    A creature died and the bot has looting rights to it, by ModernUO's rule as if it
 //            were a player (BotLoot): it walks over at once and takes the gold and gems, then
 //            carries on. Never a corpse a real player has rights to.
@@ -74,6 +76,12 @@ public sealed class BotFight
     // A corpse to loot must be reached within this long.
     private const int LootTimeoutMs = 15000;
 
+    // A hunted creature must be reached within this long, else the bot gives up on it.
+    private const int HuntReachMs = 30000;
+
+    // After a hunt the bot walks back to its waypoint, for at most this long.
+    private const int ReturnTimeoutMs = 30000;
+
     private static readonly Type[] GemTypes =
     {
         typeof(Amber), typeof(Amethyst), typeof(Citrine), typeof(Diamond), typeof(Emerald),
@@ -86,7 +94,14 @@ public sealed class BotFight
 
     private Mobile _foe;
     private bool _foeCounted;
+
+    // A hunt's waypoint: the search centre, the leash, and where the bot walks back to.
     private Point3D _huntAnchor;
+    private IPoint3D _anchorGoal;
+    private bool _anchored;
+    private long _reachBy;
+    private bool _returning;
+    private long _returnUntil;
     private long _lastAttackedAt;
     private bool _guardsCalled;
     private long _nextCastAt;
@@ -125,16 +140,22 @@ public sealed class BotFight
         return fight;
     }
 
-    /// <summary>A hunt of <paramref name="target"/>, started by a watched adventurer's dungeon work.</summary>
-    internal static BotFight Hunt(BotBrain brain, PlayerMobile bot, Mobile target)
+    /// <summary>
+    /// A hunt of <paramref name="target"/>, started by a watched adventurer's dungeon work at the
+    /// waypoint <paramref name="anchor"/>: the bot walks out to it, and back afterwards.
+    /// </summary>
+    internal static BotFight Hunt(BotBrain brain, PlayerMobile bot, Mobile target, Point3D anchor)
     {
         BotStats.Add(BotStat.HuntStarted);
-        brain.Watch?.Add($"hunting {BotCombat.Describe(target)} at {target.Location}");
+        brain.Watch?.Add($"hunting {BotCombat.Describe(target)} at {target.Location}, {BotEconomy.Distance(anchor, target.Location)} tiles from the waypoint");
 
         return new BotFight(brain, bot, BotFightKind.Hunt)
         {
             _foe = target,
-            _huntAnchor = bot.Location
+            _huntAnchor = anchor,
+            _anchorGoal = anchor,
+            _anchored = true,
+            _reachBy = Core.TickCount + HuntReachMs
         };
     }
 
@@ -174,11 +195,13 @@ public sealed class BotFight
     }
 
     /// <summary>
-    /// The nearest hostile creature within huntRange that is fair game (no player has fought it),
-    /// in line of sight, attackable without a flag, and weaker than huntMaxDanger; or null.
-    /// Only called for a watched bot. <paramref name="scan"/> counts why the others were passed over.
+    /// The hostile creature nearest the bot within huntRange of <paramref name="anchor"/> (its
+    /// Dungeon waypoint) that is fair game (no player has fought it), attackable without a flag,
+    /// weaker than huntMaxDanger, and not one the bot gave up on lately; or null. The bot walks
+    /// out to it, so it need not be in sight. Only called for a watched bot. <paramref name="scan"/>
+    /// counts why the others were passed over.
     /// </summary>
-    internal static Mobile FindHuntTarget(PlayerMobile bot, ref HuntScan scan)
+    internal static Mobile FindHuntTarget(PlayerMobile bot, Point3D anchor, BotBrain brain, ref HuntScan scan)
     {
         var map = bot.Map;
 
@@ -190,7 +213,7 @@ public sealed class BotFight
         Mobile best = null;
         var bestDist = int.MaxValue;
 
-        foreach (var bc in map.GetMobilesInRange<BaseCreature>(bot.Location, BotConfig.HuntRange))
+        foreach (var bc in map.GetMobilesInRange<BaseCreature>(anchor, BotConfig.HuntRange))
         {
             if (!bc.Alive)
             {
@@ -232,9 +255,9 @@ public sealed class BotFight
                 continue;
             }
 
-            if (!bot.InLOS(bc))
+            if (brain?.GaveUpOnHunt(bc) == true)
             {
-                scan.OutOfSight++;
+                scan.GivenUp++;
                 continue;
             }
 
@@ -266,10 +289,20 @@ public sealed class BotFight
 
         var low = bot.Hits * 100 <= bot.HitsMax * BotConfig.FleeHealthPercent;
 
-        if (Kind != BotFightKind.Flee && attacker != null && (low || !_fighter))
+        if (Kind != BotFightKind.Flee && attacker != null)
         {
-            StartFlee(bot, attacker);
-            return FightTick.Moving;
+            var danger = BotConfig.FleeDanger > 0 ? BotCombat.DangerRatio(bot, attacker, BotCombat.CastSkill) : 0;
+
+            if (low || !_fighter || danger >= BotConfig.FleeDanger && BotConfig.FleeDanger > 0)
+            {
+                if (!low && _fighter)
+                {
+                    BotStats.Add(BotStat.FledTooStrong);
+                }
+
+                StartFlee(bot, attacker, low ? "hurt" : !_fighter ? "not a fighter" : $"too strong, {danger:F2}");
+                return FightTick.Moving;
+            }
         }
 
         // A spell in progress, or its cursor answered: nothing else this think.
@@ -279,6 +312,17 @@ public sealed class BotFight
         }
 
         SelfCare(bot, Kind == BotFightKind.Flee);
+
+        if (_returning)
+        {
+            if (attacker == null)
+            {
+                return TickReturn(bot);
+            }
+
+            _returning = false;
+            Kind = BotFightKind.Defend;
+        }
 
         if (_loot != null && Kind != BotFightKind.Flee)
         {
@@ -361,12 +405,27 @@ public sealed class BotFight
             return FoeGone(bot);
         }
 
-        // A player joined in (or the creature turned on one): it is theirs now.
-        if (!BotCombat.IsFairTarget(foe) || !BotCombat.CanAttackUnflagged(bot, foe) ||
-            !foe.InRange(_huntAnchor, BotConfig.HuntRange + 4))
+        // A player joined in (or the creature turned on one): it is theirs now. Past the leash,
+        // or not reached in time (no way through), it is given up for a while.
+        if (!BotCombat.IsFairTarget(foe) || !BotCombat.CanAttackUnflagged(bot, foe))
         {
             _brain.Watch?.Add($"left {BotCombat.Describe(foe)} alone");
-            return FightTick.Done;
+            return Finish(bot);
+        }
+
+        var unreached = Core.TickCount - _reachBy >= 0 && !bot.InRange(foe, RangedDistance);
+
+        if (!foe.InRange(_huntAnchor, BotConfig.HuntRange + 4) || unreached)
+        {
+            _brain.GiveUpOnHunt(foe);
+            _brain.Watch?.Add(unreached ? $"could not reach {BotCombat.Describe(foe)}" : $"{BotCombat.Describe(foe)} went past the leash");
+            return Finish(bot);
+        }
+
+        if (bot.InRange(foe, RangedDistance))
+        {
+            // Within reach: from now on it is a fight, not a chase.
+            _reachBy = Core.TickCount + HuntReachMs;
         }
 
         if (!_foeCounted)
@@ -405,7 +464,39 @@ public sealed class BotFight
             }
         }
 
-        return FightTick.Done;
+        return Finish(bot);
+    }
+
+    /// <summary>The fight is over: a hunt walks back to its waypoint first, anything else ends.</summary>
+    private FightTick Finish(PlayerMobile bot)
+    {
+        _loot = null;
+        _foe = null;
+
+        if (!_anchored || bot.Map == null || bot.InRange(_huntAnchor, 3))
+        {
+            return FightTick.Done;
+        }
+
+        _returning = true;
+        _returnUntil = Core.TickCount + ReturnTimeoutMs;
+        _path = null;
+        _pathGoal = null;
+        BotCombat.Disengage(bot);
+        _brain.SetActivity("walking back to the dungeon entrance");
+        return TickReturn(bot);
+    }
+
+    private FightTick TickReturn(PlayerMobile bot)
+    {
+        if (bot.InRange(_huntAnchor, 2) || Core.TickCount - _returnUntil >= 0)
+        {
+            _returning = false;
+            return FightTick.Done;
+        }
+
+        MoveToward(bot, _anchorGoal, 1);
+        return FightTick.Busy;
     }
 
     private void StartLoot(Corpse corpse)
@@ -426,7 +517,7 @@ public sealed class BotFight
         if (corpse.Deleted || corpse.Map != bot.Map || Core.TickCount - _lootUntil >= 0 || BotLoot.PlayerHasRights(corpse))
         {
             _brain.Watch?.Add("gave up on a corpse");
-            return FightTick.Done;
+            return Finish(bot);
         }
 
         if (!bot.InRange(corpse.GetWorldLocation(), 2))
@@ -436,7 +527,7 @@ public sealed class BotFight
         }
 
         Loot(bot, corpse);
-        return FightTick.Done;
+        return Finish(bot);
     }
 
     /// <summary>
@@ -606,10 +697,12 @@ public sealed class BotFight
 
     // ---- Fleeing -------------------------------------------------------------------
 
-    private void StartFlee(PlayerMobile bot, Mobile attacker)
+    private void StartFlee(PlayerMobile bot, Mobile attacker, string why)
     {
         Kind = BotFightKind.Flee;
         _foe = attacker;
+        _loot = null;
+        _returning = false;
         _caster.Clear();
         BotCombat.Disengage(bot);
 
@@ -622,7 +715,7 @@ public sealed class BotFight
         var goal = SafeSpot(bot, map);
 
         BotStats.Add(BotStat.Fled);
-        _brain.Watch?.Add($"fleeing from {BotCombat.Describe(attacker)} to {goal}");
+        _brain.Watch?.Add($"fleeing from {BotCombat.Describe(attacker)} ({why}) to {goal}");
         _brain.PlanFlee(bot, map, goal);
     }
 
@@ -757,7 +850,7 @@ internal struct HuntScan
     public int PlayersFight;
     public int Unlawful;
     public int TooDangerous;
-    public int OutOfSight;
+    public int GivenUp;
     public Mobile SafestTooDangerous;
     public double SafestRatio;
     public Mobile Target;
@@ -779,6 +872,6 @@ internal struct HuntScan
             ? ""
             : $" (the least of them {BotCombat.Describe(SafestTooDangerous)}, {SafestRatio:F2} vs huntMaxDanger {BotConfig.HuntMaxDanger:F2})";
 
-        return $"hunt: none of {Creatures} creatures within {BotConfig.HuntRange} tiles: {NotHostile} not hostile, {PlayersFight} a player's fight, {Unlawful} not attackable unflagged, {TooDangerous} too dangerous{dangerous}, {OutOfSight} out of sight";
+        return $"hunt: none of {Creatures} creatures within {BotConfig.HuntRange} tiles: {NotHostile} not hostile, {PlayersFight} a player's fight, {Unlawful} not attackable unflagged, {TooDangerous} too dangerous{dangerous}, {GivenUp} given up on lately";
     }
 }

@@ -354,9 +354,10 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `reviveGoldLossPercent` | `10` | Fee taken from pack gold on resurrection. |
 | `selfDefence` | `true` | Attacked fighters (adventurers, mages, anyone holding a real weapon) fight back; everyone flees when low, non-fighters at once (see "Fights and danger"). Off: an attacked bot stands, as before. |
 | `fleeHealthPercent` | `35` | A bot flees at or below this share of its max hits. |
+| `fleeDanger` | `1.5` | A fighter flees at once from an attacker whose threat/power ratio is at or above this, instead of fighting it (as a player runs from a troll). 0 = never. |
 | `fleeGiveUpSeconds` | `30` | A fleeing bot stops running once its attacker has been gone this long, and carries on home. |
 | `watchedHunting` | `true` | An adventurer or mage a player character (not staff) watches at a Dungeon waypoint fights real creatures nobody else is fighting, and loots gold and gems from the kills it has looting rights to. |
-| `huntRange` | `8` | Tiles from the bot to look for a creature to hunt. |
+| `huntRange` | `24` | Tiles from the Dungeon waypoint a watched bot looks for a creature to hunt. It walks out to it and back; a hunt is given up past this plus 4 tiles from the waypoint, or if the creature cannot be reached in 30 seconds. |
 | `huntLog` | `false` | Logs every dungeon cycle a player character watches: whether the bot found a creature to hunt, or how many creatures in range each rule passed over (not hostile, a player's fight, not attackable unflagged, too dangerous with the least dangerous one's rating, out of sight), and whether the cycle paid simulated loot. For testing; `[BotWatch` shows the same lines for the watched bot. |
 | `huntMaxDanger` | `1.0` | Creatures whose threat/power ratio is at or above this are not hunted (for an average adventurer an orc is about 0.6, an ogre 1.0, a dragon 3.4). |
 | `bandagesWanted` | `20` | Bandages an adventurer or mage with Healing keeps for its fights, bought from an NPC when below a quarter of this. 0 = never buys any. |
@@ -695,7 +696,8 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   real weapon; a pickaxe or hatchet does not count) fights back at whoever is attacking it,
   including a player who hit first: with its weapon, and a mage with real spells (mana,
   reagents, fizzles). Bots never start a fight with a player.
-- **Fleeing.** Non-fighters flee at once, everyone at or below `fleeHealthPercent`: running,
+- **Fleeing.** Non-fighters flee at once, fighters from an attacker rated at or above
+  `fleeDanger` (a novice from a troll), everyone at or below `fleeHealthPercent`: running,
   to home if it is guarded, else the nearest guarded town spawn point. When that is more than
   100 tiles away (Ilshenar, deep dungeons) it runs for the nearest Dungeon waypoint, which
   stands at the entrance, instead. Once no player sees it, it travels on as usual; it stops
@@ -707,13 +709,19 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   "Guards!" and calls them once per fight, as a player's shout would: guards come for a
   criminal; against a monster it is only a shout, as for a player.
 - **Watched hunting** (`watchedHunting`). An adventurer or mage at a Dungeon waypoint that a
-  player can see fights real creatures within `huntRange` that no player has damaged or is
-  fighting, and that rate below `huntMaxDanger`. "A player" means a player character: staff
+  player can see fights real creatures within `huntRange` of the waypoint that no player has
+  damaged or is fighting, and that rate below `huntMaxDanger`: it walks out to one (the
+  waypoints stand at entrances, the spawn further out), fights it, loots it and walks back. "A player" means a player character: staff
   (Counselor and up) do not count as watchers, so to see a bot hunt, watch it from a normal
   player account. A dungeon round in which a hunt could have started (a player character
   watched and a creature fit to hunt was in range) pays none of the simulated loot
   (`adventurerGoldMin`-`adventurerGoldMax`, gems): the bot earns from the creatures it fights.
   Every other round pays it as before, including rounds only staff watched.
+- **Choosing a dungeon.** Each Dungeon waypoint is rated once, at start-up and after `[BotRoads
+  build` or `[BotAutoWaypoints`, by the hostile creatures the spawners within 60 tiles make
+  (their typical threat, weighted by spawn count). An adventurer or mage goes only to dungeons
+  whose typical spawn rates below `huntMaxDanger` for its own power; with none in range, to
+  the least dangerous one. `[BotStats fights` lists every rating.
 - **Looting.** When a creature dies, the bots that damaged it get looting rights by ModernUO's
   own rule, applied as if they were players (ModernUO itself gives these rights only to
   mobiles with the Player flag, which bots lack): the one that did the most damage, and anyone
@@ -1008,7 +1016,7 @@ levels", Upgrades).
 |---|---|---|
 | `[Bots` | GameMaster | Opens the staff panel: every command below as a button, with the reply shown at the top. See "Staff panel ([Bots)" below. |
 | `[BotList` | GameMaster | Shows the Shardfolk version and lists active bots: job, location, facet. |
-| `[BotStats [fights \| reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, fights (fought back, won, fled, guards called, bandages), hunts and loot from kills, the waypoints marked dangerous and deaths by killer, gold in and out, full-pack trips, outfits (dressed, re-rolled, pieces given and bought, upgrade gold), items worn by bots, crafters (per speciality: how many, made, exceptional, failed, refused, tools bought, gold in and out over the last hour), items in the world, full-pack trips, think time (with the slowest bot of the last minute) and the last `bots.json` writes. `fights` shows only the fight, hunt, loot and danger lines. `reset` clears the counters. |
+| `[BotStats [fights \| reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, fights (fought back, won, fled and fled from the too strong, guards called, bandages), dungeon ratings, hunts and loot from kills, the waypoints marked dangerous and deaths by killer, gold in and out, full-pack trips, outfits (dressed, re-rolled, pieces given and bought, upgrade gold), items worn by bots, crafters (per speciality: how many, made, exceptional, failed, refused, tools bought, gold in and out over the last hour), items in the world, full-pack trips, think time (with the slowest bot of the last minute) and the last `bots.json` writes. `fights` shows only the fight, hunt, loot and danger lines. `reset` clears the counters. |
 | `[BotWatch <name>` / `[BotWatch` / `[BotWatch off` | GameMaster | Records the last 20 decisions of one bot (plans, steps, walk legs and results, chat, fights); `[BotWatch` shows them. Both also show its memory notes (with a death note still waiting for the revive) and the waypoints it avoids after dying there. One bot at a time; nothing is recorded for other bots. |
 | `[BotLootTest <bot name> [creature type]` | GameMaster | Spawns a creature (an orc unless a type is given) carrying 100 gold next to the bot, sets it on the bot and starts `[BotWatch` on it, to watch the bot fight, win and loot (or flee). Only with `devCommands`. |
 | `[GoBot [name]` | GameMaster | Teleports you to the named bot (the nearest one if several share the name), or with no name to the nearest active bot. Only with `devCommands`. |

@@ -337,6 +337,7 @@ public sealed class BotBrain
         }
 
         _kills = null;
+        _huntSkip = null;
         EndFight(Body);
         BotStats.OnBrainStopped(this);
         IsControlled = false;
@@ -929,16 +930,29 @@ public sealed class BotBrain
     /// A hunt of <paramref name="target"/> (BotJobs, a watched adventurer's dungeon work). The
     /// current Work step waits while it lasts. False if the bot is already fighting.
     /// </summary>
-    internal bool StartHunt(PlayerMobile bot, Mobile target)
+    internal bool StartHunt(PlayerMobile bot, Mobile target, Point3D anchor)
     {
         if (_fight != null || IsControlled)
         {
             return false;
         }
 
-        _fight = BotFight.Hunt(this, bot, target);
+        _fight = BotFight.Hunt(this, bot, target, anchor);
         return true;
     }
+
+    // The last creature a hunt gave up on (out of reach, past the leash), skipped for a while.
+    private Mobile _huntSkip;
+    private long _huntSkipUntil;
+    private const int HuntSkipMs = 120_000;
+
+    internal void GiveUpOnHunt(Mobile m)
+    {
+        _huntSkip = m;
+        _huntSkipUntil = Core.TickCount + HuntSkipMs;
+    }
+
+    internal bool GaveUpOnHunt(Mobile m) => m == _huntSkip && Core.TickCount - _huntSkipUntil < 0;
 
     // Corpses this bot has looting rights to (BotLoot), waiting to be looted. Few, and short-lived.
     private List<Corpse> _kills;

@@ -162,6 +162,8 @@ public static class BotRoadsBuild
             BotReply.Send(staff, $"Road graph build finished ({LastSummary.Length} facets):");
         }
 
+        BotDungeons.Reset();
+
         foreach (var (failed, text) in LastSummary)
         {
             if (failed)
