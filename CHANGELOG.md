@@ -6,6 +6,15 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Personal spots: bots at a bank, shop, healer, player vendor, forge, mine, tree, dungeon, hangout
+  or home each pick their own tile in rings around it (in sight of it; for a forge, only tiles in
+  reach of it), claim it while they use it, face what they came for, and move off a tile another
+  mobile shares; fast travel puts them on their spot, bots step off a dungeon gate's landing tile,
+  and idle shuffling never steps onto a taken tile. New settings `spotSpread` (true; false = as
+  before), `spotRingTiles` (4) and `spotClaimSeconds` (180). `[BotStats` shows the tiles where two
+  or more bots stand, the spots claimed and the picks that found no free tile; `[BotWatch` shows
+  the bot's spot.
+
 ## v2.4.0 (2026-12-08)
 
 - Combat and danger. Attacked fighters (adventurers, mages, anyone holding a real weapon)

@@ -526,7 +526,11 @@ public static class BotRoads
 
     internal static IEnumerable<RoadGraph> Loaded => _graphs.Values;
 
-    internal static void Install(RoadGraph graph) => _graphs[graph.Map] = graph;
+    internal static void Install(RoadGraph graph)
+    {
+        _graphs[graph.Map] = graph;
+        BotSpots.ClearCache();
+    }
 
     internal static void Uninstall(Map map) => _graphs.Remove(map);
 

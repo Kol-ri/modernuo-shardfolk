@@ -88,7 +88,7 @@ public static class BotForges
         HasWorkableForge(map, p, range) && HasAnvilInSight(map, p, range);
 
     // Forges in sight of p within range, as the player check counts them: items and statics.
-    private static int FindForges(Map map, Point3D p, int range, Span<Point3D> into)
+    internal static int FindForges(Map map, Point3D p, int range, Span<Point3D> into)
     {
         var count = 0;
         var eye = new Point3D(p.X, p.Y, p.Z + 14);
@@ -120,7 +120,7 @@ public static class BotForges
         return count;
     }
 
-    private static bool HasAnvilInSight(Map map, Point3D p, int range)
+    internal static bool HasAnvilInSight(Map map, Point3D p, int range)
     {
         var eye = new Point3D(p.X, p.Y, p.Z + 14);
 

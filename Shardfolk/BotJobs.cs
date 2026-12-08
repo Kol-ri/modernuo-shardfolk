@@ -51,6 +51,9 @@ public static class BotJobs
     // Sound / animation IDs. Tweak freely if something sounds wrong on your client.
     private const int SoundMining = 0x125;
     private const int SoundAnvil = 0x2A;
+
+    // A bot this near a dungeon's inside landing point went through the gate (BotDungeons.Enter).
+    private const int DungeonLandingTiles = 6;
     private const int SoundSwing = 0x23A;
     private const int AnimDig = 11;      // Same action the real mining code uses
     private const int AnimSwing = 9;     // One-handed attack swing
@@ -240,7 +243,7 @@ public static class BotJobs
             return false;
         }
 
-        plan.Enqueue(BotStep.WalkTo("taking goods to the bank", bot.Map, banker, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.WalkTo("taking goods to the bank", bot.Map, banker, BotConfig.ShopRange).Spread(SpotKind.Npc));
         plan.Enqueue(BotStep.Do("depositing goods at the bank", b =>
         {
             var moved = filter != null ? BotEconomy.DepositGoods(b, banker, filter) : 0;
@@ -301,7 +304,7 @@ public static class BotJobs
             return false;
         }
 
-        plan.Enqueue(BotStep.WalkTo("walking to the mine", bot.Map, mine, 2));
+        plan.Enqueue(BotStep.WalkTo("walking to the mine", bot.Map, mine, 2).Spread(SpotKind.Mine));
 
         for (var i = 0; i < cycles; i++)
         {
@@ -357,7 +360,7 @@ public static class BotJobs
             return false;
         }
 
-        plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, BotForges.WaypointRange));
+        plan.Enqueue(BotStep.WalkTo("walking to the forge", bot.Map, forge, BotForges.WaypointRange).Spread(SpotKind.Forge));
 
         var smelt = BotStep.Work(
             "smelting ore into ingots",
@@ -520,7 +523,7 @@ public static class BotJobs
 
         if (!selling)
         {
-            plan.Enqueue(BotStep.WalkTo("taking goods to the bank", bot.Map, banker, BotConfig.ShopRange));
+            plan.Enqueue(BotStep.WalkTo("taking goods to the bank", bot.Map, banker, BotConfig.ShopRange).Spread(SpotKind.Npc));
         }
 
         plan.Enqueue(BotStep.Do("banking what nobody bought", b =>
@@ -627,7 +630,7 @@ public static class BotJobs
             var group = g;
             var keep = brain.Profile.GoldReserve / 4;
 
-            plan.Enqueue(BotStep.WalkTo($"heading to buy {type.Name.ToLowerInvariant()}", bot.Map, vendor, BotConfig.ShopRange));
+            plan.Enqueue(BotStep.WalkTo($"heading to buy {type.Name.ToLowerInvariant()}", bot.Map, vendor, BotConfig.ShopRange).Spread(SpotKind.Npc));
             plan.Enqueue(BotStep.Do($"buying {type.Name.ToLowerInvariant()}", b =>
             {
                 var gold = BotEconomy.PackGold(b);
@@ -730,7 +733,7 @@ public static class BotJobs
         var type = types[index];
         var reserve = brain.Profile.GoldReserve / 4;
 
-        plan.Enqueue(BotStep.WalkTo($"heading to buy {what}", bot.Map, vendor, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.WalkTo($"heading to buy {what}", bot.Map, vendor, BotConfig.ShopRange).Spread(SpotKind.Npc));
         plan.Enqueue(BotStep.Do($"buying {what}", b =>
         {
             if (BotEconomy.BuyOneFromNpcVendor(b, vendor, type, reserve, out var price) != null)
@@ -794,20 +797,20 @@ public static class BotJobs
                 return false;
             }
 
-            plan.Enqueue(BotStep.WalkTo("walking to the forge", map, site, BotForges.WaypointRange));
+            plan.Enqueue(BotStep.WalkTo("walking to the forge", map, site, BotForges.WaypointRange).Spread(SpotKind.ForgeAndAnvil));
             return true;
         }
 
         if (FindTradeVendor(brain, bot, spec) is { } shop)
         {
             site = shop.Location;
-            plan.Enqueue(BotStep.WalkTo($"walking to the {shop.GetType().Name.ToLowerInvariant()}'s shop to work", map, shop, 4));
+            plan.Enqueue(BotStep.WalkTo($"walking to the {shop.GetType().Name.ToLowerInvariant()}'s shop to work", map, shop, 4).Spread(SpotKind.Npc));
             return true;
         }
 
         if (FindWaypoint(brain, bot, "Hangout", out site, out _))
         {
-            plan.Enqueue(BotStep.WalkTo("finding a quiet spot to work", map, site, 2));
+            plan.Enqueue(BotStep.WalkTo("finding a quiet spot to work", map, site, 2).Spread(SpotKind.Hangout));
             return true;
         }
 
@@ -816,12 +819,12 @@ public static class BotJobs
         if (house?.Sign is { Deleted: false } sign && sign.Map == map)
         {
             site = sign.Location;
-            plan.Enqueue(BotStep.WalkTo("going home to work", map, site, 3));
+            plan.Enqueue(BotStep.WalkTo("going home to work", map, site, 3).Spread(SpotKind.Home));
             return true;
         }
 
         site = brain.Home;
-        plan.Enqueue(BotStep.WalkTo("going home to work", map, site, 3));
+        plan.Enqueue(BotStep.WalkTo("going home to work", map, site, 3).Spread(SpotKind.Home));
         return true;
     }
 
@@ -909,7 +912,7 @@ public static class BotJobs
             return PlanBuyFirst(brain, bot, plan, BotCrafting.SpecOf(brain.Profile), BotCrafting.AxeTypes, "an axe");
         }
 
-        plan.Enqueue(BotStep.WalkTo("walking to the trees", bot.Map, tree, 2));
+        plan.Enqueue(BotStep.WalkTo("walking to the trees", bot.Map, tree, 2).Spread(SpotKind.Tree));
 
         for (var i = 0; i < cycles; i++)
         {
@@ -1086,13 +1089,22 @@ public static class BotJobs
             brain.Watch?.Add($"chose {brain.DungeonNote}");
         }
 
-        plan.Enqueue(BotStep.WalkTo("travelling to the dungeon", bot.Map, dungeon, 2));
+        plan.Enqueue(BotStep.WalkTo("travelling to the dungeon", bot.Map, dungeon, 2).Spread(SpotKind.Dungeon));
 
         // Through the entrance to where the spawn is; the cycles below then run (and hunt) there.
         if (site?.HasInside == true)
         {
             plan.Enqueue(BotStep.WalkTo("walking into the dungeon", bot.Map, site.Gate, 1));
             plan.Enqueue(BotStep.Do("entering the dungeon", b => BotDungeons.Enter(b, site)));
+
+            // Every bot lands on the teleporter's one destination tile: step off it to a spot of
+            // its own, as a player would. Only once inside: a bot the gate did not take stays put.
+            if (BotConfig.SpotSpread)
+            {
+                var spread = BotStep.WalkTo("finding a spot in the dungeon", site.InsideMap, site.Inside, 2).Spread(SpotKind.Dungeon);
+                spread.OnlyWithin = DungeonLandingTiles;
+                plan.Enqueue(spread);
+            }
         }
 
         for (var i = 0; i < BotConfig.AdventurerCyclesPerTrip; i++)
@@ -1181,7 +1193,7 @@ public static class BotJobs
         }
 
         // Head home afterwards so the next plan starts in town (sell, shop, bank).
-        plan.Enqueue(BotStep.WalkTo("heading back to town", bot.Map, brain.Home, 4));
+        plan.Enqueue(BotStep.WalkTo("heading back to town", bot.Map, brain.Home, 4).Spread(SpotKind.Home));
     }
 
     // =================================================================================
@@ -1241,7 +1253,7 @@ public static class BotJobs
 
         var keep = brain.Profile.GoldReserve / 4;
 
-        plan.Enqueue(BotStep.WalkTo("heading to the mage shop for reagents", bot.Map, vendor, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.WalkTo("heading to the mage shop for reagents", bot.Map, vendor, BotConfig.ShopRange).Spread(SpotKind.Npc));
         plan.Enqueue(BotStep.Do("buying reagents", b =>
         {
             var bought = 0;
@@ -1321,7 +1333,7 @@ public static class BotJobs
 
         var keep = brain.Profile.GoldReserve / 4;
 
-        plan.Enqueue(BotStep.WalkTo("heading to the healer for bandages", bot.Map, vendor, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.WalkTo("heading to the healer for bandages", bot.Map, vendor, BotConfig.ShopRange).Spread(SpotKind.Npc));
         plan.Enqueue(BotStep.Do("buying bandages", b =>
         {
             var need = wanted - b.Backpack.GetAmount(typeof(Bandage));
@@ -1419,13 +1431,19 @@ public static class BotJobs
     /// <summary>Go to a Hangout waypoint (or a random spot near home) and stand around.</summary>
     private static void PlanHangout(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, int minSeconds, int maxSeconds)
     {
-        if (!FindWaypoint(brain, bot, "Hangout", out var spot, out _) && !TryPickStrollSpot(brain, bot, out spot) &&
-            !BotPopulator.TryFindNearestSpot(bot.Map, brain.Home, 3, out spot, bot))
+        var kind = SpotKind.Hangout;
+
+        if (!FindWaypoint(brain, bot, "Hangout", out var spot, out _))
         {
-            spot = brain.Home;
+            kind = SpotKind.Stroll;
+
+            if (!TryPickStrollSpot(brain, bot, out spot) && !BotPopulator.TryFindNearestSpot(bot.Map, brain.Home, 3, out spot, bot))
+            {
+                spot = brain.Home;
+            }
         }
 
-        plan.Enqueue(BotStep.WalkTo("strolling around town", bot.Map, spot, 2));
+        plan.Enqueue(BotStep.WalkTo("strolling around town", bot.Map, spot, 2).Spread(kind));
         var chat = BotStep.Wait("chatting and watching the world go by", Utility.RandomMinMax(minSeconds, maxSeconds) * 1000);
         chat.Social = true;
         plan.Enqueue(chat);
@@ -1498,14 +1516,14 @@ public static class BotJobs
         {
             Predicate<Point3D> both = unsuitable == null ? avoid : p => unsuitable(p) || avoid(p);
 
-            if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), both, out point))
+            if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), both, out point, BotConfig.SpotSpread))
             {
                 allBlocked = false;
                 return true;
             }
         }
 
-        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), unsuitable, out point))
+        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), unsuitable, out point, BotConfig.SpotSpread))
         {
             allBlocked = false;
             return true;
@@ -1571,7 +1589,7 @@ public static class BotJobs
             var shop = shops[index];
             shops.RemoveAt(index);
 
-            plan.Enqueue(BotStep.WalkTo($"browsing {shop.Name}'s shop", bot.Map, shop, BotConfig.ShopRange));
+            plan.Enqueue(BotStep.WalkTo($"browsing {shop.Name}'s shop", bot.Map, shop, BotConfig.ShopRange).Spread(SpotKind.Npc));
             plan.Enqueue(BotStep.Do("shopping", b => BotEconomy.TryBuyFromPlayerVendor(b, shop, brain.Profile)));
             plan.Enqueue(BotStep.Wait("looking over the wares", Utility.RandomMinMax(2, 6) * 1000));
         }
@@ -1603,7 +1621,7 @@ public static class BotJobs
             return false;
         }
 
-        plan.Enqueue(BotStep.WalkTo("taking goods to sell", bot.Map, vendor, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.WalkTo("taking goods to sell", bot.Map, vendor, BotConfig.ShopRange).Spread(SpotKind.Npc));
         plan.Enqueue(BotStep.Do("selling to a vendor", b =>
         {
             var gold = BotEconomy.SellToNpcVendor(b, vendor, filter);
@@ -1615,7 +1633,7 @@ public static class BotJobs
 
         if (banker != null)
         {
-            plan.Enqueue(BotStep.WalkTo("going to the bank", bot.Map, banker, BotConfig.ShopRange));
+            plan.Enqueue(BotStep.WalkTo("going to the bank", bot.Map, banker, BotConfig.ShopRange).Spread(SpotKind.Npc));
         }
 
         plan.Enqueue(BotStep.Do("banking gold", b => BotEconomy.DepositExtraGold(b, keep)));

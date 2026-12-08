@@ -478,7 +478,7 @@ public static class BotAutoWaypoints
     }
 
     /// <summary>Does (x, y) hold a static the real Lumberjacking system chops?</summary>
-    private static bool IsTree(Map map, HarvestDefinition wood, int x, int y)
+    internal static bool IsTree(Map map, HarvestDefinition wood, int x, int y)
     {
         foreach (var tile in map.Tiles.GetStaticTiles(x, y))
         {

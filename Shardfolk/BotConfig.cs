@@ -148,6 +148,19 @@ public static class BotConfig
     public static readonly int IdleWanderTiles = Int("idleWanderTiles", 2);
 
     /// <summary>
+    /// shardfolk.spotSpread: bots at a bank, shop, forge, mine, tree, dungeon, hangout or home
+    /// each pick their own tile around it (BotSpots) and keep it while they use it. false = every
+    /// bot stops on the first tile in range, as before.
+    /// </summary>
+    public static readonly bool SpotSpread = Bool("spotSpread", true);
+
+    /// <summary>shardfolk.spotRingTiles: the farthest (tiles) a spot may be from its bank, shop or waypoint; each kind has its own smaller limit too (README).</summary>
+    public static readonly int SpotRingTiles = Math.Clamp(Int("spotRingTiles", 4), 0, 4);
+
+    /// <summary>shardfolk.spotClaimSeconds: a spot's claim lapses after this long if nothing renews or releases it.</summary>
+    public static readonly int SpotClaimSeconds = Math.Max(10, Int("spotClaimSeconds", 180));
+
+    /// <summary>
     /// shardfolk.idleEmotePercent: chance, in percent, that an idle action is a text emote
     /// (*yawns*), at Chattiness 100; quieter bots emote less in proportion. 0 = no text emotes.
     /// </summary>

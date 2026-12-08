@@ -26,6 +26,9 @@ public enum BotStat
     WalkFinished,
     WalkGiveUp,
     Sidestep,
+    SpotPicked,
+    SpotRingFull,
+    SpotNudged,
     GoalBlocked,
     RescueDeferred,
     RescueDone,
@@ -317,6 +320,11 @@ public static class BotStats
         return $"Stacked: {Stacked} tiles with 2+ bots (watched {StackedWatched}); last {n} min avg {(double)sum / n:F1} (watched {(double)sumWatched / n:F1}), max {max}";
     }
 
+    private static string SpotsLine() =>
+        BotConfig.SpotSpread
+            ? $"Spots: {BotSpots.ClaimCount} claimed, {BotSpots.CachedRings} rings cached; picked {Pair(BotStat.SpotPicked)}, ring full {Pair(BotStat.SpotRingFull)}, moved off a shared tile {Pair(BotStat.SpotNudged)}; no tile since start: {BotSpots.DescribeMisses()}"
+            : "Spots: off (spotSpread false)";
+
     private static void SampleActivity()
     {
         SampleStacking();
@@ -446,6 +454,7 @@ public static class BotStats
         lines.Add($"Activity, last 60 min: {Shares(true)}");
         lines.Add($"Activity, since start: {Shares(false)}");
         lines.Add(StackedLine());
+        lines.Add(SpotsLine());
         lines.Add(
             $"Walks: started {Pair(BotStat.WalkStarted)}, finished {Pair(BotStat.WalkFinished)}, give-ups {Pair(BotStat.WalkGiveUp)}, sidesteps {Pair(BotStat.Sidestep)}, goal blocks {Pair(BotStat.GoalBlocked)}"
         );
@@ -535,7 +544,8 @@ public static class BotStats
             "fast travel {Fast}; chat {Heard} heard, {Answered} answered, LLM {LlmOk} ok/{LlmTimeout} timeout; deaths {Deaths}; " +
             "gold in {GoldIn}, out {GoldOut}; items banked from afar {Banked}, deleted {Deleted}; " +
             "think last minute {Calls} calls, {ThinkMs:F1} ms, busiest second {WorstSecond:F1} ms, slowest {WorstCall:F1} ms; " +
-            "last bots.json save {SaveLoop:F1} ms loop / {SaveWriter:F1} ms writer; stacked {Stacked} tiles (watched {StackedWatched})",
+            "last bots.json save {SaveLoop:F1} ms loop / {SaveWriter:F1} ms writer; stacked {Stacked} tiles (watched {StackedWatched}); " +
+            "spots {Claims} claimed, picked {Picked}, ring full {RingFull}, moved {Nudged}",
             BotManager.BotCount, BotManager.PlayersOnline, LastHour(BotStat.WalkStarted), LastHour(BotStat.WalkGiveUp),
             LastHour(BotStat.RescueDone), LastHour(BotStat.FastTravel), LastHour(BotStat.ChatHeard), LastHour(BotStat.ChatAnswered),
             LastHour(BotStat.LlmOk), LastHour(BotStat.LlmTimeout), LastHour(BotStat.Death),
@@ -543,7 +553,8 @@ public static class BotStats
             LastHour(BotStat.GoldNpcBuys) + LastHour(BotStat.GoldPlayerVendors) + LastHour(BotStat.GoldReviveFees) + LastHour(BotStat.GoldDeeds),
             LastHour(BotStat.ItemsBankedFromAfar), LastHour(BotStat.ItemsDeleted),
             calls, totalUs / 1000.0, worstSecondUs / 1000.0, worstCallUs / 1000.0,
-            saves.Length > 0 ? saves[0].LoopMs : 0, saves.Length > 0 ? saves[0].WriterMs : 0, Stacked, StackedWatched
+            saves.Length > 0 ? saves[0].LoopMs : 0, saves.Length > 0 ? saves[0].WriterMs : 0, Stacked, StackedWatched,
+            BotSpots.ClaimCount, LastHour(BotStat.SpotPicked), LastHour(BotStat.SpotRingFull), LastHour(BotStat.SpotNudged)
         );
     }
 
@@ -618,6 +629,7 @@ public static class BotStats
         }
 
         BotReply.Send(m, $"Avoids: {BotDanger.DescribeOwn(brain.Profile)}");
+        BotReply.Send(m, BotSpots.Describe(brain.Profile.Serial));
 
         if (brain.DungeonNote is { } dungeon)
         {

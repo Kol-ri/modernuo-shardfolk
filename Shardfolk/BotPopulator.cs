@@ -223,6 +223,10 @@ public static class BotPopulator
     /// something transient is tried again without mobiles (Map.CanFit), the surface nearest
     /// <paramref name="preferredZ"/> first.
     /// </summary>
+    /// <summary>Whether a mobile could stand at x, y within <paramref name="band"/> Z of <paramref name="z0"/> if no mobile stood there (BotSpots rings).</summary>
+    internal static bool StandableIgnoringMobiles(Map map, int x, int y, int z0, int band, out int z) =>
+        StandableAt(map, x, y, z0 - band, z0 + band, z0, true, out z);
+
     private static bool StandableAt(Map map, int x, int y, int minZ, int maxZ, int preferredZ, bool ignoreMobiles, out int z)
     {
         if (map.CanSpawnMobile(x, y, minZ, maxZ, false, false, out z, out var reason))

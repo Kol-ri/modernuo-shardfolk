@@ -191,6 +191,10 @@ public sealed class BotBrain
     private bool _playersNear = true;
     private int _skipTicks;
 
+    // The arrival check is moving the bot off a shared tile (StepNudge): steps it may still take.
+    private bool _nudging;
+    private int _nudgeLeft;
+
     /// <summary>Whether a player was within playerNearbyRange at the last check ([BotStats "watched").</summary>
     internal bool PlayersNear => _playersNear;
 
@@ -343,6 +347,7 @@ public sealed class BotBrain
         _huntSkip = null;
         EndFight(Body);
         BotStats.OnBrainStopped(this);
+        BotSpots.Release(Profile.Serial);
         IsControlled = false;
     }
 
@@ -580,6 +585,8 @@ public sealed class BotBrain
         {
             if (_plan.Count == 0)
             {
+                // The plan that used the spot is over.
+                BotSpots.Release(Profile.Serial);
                 BotJobs.PlanNext(this, bot, _plan);
 
                 if (_plan.Count == 0)
@@ -591,6 +598,7 @@ public sealed class BotBrain
             }
 
             _current = _plan.Dequeue();
+            BotSpots.Refresh(Profile.Serial, bot.Map, bot.Location);
             _stepStart = Core.TickCount;
             _nextWorkTick = _stepStart;
             _travelDoneAt = 0;
@@ -879,6 +887,7 @@ public sealed class BotBrain
         _travelDoneAt = 0;
         _idleAnchored = false;
         ResetWalk();
+        BotSpots.Release(Profile.Serial);
     }
 
     // ---- Fights (BotFight) ----------------------------------------------------------
@@ -1082,7 +1091,7 @@ public sealed class BotBrain
 
         if (homeMap != null && (homeMap != map || goal != Home))
         {
-            _plan.Enqueue(BotStep.WalkTo("heading home", homeMap, Home, 4));
+            _plan.Enqueue(BotStep.WalkTo("heading home", homeMap, Home, 4).Spread(SpotKind.Home));
         }
 
         Activity = "running for safety";
@@ -1139,6 +1148,13 @@ public sealed class BotBrain
     {
         var map = step.Map ?? bot.Map;
 
+        if (!_hasWalk && step.OnlyWithin > 0 &&
+            (map != bot.Map || BotEconomy.Distance(bot.Location, step.Target) > step.OnlyWithin))
+        {
+            LogWalk(bot, "skipped (not where the step starts)");
+            return true;
+        }
+
         // Different facet: just move. (Planners don't normally do this.)
         if (map != bot.Map)
         {
@@ -1155,11 +1171,29 @@ public sealed class BotBrain
             return true;
         }
 
+        if (_nudging)
+        {
+            return StepNudge(bot, step);
+        }
+
         if (!_hasWalk)
         {
+            if (!step.SpotPicked)
+            {
+                // Any walk leaves the spot the bot held (a dungeon trip goes on through the gate).
+                step.SpotPicked = true;
+                BotSpots.Release(Profile.Serial);
+
+                if (step.SpotKind != SpotKind.None)
+                {
+                    PickSpot(bot, step, map);
+                }
+            }
+
             BeginWalk(bot, step.Target);
 
-            if (step.TargetMobile != null ? IsTargetBlocked(step.TargetMobile) : IsGoalBlocked(map, step.Target))
+            if (step.TargetMobile != null ? IsTargetBlocked(step.TargetMobile) :
+                IsGoalBlocked(map, step.SpotKind != SpotKind.None ? step.Anchor : step.Target))
             {
                 LogWalk(bot, "blocked (goal recently unreachable)");
                 AbortPlan();
@@ -1172,8 +1206,7 @@ public sealed class BotBrain
 
         if (dist <= step.Range && NearGoalZ(bot, step.Target))
         {
-            Arrived(bot, "arrived");
-            return true;
+            return FinishWalk(bot, step, "arrived");
         }
 
         // Long trip with nobody watching: skip the walk. Wait about as long as walking would
@@ -1282,12 +1315,12 @@ public sealed class BotBrain
         {
             if (CloseEnough(bot, step.Target, step.Range))
             {
-                Arrived(bot, "arrived (close enough)");
-                return true;
+                return FinishWalk(bot, step, "arrived (close enough)");
             }
 
             BotStats.Add(BotStat.WalkGiveUp);
             LogWalk(bot, "gave up (timeout)");
+            RejectSpot(step);
             AbortPlan(); // Took far too long: re-plan from scratch.
             return true;
         }
@@ -1296,18 +1329,17 @@ public sealed class BotBrain
         {
             case WalkResult.Arrived:
                 {
-                    Arrived(bot, "arrived");
-                    return true;
+                    return FinishWalk(bot, step, "arrived");
                 }
             case WalkResult.CloseEnough:
                 {
-                    Arrived(bot, "arrived (close enough)");
-                    return true;
+                    return FinishWalk(bot, step, "arrived (close enough)");
                 }
             case WalkResult.GaveUp:
                 {
                     // Couldn't get there. Don't carry on with later steps (which assume we
                     // arrived) - throw the plan away and let the planner choose again.
+                    RejectSpot(step);
                     AbortPlan();
                     PauseFor(TimeSpan.FromMilliseconds(Utility.RandomMinMax(3000, 5000)));
                     return true;
@@ -1316,6 +1348,145 @@ public sealed class BotBrain
                 {
                     return false;
                 }
+        }
+    }
+
+    // ---- Spots (BotSpots) -----------------------------------------------------------
+
+    // The arrival check moves a bot that shares its tile at most this many steps.
+    private const int MaxNudgeSteps = 2;
+
+    /// <summary>
+    /// The walk starts (the old spot is already given up): with spotSpread on, pick the bot's own tile
+    /// around the step's anchor (an NPC's where it stands now) and walk to that exactly. With no
+    /// free tile the walk is the one made before spots: to the anchor (a free tile near it for a
+    /// mine, tree, dungeon or hangout) within the step's range.
+    /// </summary>
+    private void PickSpot(PlayerMobile bot, BotStep step, Map map)
+    {
+        if (!BotConfig.SpotSpread)
+        {
+            return;
+        }
+
+        if (step.TargetMobile is { Deleted: false } npc && npc.Map == map)
+        {
+            step.Anchor = npc.Location;
+            step.Target = npc.Location;
+        }
+
+        if (BotSpots.TryPick(map, step.Anchor, step.SpotKind, Profile.Serial, bot, null, out var spot, out var face))
+        {
+            step.Target = spot;
+            step.RangeBefore = step.Range;
+            step.Range = 0;
+            step.HasSpot = true;
+            step.Face = face;
+            BotStats.Add(BotStat.SpotPicked);
+            Watch?.Add($"spot {spot} ({step.SpotKind}, {BotEconomy.Distance(spot, step.Anchor)} from {step.Anchor})");
+            return;
+        }
+
+        BotStats.Add(BotStat.SpotRingFull);
+
+        if (step.SpotKind is SpotKind.Mine or SpotKind.Tree or SpotKind.Dungeon or SpotKind.Hangout &&
+            BotPopulator.TryFindSpot(map, step.Anchor.X, step.Anchor.Y, step.Anchor.Z, 2, out var near))
+        {
+            step.Target = near;
+        }
+
+        Watch?.Add($"no free spot around {step.Anchor} ({step.SpotKind}): to {step.Target}, range {step.Range}");
+    }
+
+    /// <summary>
+    /// The walk is over. A bot that shares its tile with another mobile first moves to a free
+    /// spot at most MaxNudgeSteps away (once per walk); then it faces what it came for.
+    /// Returns true when the step is over.
+    /// </summary>
+    private bool FinishWalk(PlayerMobile bot, BotStep step, string result)
+    {
+        if (step.HasSpot && !step.Nudged && BotSpots.MobileOn(bot.Map, bot.Location, bot) && TryStartNudge(bot, step))
+        {
+            return false;
+        }
+
+        Arrived(bot, result);
+        FaceSpot(bot, step);
+        return true;
+    }
+
+    private bool TryStartNudge(PlayerMobile bot, BotStep step)
+    {
+        step.Nudged = true;
+        var from = bot.Location;
+
+        if (!BotSpots.TryPick(
+                bot.Map, step.Anchor, step.SpotKind, Profile.Serial, bot,
+                t => (t.X != from.X || t.Y != from.Y) && BotEconomy.Distance(t, from) <= MaxNudgeSteps &&
+                     Math.Abs(t.Z - from.Z) <= ArriveZ,
+                out var spot, out var face
+            ))
+        {
+            return false;
+        }
+
+        step.Target = spot;
+        step.Face = face;
+        _nudging = true;
+        _nudgeLeft = MaxNudgeSteps;
+        BotStats.Add(BotStat.SpotNudged);
+        LogWalk(bot, $"tile shared, moving to {spot}");
+        return true;
+    }
+
+    // One step a think toward the new spot, at most MaxNudgeSteps; then the walk is over.
+    private bool StepNudge(PlayerMobile bot, BotStep step)
+    {
+        if (bot.Location != step.Target && _nudgeLeft-- > 0)
+        {
+            var d = bot.GetDirectionTo(step.Target) & Direction.Mask;
+
+            if (Movement.Movement.CheckMovement(bot, bot.Map, bot.Location, d, out _))
+            {
+                // Move only steps when the bot already faces that way; otherwise it just turns.
+                bot.Direction = d;
+
+                if (bot.Move(d) && bot.Location != step.Target && _nudgeLeft > 0)
+                {
+                    return false;
+                }
+            }
+        }
+
+        _nudging = false;
+        Arrived(bot, bot.Location == step.Target ? "arrived (moved to a free spot)" : "arrived (spot taken)");
+        FaceSpot(bot, step);
+        return true;
+    }
+
+    /// <summary>Turns the bot to what it came for: the NPC where it stands now, or the rock, tree or forge.</summary>
+    private static void FaceSpot(PlayerMobile bot, BotStep step)
+    {
+        if (!step.HasSpot)
+        {
+            return;
+        }
+
+        var face = step.TargetMobile is { Deleted: false } npc && npc.Map == bot.Map ? npc.Location : step.Face;
+
+        if (face.X != bot.X || face.Y != bot.Y)
+        {
+            bot.Direction = bot.GetDirectionTo(face) & Direction.Mask;
+        }
+    }
+
+    // A walk to a spot failed: leave that tile out of the ring until it is rebuilt, so the next
+    // pick (the same hash order) does not choose it again.
+    private void RejectSpot(BotStep step)
+    {
+        if (step.HasSpot && (step.Map ?? Body?.Map) is { } map)
+        {
+            BotSpots.Reject(map, step.Anchor, step.SpotKind, step.Target);
         }
     }
 
@@ -1349,6 +1520,7 @@ public sealed class BotBrain
         _walkedSinceSeen = false;
         _escapingSight = false;
         _legsSinceCheck = 0;
+        _nudging = false;
         ClearRoute();
         _routeTried = false;
         _routeGiveUps = 0;
@@ -1382,6 +1554,31 @@ public sealed class BotBrain
             bot.MoveToWorld(near, map);
             StartWalkingIn(bot, "out of sight of the goal, walking in");
             return false;
+        }
+
+        if (step.HasSpot)
+        {
+            // Its own spot, or another free one around the anchor if a mobile stands there now.
+            if (!BotSpots.IsFree(map, step.Target, Profile.Serial, bot) &&
+                BotSpots.TryPick(map, step.Anchor, step.SpotKind, Profile.Serial, bot, null, out var other, out var otherFace))
+            {
+                step.Target = other;
+                step.Face = otherFace;
+            }
+
+            if (BotSpots.IsFree(map, step.Target, Profile.Serial, bot))
+            {
+                bot.MoveToWorld(step.Target, map);
+                Arrived(bot, "arrived (fast travel, own spot)");
+                FaceSpot(bot, step);
+                return true;
+            }
+
+            // Every tile of the ring is taken: placed as before spots, around the anchor.
+            BotSpots.Release(Profile.Serial);
+            step.HasSpot = false;
+            step.Target = step.Anchor;
+            step.Range = step.RangeBefore;
         }
 
         var result = "arrived (fast travel)";
@@ -2620,7 +2817,12 @@ public sealed class BotBrain
         bot.Direction = (Direction)(((int)(bot.Direction & Direction.Mask) + 1 + Utility.Random(7)) & 7);
     }
 
-    /// <summary>Steps one tile in a random direction that stays within idleWanderTiles of the wait's start and changes Z by at most IdleMaxStepZ.</summary>
+    /// <summary>
+    /// Steps one tile in a random direction that stays within idleWanderTiles of the wait's start
+    /// and changes Z by at most IdleMaxStepZ. With spotSpread on, only onto a tile no mobile
+    /// stands on and no other bot has claimed, and for a bot holding a spot only within its
+    /// ring; the claim moves with it.
+    /// </summary>
     private bool TryShuffle(PlayerMobile bot)
     {
         var map = bot.Map;
@@ -2630,6 +2832,9 @@ public sealed class BotBrain
             return false;
         }
 
+        var spread = BotConfig.SpotSpread;
+        var serial = Profile.Serial;
+        var holds = spread && BotSpots.TryGetHeld(serial, out var held) && held.Map == map ? held : default;
         var first = Utility.Random(8);
 
         for (var i = 0; i < 8; i++)
@@ -2646,11 +2851,24 @@ public sealed class BotBrain
                 continue;
             }
 
+            var to = new Point3D(x, y, z);
+
+            if (spread && (!BotSpots.IsFree(map, to, serial, bot) ||
+                           holds.Map != null && !BotSpots.InRing(map, holds.Anchor, holds.Kind, to)))
+            {
+                continue;
+            }
+
             // Move only steps when the bot already faces that way; otherwise it just turns.
             bot.Direction = d;
 
             if (bot.Move(d))
             {
+                if (holds.Map != null)
+                {
+                    BotSpots.Claim(serial, map, bot.Location, holds.Anchor, holds.Kind);
+                }
+
                 return true;
             }
         }
