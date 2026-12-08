@@ -1019,7 +1019,7 @@ public static class BotOutfits
         var type = Types[typeName];
         brain.OutfitWaitReason = null;
 
-        plan.Enqueue(BotStep.WalkTo($"heading to {vendor.Name} for better gear", bot.Map, vendor, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.WalkTo($"heading to {vendor.Name} for better gear", bot.Map, vendor, BotConfig.ShopRange).Spread(SpotKind.Npc));
         plan.Enqueue(BotStep.Do("buying better gear", b => BuyAndWear(brain, b, vendor, typeName, type)));
         return true;
     }

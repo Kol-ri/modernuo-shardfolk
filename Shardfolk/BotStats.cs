@@ -4,7 +4,8 @@
 //  Counters for [BotStats: what the bots did over the last 60 minutes and since start-up
 //  (or the last [BotStats reset). Each counter is a plain long, bumped on the game loop where
 //  the event already happens; the last hour is kept as 60 one-minute rows. Once a minute every
-//  brain's state (walking, working, ...) is sampled, which gives the activity shares.
+//  brain's state (walking, working, ...) is sampled, which gives the activity shares, and
+//  the tiles where two or more live bots stand are counted ("Stacked").
 //
 //  COMMANDS (GameMaster+)
 //    [BotStats [reset]            Show the counters, or clear them
@@ -25,6 +26,9 @@ public enum BotStat
     WalkFinished,
     WalkGiveUp,
     Sidestep,
+    SpotPicked,
+    SpotRingFull,
+    SpotNudged,
     GoalBlocked,
     RescueDeferred,
     RescueDone,
@@ -217,6 +221,9 @@ public static class BotStats
         Array.Clear(_total);
         Array.Clear(_minutes);
         Array.Fill(_minuteOf, long.MinValue);
+        Array.Clear(_stacked);
+        Array.Clear(_stackedWatched);
+        _stackSamples = 0;
         _since = DateTime.UtcNow;
         ResetCrafters();
         BotDanger.ResetStats();
@@ -233,8 +240,95 @@ public static class BotStats
         _saves = next;
     }
 
+    // ---- Stacking -------------------------------------------------------------------
+    // Once a minute, one pass over the bots: tiles where two or more live bots stand. A tile is
+    // "watched" when a player is near any bot on it.
+
+    private static readonly Dictionary<(Map Map, Point3D Tile), (int Bots, bool Watched)> _tiles = new();
+
+    // The last WindowMinutes samples, as a ring: stacked tiles and watched stacked tiles.
+    private static readonly int[] _stacked = new int[WindowMinutes];
+    private static readonly int[] _stackedWatched = new int[WindowMinutes];
+    private static int _stackSamples;
+
+    /// <summary>The last sample: tiles with 2+ live bots.</summary>
+    public static int Stacked { get; private set; }
+
+    /// <summary>The last sample: stacked tiles a player is near.</summary>
+    public static int StackedWatched { get; private set; }
+
+    private static void SampleStacking()
+    {
+        foreach (var brain in BotManager.AllBrains)
+        {
+            if (brain.Body is not { Deleted: false, Alive: true } bot || bot.Map == null || bot.Map == Map.Internal)
+            {
+                continue;
+            }
+
+            var key = (bot.Map, bot.Location);
+            _tiles.TryGetValue(key, out var t);
+            _tiles[key] = (t.Bots + 1, t.Watched || brain.PlayersNear);
+        }
+
+        var stacked = 0;
+        var watched = 0;
+
+        foreach (var (_, t) in _tiles)
+        {
+            if (t.Bots >= 2)
+            {
+                stacked++;
+
+                if (t.Watched)
+                {
+                    watched++;
+                }
+            }
+        }
+
+        _tiles.Clear();
+
+        Stacked = stacked;
+        StackedWatched = watched;
+        var row = _stackSamples % WindowMinutes;
+        _stacked[row] = stacked;
+        _stackedWatched[row] = watched;
+        _stackSamples++;
+    }
+
+    private static string StackedLine()
+    {
+        var n = Math.Min(_stackSamples, WindowMinutes);
+
+        if (n == 0)
+        {
+            return "Stacked: no samples yet";
+        }
+
+        long sum = 0;
+        long sumWatched = 0;
+        var max = 0;
+
+        for (var i = 0; i < n; i++)
+        {
+            sum += _stacked[i];
+            sumWatched += _stackedWatched[i];
+            max = Math.Max(max, _stacked[i]);
+        }
+
+        return $"Stacked: {Stacked} tiles with 2+ bots (watched {StackedWatched}); last {n} min avg {(double)sum / n:F1} (watched {(double)sumWatched / n:F1}), max {max}";
+    }
+
+    private static string SpotsLine() =>
+        BotConfig.SpotSpread
+            ? $"Spots: {BotSpots.ClaimCount} claimed, {BotSpots.CachedRings} rings cached; picked {Pair(BotStat.SpotPicked)}, ring full {Pair(BotStat.SpotRingFull)}, moved off a shared tile {Pair(BotStat.SpotNudged)}; no tile since start: {BotSpots.DescribeMisses()}"
+            : "Spots: off (spotSpread false)";
+
     private static void SampleActivity()
     {
+        SampleStacking();
+
         foreach (var brain in BotManager.AllBrains)
         {
             Add(
@@ -359,6 +453,8 @@ public static class BotStats
         lines.Add($"Bots: {BotManager.BotCount} ({FacetCounts()}); players online {BotManager.PlayersOnline}");
         lines.Add($"Activity, last 60 min: {Shares(true)}");
         lines.Add($"Activity, since start: {Shares(false)}");
+        lines.Add(StackedLine());
+        lines.Add(SpotsLine());
         lines.Add(
             $"Walks: started {Pair(BotStat.WalkStarted)}, finished {Pair(BotStat.WalkFinished)}, give-ups {Pair(BotStat.WalkGiveUp)}, sidesteps {Pair(BotStat.Sidestep)}, goal blocks {Pair(BotStat.GoalBlocked)}"
         );
@@ -448,7 +544,8 @@ public static class BotStats
             "fast travel {Fast}; chat {Heard} heard, {Answered} answered, LLM {LlmOk} ok/{LlmTimeout} timeout; deaths {Deaths}; " +
             "gold in {GoldIn}, out {GoldOut}; items banked from afar {Banked}, deleted {Deleted}; " +
             "think last minute {Calls} calls, {ThinkMs:F1} ms, busiest second {WorstSecond:F1} ms, slowest {WorstCall:F1} ms; " +
-            "last bots.json save {SaveLoop:F1} ms loop / {SaveWriter:F1} ms writer",
+            "last bots.json save {SaveLoop:F1} ms loop / {SaveWriter:F1} ms writer; stacked {Stacked} tiles (watched {StackedWatched}); " +
+            "spots {Claims} claimed, picked {Picked}, ring full {RingFull}, moved {Nudged}",
             BotManager.BotCount, BotManager.PlayersOnline, LastHour(BotStat.WalkStarted), LastHour(BotStat.WalkGiveUp),
             LastHour(BotStat.RescueDone), LastHour(BotStat.FastTravel), LastHour(BotStat.ChatHeard), LastHour(BotStat.ChatAnswered),
             LastHour(BotStat.LlmOk), LastHour(BotStat.LlmTimeout), LastHour(BotStat.Death),
@@ -456,7 +553,8 @@ public static class BotStats
             LastHour(BotStat.GoldNpcBuys) + LastHour(BotStat.GoldPlayerVendors) + LastHour(BotStat.GoldReviveFees) + LastHour(BotStat.GoldDeeds),
             LastHour(BotStat.ItemsBankedFromAfar), LastHour(BotStat.ItemsDeleted),
             calls, totalUs / 1000.0, worstSecondUs / 1000.0, worstCallUs / 1000.0,
-            saves.Length > 0 ? saves[0].LoopMs : 0, saves.Length > 0 ? saves[0].WriterMs : 0
+            saves.Length > 0 ? saves[0].LoopMs : 0, saves.Length > 0 ? saves[0].WriterMs : 0, Stacked, StackedWatched,
+            BotSpots.ClaimCount, LastHour(BotStat.SpotPicked), LastHour(BotStat.SpotRingFull), LastHour(BotStat.SpotNudged)
         );
     }
 
@@ -531,6 +629,7 @@ public static class BotStats
         }
 
         BotReply.Send(m, $"Avoids: {BotDanger.DescribeOwn(brain.Profile)}");
+        BotReply.Send(m, BotSpots.Describe(brain.Profile.Serial));
 
         if (brain.DungeonNote is { } dungeon)
         {

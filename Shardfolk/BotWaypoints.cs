@@ -191,9 +191,12 @@ public static class BotWaypoints
     /// As above; waypoints <paramref name="unusable"/> matches (ones this bot can never use, such
     /// as a forge with no anvil for a smith) count as missing. Unlike excluded ones they do not
     /// hold the town's place, so a usable waypoint a little further away is still chosen.
+    /// <paramref name="exact"/>: the waypoint itself, not a free tile near it (the walk picks a
+    /// spot around it, BotSpots).
     /// </summary>
     public static bool TryFind(
-        string kind, Map map, Point3D near, Predicate<Point3D> exclude, Predicate<Point3D> unusable, out Point3D point
+        string kind, Map map, Point3D near, Predicate<Point3D> exclude, Predicate<Point3D> unusable, out Point3D point,
+        bool exact = false
     )
     {
         var candidates = new List<(int Dist, int Raw, Waypoint Wp)>();
@@ -268,7 +271,7 @@ public static class BotWaypoints
         // Spread bots out a little around the waypoint. Not at a forge: its waypoint is within
         // BotForges.WaypointRange of the forge and the walk ends within that of the waypoint, so
         // any spread could leave the bot out of reach (the walk range spreads them instead).
-        if (kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) ||
+        if (exact || kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) ||
             !BotPopulator.TryFindSpot(map, pick.X, pick.Y, pick.Z, 2, out point))
         {
             point = pick.Location;
@@ -340,6 +343,7 @@ public static class BotWaypoints
         }
 
         Save();
+        BotSpots.ClearCache();
         BotReply.Send(from, 66, $"Removed {toRemove.Count} waypoints and limited {narrowed} to the facet where they work. {All.Count} left.");
     }
 

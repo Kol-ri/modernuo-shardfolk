@@ -45,6 +45,32 @@ public sealed class BotStep
     /// <summary>The NPC this walk goes to, if any. A give-up blocks the NPC itself, since it wanders.</summary>
     public Mobile TargetMobile;
 
+    /// <summary>
+    /// With spotSpread on, what the walk's spot is for (BotSpots): when the walk starts the bot
+    /// picks its own tile around <see cref="Anchor"/>, and walks to that with range 0. None = an
+    /// ordinary walk to <see cref="Target"/>.
+    /// </summary>
+    public SpotKind SpotKind;
+
+    /// <summary>The waypoint or NPC the action at the end of the walk uses (an NPC's is read again when the walk starts).</summary>
+    public Point3D Anchor;
+
+    /// <summary>Set when the walk starts: a spot was picked, and <see cref="Target"/> is that spot.</summary>
+    public bool HasSpot;
+
+    /// <summary>What the bot faces on arrival at its spot: the anchor, or the rock, tree or forge it works.</summary>
+    public Point3D Face;
+
+    // Set when the walk starts and when the arrival check has moved the bot once.
+    internal bool SpotPicked;
+    internal bool Nudged;
+
+    // The step's own range, for the walk made without a spot when the ring turns out full.
+    internal int RangeBefore;
+
+    /// <summary>If above 0, the walk happens only when the bot already stands within this many tiles of <see cref="Target"/> on <see cref="Map"/>; otherwise the step is skipped.</summary>
+    public int OnlyWithin;
+
     // Work / Wait
     public int DurationMs;
     public int TickMs = 2500;                // How often OnTick runs during Work
@@ -80,6 +106,17 @@ public sealed class BotStep
             Kind = StepKind.Walk, Description = description, Map = map, Target = target.Location, Range = range,
             TargetMobile = target
         };
+
+    /// <summary>
+    /// This walk ends on a spot of its own around its target (BotSpots), when spotSpread is on;
+    /// the walk's target becomes the anchor, and its range the fallback when the ring is full.
+    /// </summary>
+    public BotStep Spread(SpotKind kind)
+    {
+        SpotKind = kind;
+        Anchor = Target;
+        return this;
+    }
 
     public static BotStep Work(string description, int durationMs, Action<PlayerMobile> onTick, Action<PlayerMobile> onFinish) =>
         new() { Kind = StepKind.Work, Description = description, DurationMs = durationMs, OnTick = onTick, Action = onFinish };

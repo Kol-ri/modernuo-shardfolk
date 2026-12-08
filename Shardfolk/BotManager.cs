@@ -1545,6 +1545,7 @@ public static class BotManager
 
         Brains.Remove(serial);
         Profiles.Remove(brain.Profile);
+        BotSpots.Release(serial);
         SaveProfiles();
         logger.Information(
             "Shardfolk: {Name} ({Serial}): body deleted outside [BotDelete; bot and profile removed",
