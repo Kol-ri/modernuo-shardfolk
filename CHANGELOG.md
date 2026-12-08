@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.4.0 (2026-12-08)
+
 - Combat and danger. Attacked fighters (adventurers, mages, anyone holding a real weapon)
   fight back with ModernUO's own combat, bandages and healing spells; non-fighters, fighters
   at or below `fleeHealthPercent` and fighters attacked by something rated at or above
