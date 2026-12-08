@@ -531,6 +531,11 @@ public static class BotStats
         }
 
         BotReply.Send(m, $"Avoids: {BotDanger.DescribeOwn(brain.Profile)}");
+
+        if (brain.DungeonNote is { } dungeon)
+        {
+            BotReply.Send(m, $"Last dungeon: {dungeon}");
+        }
     }
 
     /// <summary>Starts recording <paramref name="brain"/>'s decisions, ending any other watch ([BotWatch, [Bots).</summary>

@@ -729,6 +729,12 @@ public sealed class BotFight
         var home = _brain.Home;
         var homeHere = _brain.Profile.HomeMap.Equals(map.Name, StringComparison.OrdinalIgnoreCase);
 
+        // Inside a dungeon reached by teleporter, town is no walk away: run for the way out.
+        if (BotDungeons.SiteInside(map, bot.Location) is { } site)
+        {
+            return site.ExitGate != Point3D.Zero ? site.ExitGate : site.Inside;
+        }
+
         Point3D goal;
         var found = false;
 

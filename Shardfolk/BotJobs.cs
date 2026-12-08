@@ -1064,7 +1064,22 @@ public static class BotJobs
             }
         }
 
+        var site = BotDungeons.SiteNear(bot.Map, dungeon);
+
+        if (site != null)
+        {
+            brain.DungeonNote = BotDungeons.Describe(bot, site);
+            brain.Watch?.Add($"chose {brain.DungeonNote}");
+        }
+
         plan.Enqueue(BotStep.WalkTo("travelling to the dungeon", bot.Map, dungeon, 2));
+
+        // Through the entrance to where the spawn is; the cycles below then run (and hunt) there.
+        if (site?.HasInside == true)
+        {
+            plan.Enqueue(BotStep.WalkTo("walking into the dungeon", bot.Map, site.Gate, 1));
+            plan.Enqueue(BotStep.Do("entering the dungeon", b => BotDungeons.Enter(b, site)));
+        }
 
         for (var i = 0; i < BotConfig.AdventurerCyclesPerTrip; i++)
         {
@@ -1086,15 +1101,24 @@ public static class BotJobs
                         scan = new HuntScan();
 
                         var huntBrain = BotManager.GetBrain(b);
+                        var anchor = site?.HasInside == true && b.Map == site.InsideMap && b.InRange(site.Inside, BotDungeons.SpawnRange)
+                            ? site.Inside
+                            : dungeon;
 
-                        if (BotFight.FindHuntTarget(b, dungeon, huntBrain, ref scan) is { } prey)
+                        if (BotFight.FindHuntTarget(b, anchor, huntBrain, ref scan) is { } prey)
                         {
                             couldHunt = true;
 
-                            if (huntBrain?.StartHunt(b, prey, dungeon) == true)
+                            if (huntBrain?.StartHunt(b, prey, anchor) == true)
                             {
                                 return;
                             }
+                        }
+                        else
+                        {
+                            // Swinging at air in front of a player: pass the time like one instead.
+                            huntBrain?.IdleNow(b);
+                            return;
                         }
                     }
 
@@ -1130,6 +1154,16 @@ public static class BotJobs
                     }
                 }
             ));
+        }
+
+        if (site?.HasInside == true)
+        {
+            if (site.ExitGate != Point3D.Zero)
+            {
+                plan.Enqueue(BotStep.WalkTo("walking out of the dungeon", site.InsideMap, site.ExitGate, 1));
+            }
+
+            plan.Enqueue(BotStep.Do("leaving the dungeon", b => BotDungeons.Leave(b, site)));
         }
 
         // Head home afterwards so the next plan starts in town (sell, shop, bank).

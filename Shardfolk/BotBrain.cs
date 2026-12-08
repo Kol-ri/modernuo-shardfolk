@@ -946,6 +946,12 @@ public sealed class BotBrain
     private long _huntSkipUntil;
     private const int HuntSkipMs = 120_000;
 
+    /// <summary>The bot's power against the dungeon it last chose ([BotWatch).</summary>
+    internal string DungeonNote { get; set; }
+
+    /// <summary>A small idle-life action now and then, for a watched bot with nothing to do in its work step.</summary>
+    internal void IdleNow(PlayerMobile bot) => IdleLife(bot, false);
+
     internal void GiveUpOnHunt(Mobile m)
     {
         _huntSkip = m;
