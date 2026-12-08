@@ -182,6 +182,9 @@ public sealed class BotBrain
     // The memory note of the last death (BotDanger), kept until the bot is revived.
     private string _deathNote;
 
+    /// <summary>The memory note it will keep once revived, while it is a ghost; else null.</summary>
+    internal string PendingDeathNote => _deathNote;
+
     /// <summary>When the bot died (wall clock, as Item.Created), until it is seen alive again.</summary>
     private DateTime _diedAt;
 
@@ -894,7 +897,10 @@ public sealed class BotBrain
 
         if (_fight == null)
         {
-            if (!BotConfig.SelfDefence || !hurt && (bot.Aggressors.Count == 0 || BotFight.CurrentAttacker(bot) == null))
+            var attacked = BotConfig.SelfDefence && (hurt || bot.Aggressors.Count > 0 && BotFight.CurrentAttacker(bot) != null);
+
+            // Nobody attacking: a corpse it has looting rights to comes first (BotLoot), wherever it is.
+            if (!attacked && (_kills == null || !TryLootKill(bot)))
             {
                 return false;
             }
@@ -904,7 +910,7 @@ public sealed class BotBrain
                 CancelFastTravel(bot);
             }
 
-            _fight = BotFight.Defend(this, bot);
+            _fight ??= BotFight.Defend(this, bot);
             _playersNear = true;
         }
 
@@ -934,16 +940,23 @@ public sealed class BotBrain
         return true;
     }
 
-    // Corpses of the bot's own kills, waiting for their looting rights to lapse. Few, and short-lived.
+    // Corpses this bot has looting rights to (BotLoot), waiting to be looted. Few, and short-lived.
     private List<Corpse> _kills;
     private const int MaxKillsRemembered = 4;
     private const int KillLootRange = 12;
 
-    /// <summary>Remembers the corpse of a creature this bot killed, to loot it later.</summary>
+    /// <summary>A creature died and this bot has looting rights to its corpse (BotLoot).</summary>
     internal void AddKill(Corpse corpse)
     {
         _kills ??= new List<Corpse>();
+
+        if (_kills.Contains(corpse))
+        {
+            return;
+        }
+
         _kills.Add(corpse);
+        Watch?.Add($"has looting rights to {corpse.Name ?? "a corpse"}");
 
         if (_kills.Count > MaxKillsRemembered)
         {
@@ -952,32 +965,26 @@ public sealed class BotBrain
     }
 
     /// <summary>
-    /// If one of the bot's kills nearby can now be looted without a criminal act (its looting
-    /// rights have lapsed), starts walking over to loot it. Kills that are gone, far, or on
-    /// another map are forgotten. True if it started.
+    /// The newest corpse this bot may loot now, taken off the list; or null. Corpses
+    /// that are gone, far, on another map, or that a real player has looting rights to are forgotten.
     /// </summary>
-    internal bool TryLootKill(PlayerMobile bot)
+    internal Corpse TakeKill(PlayerMobile bot)
     {
-        if (_kills == null || _fight != null || IsControlled)
+        if (_kills == null)
         {
-            return false;
+            return null;
         }
 
-        for (var i = _kills.Count - 1; i >= 0; i--)
+        Corpse found = null;
+
+        for (var i = _kills.Count - 1; i >= 0 && found == null; i--)
         {
             var c = _kills[i];
+            _kills.RemoveAt(i);
 
-            if (c.Deleted || c.Map != bot.Map || !bot.InRange(c.GetWorldLocation(), KillLootRange))
+            if (!c.Deleted && c.Map == bot.Map && bot.InRange(c.GetWorldLocation(), KillLootRange) && !BotLoot.PlayerHasRights(c))
             {
-                _kills.RemoveAt(i);
-                continue;
-            }
-
-            if (!c.IsCriminalAction(bot))
-            {
-                _kills.RemoveAt(i);
-                _fight = BotFight.Loot(this, bot, c);
-                return true;
+                found = c;
             }
         }
 
@@ -986,7 +993,19 @@ public sealed class BotBrain
             _kills = null;
         }
 
-        return false;
+        return found;
+    }
+
+    /// <summary>If the bot has a corpse to loot nearby, starts walking over to loot it. True if it started.</summary>
+    internal bool TryLootKill(PlayerMobile bot)
+    {
+        if (_kills == null || _fight != null || IsControlled || !bot.Alive || TakeKill(bot) is not { } corpse)
+        {
+            return false;
+        }
+
+        _fight = BotFight.Loot(this, bot, corpse);
+        return true;
     }
 
     /// <summary>The fight is over: weapons down, and the step it interrupted carries on.</summary>
@@ -2465,6 +2484,28 @@ public sealed class BotBrain
     }
 
     /// <summary>Is a real player (one with a client) within <paramref name="range"/> tiles of this spot?</summary>
+    /// <summary>
+    /// Is a player character (not staff) within sight of this spot? Watched hunting starts only
+    /// for one: staff checking on a bot do not set it fighting.
+    /// </summary>
+    internal static bool PlayerCharacterSees(Map map, Point3D location)
+    {
+        if (map == null || map == Map.Internal)
+        {
+            return false;
+        }
+
+        foreach (var m in BotManager.OnlinePlayers)
+        {
+            if (m.AccessLevel == AccessLevel.Player && InRangeOnline(m, map, location, BotConfig.PlayerSightRange))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool PlayersWithin(Map map, Point3D location, int range)
     {
         if (map == null || map == Map.Internal)

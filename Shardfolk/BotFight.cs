@@ -12,10 +12,10 @@
 //            (running) to safety, a guarded home or town; when that is far, toward the dungeon
 //            entrance. Once nobody sees the bot, its normal walk travels the rest.
 //    Hunt    A watched adventurer at a Dungeon waypoint fights a real creature nobody else
-//            is fighting (BotCombat.IsFairTarget). Its kill is remembered and looted (gold and
-//            gems) once the looting right lapses: ModernUO gives creature-corpse looting rights
-//            only to mobiles with the Player flag, which bots lack, so for MonsterLootRightSacrifice
-//            (2 minutes) taking from it would be a criminal act.
+//            is fighting (BotCombat.IsFairTarget).
+//    Loot    A creature died and the bot has looting rights to it, by ModernUO's rule as if it
+//            were a player (BotLoot): it walks over at once and takes the gold and gems, then
+//            carries on. Never a corpse a real player has rights to.
 //
 //  In every kind it bandages itself (real bandages) and a caster heals itself; in a guarded
 //  region it shouts "Guards!" and calls them once per fight when a criminal or monster attacks.
@@ -117,18 +117,12 @@ public sealed class BotFight
     /// <summary>Something hurt or attacked the bot: a fight to defend itself (or flee).</summary>
     internal static BotFight Defend(BotBrain brain, PlayerMobile bot) => new(brain, bot, BotFightKind.Defend);
 
-    /// <summary>Walks to the corpse of an earlier kill and loots it (BotBrain.TryLootKill).</summary>
+    /// <summary>Walks to a corpse the bot has looting rights to and loots it (BotBrain.TryLootKill).</summary>
     internal static BotFight Loot(BotBrain brain, PlayerMobile bot, Corpse corpse)
     {
-        brain.Watch?.Add("going to loot a kill");
-        brain.SetActivity("looting a kill");
-
-        return new BotFight(brain, bot, BotFightKind.Hunt)
-        {
-            _loot = corpse,
-            _lootUntil = Core.TickCount + LootTimeoutMs,
-            _huntAnchor = bot.Location
-        };
+        var fight = new BotFight(brain, bot, BotFightKind.Hunt) { _huntAnchor = bot.Location };
+        fight.StartLoot(corpse);
+        return fight;
     }
 
     /// <summary>A hunt of <paramref name="target"/>, started by a watched adventurer's dungeon work.</summary>
@@ -246,6 +240,19 @@ public sealed class BotFight
 
         SelfCare(bot, Kind == BotFightKind.Flee);
 
+        if (_loot != null && Kind != BotFightKind.Flee)
+        {
+            if (attacker == null)
+            {
+                return TickLoot(bot);
+            }
+
+            // Attacked while looting: the corpse waits, the fight comes first.
+            _brain.AddKill(_loot);
+            _loot = null;
+            Kind = BotFightKind.Defend;
+        }
+
         switch (Kind)
         {
             case BotFightKind.Flee:
@@ -307,11 +314,6 @@ public sealed class BotFight
 
     private FightTick Hunt(PlayerMobile bot)
     {
-        if (_loot != null)
-        {
-            return TickLoot(bot);
-        }
-
         var foe = _foe;
 
         if (foe == null || foe.Deleted || !foe.Alive)
@@ -337,56 +339,56 @@ public sealed class BotFight
         return FightTick.Busy;
     }
 
-    /// <summary>The foe is no longer fighting: if it died, loot its corpse (creatures only).</summary>
+    /// <summary>
+    /// The foe is no longer fighting. If it died and the bot has looting rights to its corpse
+    /// (BotLoot noted it at the death), the fight goes straight on to looting it.
+    /// </summary>
     private FightTick FoeGone(PlayerMobile bot)
     {
         var foe = _foe;
 
         BotCombat.Disengage(bot);
 
-        if (foe is BaseCreature && (foe.Deleted || !foe.Alive) && FindCorpse(bot, foe) is { } corpse)
+        if (foe is BaseCreature && (foe.Deleted || !foe.Alive))
         {
-            if (Kind == BotFightKind.Hunt)
+            if (foe.LastKiller == bot)
             {
-                BotStats.Add(BotStat.HuntKill);
+                _brain.Watch?.Add($"killed {BotCombat.Describe(foe)}");
+
+                if (Kind == BotFightKind.Hunt)
+                {
+                    BotStats.Add(BotStat.HuntKill);
+                }
             }
 
-            // Looting rights to a creature's corpse go only to mobiles with the Player flag, which
-            // bots lack: like anyone without rights, the bot loots once they lapse (BotBrain.TryLootKill).
-            _brain.Watch?.Add($"killed {BotCombat.Describe(foe)}; its corpse is lootable from {corpse.TimeOfDeath + Corpse.MonsterLootRightSacrifice:HH:mm:ss}");
-            _brain.AddKill(corpse);
+            if (_brain.TakeKill(bot) is { } corpse)
+            {
+                StartLoot(corpse);
+                return TickLoot(bot);
+            }
         }
 
         return FightTick.Done;
     }
 
-    /// <summary>The corpse of <paramref name="foe"/> near where it fell, if the bot killed it.</summary>
-    private static Corpse FindCorpse(PlayerMobile bot, Mobile foe)
+    private void StartLoot(Corpse corpse)
     {
-        var map = bot.Map;
-
-        if (map == null || map == Map.Internal || foe.LastKiller != bot)
-        {
-            return null;
-        }
-
-        foreach (var c in map.GetItemsInRange<Corpse>(foe.Location, 3))
-        {
-            if (c.Owner == foe && !c.Deleted)
-            {
-                return c;
-            }
-        }
-
-        return null;
+        _loot = corpse;
+        _lootUntil = Core.TickCount + LootTimeoutMs;
+        _foe = null;
+        _path = null;
+        _pathGoal = null;
+        _brain.Watch?.Add("going to loot a kill");
+        _brain.SetActivity("looting a kill");
     }
 
     private FightTick TickLoot(PlayerMobile bot)
     {
         var corpse = _loot;
 
-        if (corpse.Deleted || corpse.Map != bot.Map || Core.TickCount - _lootUntil >= 0)
+        if (corpse.Deleted || corpse.Map != bot.Map || Core.TickCount - _lootUntil >= 0 || BotLoot.PlayerHasRights(corpse))
         {
+            _brain.Watch?.Add("gave up on a corpse");
             return FightTick.Done;
         }
 
@@ -400,10 +402,13 @@ public sealed class BotFight
         return FightTick.Done;
     }
 
-    /// <summary>Takes gold and gems, by the normal looting rules; never a criminal act.</summary>
+    /// <summary>
+    /// Takes the gold and gems. The bot has looting rights (BotLoot), but ModernUO's own check
+    /// does not know it, so items are moved directly rather than lifted through Corpse.CheckLoot.
+    /// </summary>
     private void Loot(PlayerMobile bot, Corpse corpse)
     {
-        if (bot.Backpack is not { } pack || corpse.IsCriminalAction(bot))
+        if (bot.Backpack is not { } pack)
         {
             return;
         }
@@ -422,7 +427,7 @@ public sealed class BotFight
             var item = items[i];
             var isGold = item is Gold;
 
-            if (!isGold && Array.IndexOf(GemTypes, item.GetType()) < 0 || !corpse.CheckLoot(bot, item))
+            if (!isGold && Array.IndexOf(GemTypes, item.GetType()) < 0 || !item.Movable)
             {
                 continue;
             }
@@ -442,6 +447,7 @@ public sealed class BotFight
             }
         }
 
+        BotStats.Add(BotStat.LootCorpses);
         BotStats.Add(BotStat.LootGold, gold);
         BotStats.Add(BotStat.LootGems, gems);
         _brain.Watch?.Add($"looted {gold} gold, {gems} gems");

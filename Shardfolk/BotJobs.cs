@@ -1067,18 +1067,12 @@ public static class BotJobs
                 BotConfig.WorkCycleSeconds * 1000,
                 b =>
                 {
-                    // A kill whose looting right has lapsed comes first.
-                    if (BotManager.GetBrain(b)?.TryLootKill(b) == true)
-                    {
-                        watched = true;
-                        return;
-                    }
-
                     if (BotBrain.PlayerSees(b.Map, b.Location))
                     {
                         watched = true;
 
-                        if (BotConfig.WatchedHunting && BotFight.FindHuntTarget(b) is { } prey &&
+                        if (BotConfig.WatchedHunting && BotBrain.PlayerCharacterSees(b.Map, b.Location) &&
+                            BotFight.FindHuntTarget(b) is { } prey &&
                             BotManager.GetBrain(b)?.StartHunt(b, prey) == true)
                         {
                             return;

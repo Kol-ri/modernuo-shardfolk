@@ -17,12 +17,15 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Server.Logging;
 using Server.Mobiles;
 
 namespace Server.Shardfolk;
 
 public static class BotDanger
 {
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotDanger));
+
     // Death ticks per waypoint (newest last), and the tick until which a waypoint is marked.
     private static readonly Dictionary<(Map Map, Point3D Location), List<long>> _deaths = new();
     private static readonly Dictionary<(Map Map, Point3D Location), long> _marked = new();
@@ -167,6 +170,10 @@ public static class BotDanger
         {
             _marked[key] = now + WindowMs;
             BotStats.Add(BotStat.DangerMarked);
+            logger.Information(
+                "Shardfolk: {Label} ({Map} {X},{Y}) marked dangerous for {Minutes} min after {Deaths} bot deaths",
+                LabelAt(map, p), map.Name, p.X, p.Y, BotConfig.DangerWindowMinutes, ticks.Count
+            );
         }
     }
 
@@ -275,16 +282,14 @@ public static class BotDanger
         }
         else
         {
-            var parts = new List<string>(_marked.Count);
             var now = Core.TickCount;
+            lines.Add($"Dangerous waypoints ({_marked.Count}):");
 
             foreach (var ((map, p), until) in _marked)
             {
                 var label = LabelAt(map, p);
-                parts.Add($"{label} ({map?.Name} {p.X},{p.Y}, {(_deaths.TryGetValue((map, p), out var d) ? d.Count : 0)} deaths, {Math.Max(0, (until - now) / 60000)} min left)");
+                lines.Add($"  {label} ({map?.Name} {p.X},{p.Y}): {(_deaths.TryGetValue((map, p), out var d) ? d.Count : 0)} deaths, {Math.Max(0, (until - now) / 60000)} min left");
             }
-
-            lines.Add($"Dangerous waypoints: {string.Join("; ", parts)}");
         }
 
         if (_killers.Count == 0)
@@ -306,6 +311,36 @@ public static class BotDanger
         lines.Add($"Bot deaths by killer since start: {string.Join(", ", shown)}{(killers.Count > 8 ? $" (+{killers.Count - 8} more)" : "")}");
     }
 
+    /// <summary>
+    /// The waypoints this bot avoids ([BotWatch): "Mine near Britain (Trammel 1759,1580) until
+    /// 15:50 UTC", or "none".
+    /// </summary>
+    internal static string DescribeOwn(BotProfile profile)
+    {
+        var dangers = profile.Dangers;
+
+        if (dangers is not { Count: > 0 })
+        {
+            return "none";
+        }
+
+        var now = DateTime.UtcNow;
+        var parts = new List<string>(dangers.Count);
+
+        foreach (var e in dangers)
+        {
+            if (!TryParse(e, out var mapName, out var p, out var until) || until <= now)
+            {
+                continue;
+            }
+
+            var map = Map.Parse(mapName);
+            parts.Add($"{(map == null ? "waypoint" : LabelAt(map, p))} ({mapName} {p.X},{p.Y}) until {until:HH:mm} UTC");
+        }
+
+        return parts.Count > 0 ? string.Join("; ", parts) : "none";
+    }
+
     private static string LabelAt(Map map, Point3D p)
     {
         foreach (var wp in BotWaypoints.All)
@@ -320,4 +355,12 @@ public static class BotDanger
     }
 
     internal static void ResetStats() => _killers.Clear();
+
+    /// <summary>Forgets every death, mark and count (tests).</summary>
+    internal static void ResetAll()
+    {
+        _killers.Clear();
+        _deaths.Clear();
+        _marked.Clear();
+    }
 }

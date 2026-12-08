@@ -339,6 +339,12 @@ public static class BotManager
         return true;
     }
 
+    /// <summary>Makes <paramref name="brain"/>'s body count as a bot without starting it (tests).</summary>
+    internal static void AddBrainForTests(BotBrain brain) => Brains[brain.Profile.Serial] = brain;
+
+    /// <summary>Undoes AddBrainForTests.</summary>
+    internal static void RemoveBrainForTests(BotBrain brain) => Brains.Remove(brain.Profile.Serial);
+
     private static void StartBrain(BotProfile profile, int staggerMs)
     {
         var brain = new BotBrain(profile);
