@@ -2,7 +2,8 @@
 //  Shardfolk.Parties / CompanionDanger.cs
 //
 //  How dangerous a creature is for a given companion, as one number: the creature's threat
-//  divided by the companion's power. Both scores use what a player would judge by:
+//  divided by the companion's power (BotCombat.DangerRatio, shared with the core's hunting).
+//  Both scores use what a player would judge by:
 //
 //    threat = HitsMax / 10 + 2 x average melee damage + Fame / 250
 //    power  = HitsMax / 10 + (best combat skill + Tactics, or Evaluating Intelligence
@@ -33,18 +34,7 @@ public static class CompanionDanger
     };
 
     /// <summary>Threat / power. 0 for anything that is not a creature (players, bots).</summary>
-    public static double Ratio(PlayerMobile bot, Mobile foe)
-    {
-        if (foe is not BaseCreature bc || bot == null)
-        {
-            return 0;
-        }
-
-        var threat = bc.HitsMax / 10.0 + (bc.DamageMin + bc.DamageMax) + bc.Fame / 250.0;
-        var power = bot.HitsMax / 10.0 + (CombatSkill(bot) + SupportSkill(bot)) / 4.0;
-
-        return threat / System.Math.Max(power, 1.0);
-    }
+    public static double Ratio(PlayerMobile bot, Mobile foe) => BotCombat.DangerRatio(bot, foe, PartyConfig.MinCombatSkill);
 
     public static DangerLevel Rate(PlayerMobile bot, Mobile foe)
     {
@@ -61,13 +51,11 @@ public static class CompanionDanger
     }
 
     /// <summary>The companion's best weapon skill or Magery.</summary>
-    public static double CombatSkill(PlayerMobile bot) =>
-        System.Math.Max(BotCompanion.BestWeaponSkill(bot, out _), bot.Skills.Magery.Value);
+    public static double CombatSkill(PlayerMobile bot) => BotCombat.CombatSkill(bot);
 
     /// <summary>What multiplies the combat skill's damage: Tactics for a fighter, Evaluating
     /// Intelligence for a pure mage, so equally skilled mages and fighters rate alike.</summary>
-    public static double SupportSkill(PlayerMobile bot) =>
-        BotCompanion.IsPureMage(bot) ? bot.Skills.EvalInt.Value : bot.Skills.Tactics.Value;
+    public static double SupportSkill(PlayerMobile bot) => BotCombat.SupportSkill(bot, PartyConfig.MinCombatSkill);
 
     public static string DangerousLine() => DangerousLines[Utility.Random(DangerousLines.Length)];
 

@@ -189,6 +189,7 @@ public static class BotAutoWaypoints
         }
 
         BotWaypoints.SaveNow();
+        BotDungeons.Reset();
 
         var noGraph = new List<string>();
 

@@ -97,7 +97,7 @@ public static class BotJobs
                 }
             case "adventurer":
                 {
-                    if (!MaybeShop(brain, bot, plan))
+                    if (!MaybeShop(brain, bot, plan) && !PlanBuyBandages(brain, bot, plan))
                     {
                         PlanAdventurer(brain, bot, plan, false);
                     }
@@ -106,7 +106,7 @@ public static class BotJobs
                 }
             case "mage":
                 {
-                    if (!MaybeShop(brain, bot, plan) && !PlanBuyReagents(brain, bot, plan))
+                    if (!MaybeShop(brain, bot, plan) && !PlanBuyReagents(brain, bot, plan) && !PlanBuyBandages(brain, bot, plan))
                     {
                         PlanAdventurer(brain, bot, plan, true);
                     }
@@ -1042,32 +1042,116 @@ public static class BotJobs
             return;
         }
 
-        // 2. Go "hunting" at a dungeon waypoint.
-        if (!FindWaypoint(brain, bot, "Dungeon", out var dungeon, out var allBlocked))
-        {
-            if (!allBlocked)
-            {
-                WarnOnce(brain, "no Dungeon waypoint in range - use [BotAddWaypoint Dungeon");
-            }
+        // 2. Go "hunting" at a dungeon waypoint whose rated spawn the bot can take (BotDungeons);
+        // else one with no hostile spawn found (not rated: unknown, not safe); else the least
+        // dangerous rated one.
+        var found = FindWaypoint(brain, bot, "Dungeon", BotDungeons.NoFitFor(bot, bot.Map), out var dungeon, out var allBlocked);
 
-            PlanSocialite(brain, bot, plan);
-            return;
+        if (!found)
+        {
+            found = FindWaypoint(brain, bot, "Dungeon", BotDungeons.IsRated(bot.Map), out dungeon, out var unratedBlocked);
+            allBlocked |= unratedBlocked;
+
+            if (found)
+            {
+                brain.Watch?.Add("no rated dungeon in range fits it: an unrated one");
+            }
+        }
+
+        if (!found)
+        {
+            if (!allBlocked && BotDungeons.TryLeastDangerous(brain, bot, out dungeon, out var ratio))
+            {
+                brain.Watch?.Add($"no dungeon in range rates below huntMaxDanger for it: the least dangerous ({ratio:F2})");
+            }
+            else
+            {
+                allBlocked = BotWaypoints.TryFind("Dungeon", bot.Map, brain.Home, null, null, out _);
+
+                if (!allBlocked)
+                {
+                    WarnOnce(brain, "no Dungeon waypoint in range - use [BotAddWaypoint Dungeon");
+                }
+
+                PlanSocialite(brain, bot, plan);
+                return;
+            }
+        }
+
+        var site = BotDungeons.SiteNear(bot.Map, dungeon);
+
+        if (site != null)
+        {
+            brain.DungeonNote = BotDungeons.Describe(bot, site);
+            brain.Watch?.Add($"chose {brain.DungeonNote}");
         }
 
         plan.Enqueue(BotStep.WalkTo("travelling to the dungeon", bot.Map, dungeon, 2));
 
+        // Through the entrance to where the spawn is; the cycles below then run (and hunt) there.
+        if (site?.HasInside == true)
+        {
+            plan.Enqueue(BotStep.WalkTo("walking into the dungeon", bot.Map, site.Gate, 1));
+            plan.Enqueue(BotStep.Do("entering the dungeon", b => BotDungeons.Enter(b, site)));
+        }
+
         for (var i = 0; i < BotConfig.AdventurerCyclesPerTrip; i++)
         {
+            // A cycle in which a hunt could have started (a player character watched and a
+            // creature fit to hunt was in range) pays no simulated loot: what the bot gets then,
+            // it gets from the real creatures it fights (BotFight). Any other cycle pays as usual.
+            var couldHunt = false;
+            var scanned = false;
+            var scan = new HuntScan();
+
             plan.Enqueue(BotStep.Work(
                 caster ? "casting at monsters in the dungeon" : "fighting monsters in the dungeon",
                 BotConfig.WorkCycleSeconds * 1000,
                 b =>
                 {
+                    if (BotConfig.WatchedHunting && BotBrain.PlayerCharacterSees(b.Map, b.Location))
+                    {
+                        scanned = true;
+                        scan = new HuntScan();
+
+                        var huntBrain = BotManager.GetBrain(b);
+                        var anchor = site?.HasInside == true && b.Map == site.InsideMap && b.InRange(site.Inside, BotDungeons.SpawnRange)
+                            ? site.Inside
+                            : dungeon;
+
+                        if (BotFight.FindHuntTarget(b, anchor, huntBrain, ref scan) is { } prey)
+                        {
+                            couldHunt = true;
+
+                            if (huntBrain?.StartHunt(b, prey, anchor) == true)
+                            {
+                                return;
+                            }
+                        }
+                        else
+                        {
+                            // Swinging at air in front of a player: pass the time like one instead.
+                            huntBrain?.IdleNow(b);
+                            return;
+                        }
+                    }
+
                     b.Animate(caster ? AnimCast : AnimSwing, caster ? 7 : 5, 1, true, false, 0);
                     b.PlaySound(caster ? SoundSpell : SoundSwing);
                 },
                 b =>
                 {
+                    if (scanned)
+                    {
+                        HuntReason(b, scan, couldHunt);
+                    }
+
+                    if (couldHunt)
+                    {
+                        BotStats.Add(BotStat.WatchedCycleNoLoot);
+                        return;
+                    }
+
                     if (caster)
                     {
                         UseReagents(b, 2);
@@ -1084,6 +1168,16 @@ public static class BotJobs
                     }
                 }
             ));
+        }
+
+        if (site?.HasInside == true)
+        {
+            if (site.ExitGate != Point3D.Zero)
+            {
+                plan.Enqueue(BotStep.WalkTo("walking out of the dungeon", site.InsideMap, site.ExitGate, 1));
+            }
+
+            plan.Enqueue(BotStep.Do("leaving the dungeon", b => BotDungeons.Leave(b, site)));
         }
 
         // Head home afterwards so the next plan starts in town (sell, shop, bank).
@@ -1166,6 +1260,76 @@ public static class BotJobs
             {
                 // Out of stock or out of money: hunt for a while before trying again.
                 brain.ReagentShortageUntil = Core.TickCount + 10 * 60 * 1000L;
+            }
+        }));
+        return true;
+    }
+
+    /// <summary>
+    /// The end of a dungeon cycle a player character watched: why it hunted or not, in the bot's
+    /// [BotWatch log, and with huntLog in the server log.
+    /// </summary>
+    private static void HuntReason(PlayerMobile bot, in HuntScan scan, bool couldHunt)
+    {
+        var brain = BotManager.GetBrain(bot);
+
+        if (brain?.Watch == null && !BotConfig.HuntLog)
+        {
+            return;
+        }
+
+        var reason = scan.Describe(bot);
+        var pays = couldHunt ? "no simulated loot" : "simulated loot paid";
+        brain?.Watch?.Add($"{reason}; {pays}");
+
+        if (BotConfig.HuntLog)
+        {
+            logger.Information("Shardfolk hunt: {Bot} at {Location} {Map}: {Reason}; {Pays}", bot.Name, bot.Location, bot.Map, reason, pays);
+        }
+    }
+
+    /// <summary>
+    /// An adventurer or mage with Healing keeps BotConfig.BandagesWanted bandages for its fights
+    /// (BotFight bandages itself with them): below a quarter of that, walk to an NPC selling them
+    /// and buy back up. Returns false when none are needed or no shop is in range; a failed trip
+    /// backs off for ten minutes.
+    /// </summary>
+    private static bool PlanBuyBandages(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    {
+        var wanted = BotConfig.BandagesWanted;
+
+        if (wanted <= 0 || !BotConfig.SelfDefence || bot.Skills.Healing.Value < BotCombat.BandageSkill ||
+            Core.TickCount - brain.BandageShortageUntil < 0 || bot.Backpack.GetAmount(typeof(Bandage)) >= wanted / 4)
+        {
+            return false;
+        }
+
+        var vendor = BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(Bandage), brain.IsTargetBlocked);
+
+        if (vendor == null)
+        {
+            // Every bandage seller is one this bot recently failed to reach: try again after the block.
+            if (BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, typeof(Bandage)) != null)
+            {
+                return false;
+            }
+
+            brain.BandageShortageUntil = Core.TickCount + 10 * 60 * 1000L;
+            WarnOnce(brain, "no NPC vendor selling bandages near home");
+            return false;
+        }
+
+        var keep = brain.Profile.GoldReserve / 4;
+
+        plan.Enqueue(BotStep.WalkTo("heading to the healer for bandages", bot.Map, vendor, BotConfig.ShopRange));
+        plan.Enqueue(BotStep.Do("buying bandages", b =>
+        {
+            var need = wanted - b.Backpack.GetAmount(typeof(Bandage));
+
+            if (need <= 0 || BotEconomy.BuyFromNpcVendor(b, vendor, typeof(Bandage), need, keep) == 0)
+            {
+                // Out of stock or out of money: hunt for a while before trying again.
+                brain.BandageShortageUntil = Core.TickCount + 10 * 60 * 1000L;
             }
         }));
         return true;
@@ -1327,6 +1491,19 @@ public static class BotJobs
     )
     {
         var map = bot.Map;
+
+        // Waypoints where this bot died lately, or many bots did (BotDanger), count as missing
+        // first, so a safer one is chosen; with nothing else left, the dangerous one is used.
+        if (BotDanger.AvoidFor(brain, map) is { } avoid)
+        {
+            Predicate<Point3D> both = unsuitable == null ? avoid : p => unsuitable(p) || avoid(p);
+
+            if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), both, out point))
+            {
+                allBlocked = false;
+                return true;
+            }
+        }
 
         if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), unsuitable, out point))
         {

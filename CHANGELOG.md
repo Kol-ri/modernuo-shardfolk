@@ -6,6 +6,27 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Combat and danger. Attacked fighters (adventurers, mages, anyone holding a real weapon)
+  fight back with ModernUO's own combat, bandages and healing spells; non-fighters, fighters
+  at or below `fleeHealthPercent` and fighters attacked by something rated at or above
+  `fleeDanger` run for a guarded town (or out of the dungeon), calling the guards in town.
+  Bots never start a fight with a player. Watched hunting: an adventurer or mage that a player
+  character watches fights real creatures within `huntRange` of its dungeon spot that no
+  player has touched and that rate below `huntMaxDanger`, walking out to them and back; such
+  rounds pay no simulated loot. Bots loot their kills at once (gold and gems) when they would
+  have looting rights as a player, never a corpse a real player has rights to. Deaths are
+  remembered: a bot avoids the waypoint it died at for `dangerHours`, and `dangerDeaths` bot
+  deaths at one waypoint mark it dangerous for all. Dungeon waypoints are rated by their
+  spawn, inside the dungeon too (found through the entrance teleporter): bots pick dungeons
+  that fit their power, then unrated ones (no hostile spawn found), then the least dangerous;
+  they go in through the entrance, hunt inside and come back out. A watched round with nothing
+  to hunt is spent on idle actions instead of swinging at air. New settings `selfDefence`,
+  `fleeHealthPercent`, `fleeDanger`, `fleeGiveUpSeconds`, `watchedHunting`, `huntRange`,
+  `huntMaxDanger`, `huntLog`, `bandagesWanted`, `dangerHours`, `dangerRadius`, `dangerDeaths`,
+  `dangerWindowMinutes`; `[BotStats fights` (fights, hunts, loot, dangerous waypoints, dungeon
+  ratings), `[BotStats reset`; `[BotWatch` shows a bot's memory, avoided waypoints and its
+  power against its dungeon; `[BotLootTest` (with `devCommands`).
+
 ## v2.3.6 (2026-12-07)
 
 - `[BotCheckWaypoints` (and the `[Bots` panel's check) no longer counts players, bots or NPCs

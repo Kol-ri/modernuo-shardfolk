@@ -32,11 +32,6 @@ using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
 using Server.Spells;
-using Server.Spells.First;
-using Server.Spells.Fourth;
-using Server.Spells.Second;
-using Server.Spells.Sixth;
-using Server.Spells.Third;
 using Server.Targeting;
 
 namespace Server.Shardfolk;
@@ -77,8 +72,8 @@ public sealed class BotCompanion
     private bool _regrouping;          // "come": ignore fights until back at the master's side
     private long _regroupUntil;
 
-    // Spell waiting for its target cursor (see TickSpell).
-    private Mobile _spellTarget;
+    // Spell waiting for its target cursor.
+    private readonly BotCaster _caster = new();
 
     // Movement
     private PathFollower _path;
@@ -320,7 +315,7 @@ public sealed class BotCompanion
 
         Master = null;
         _orderedTarget = null;
-        _spellTarget = null;
+        _caster.Clear();
         _warned.Clear();
         _path = null;
         _pathGoal = null;
@@ -385,7 +380,7 @@ public sealed class BotCompanion
             EnsureArmed(bot);
 
             // A spell is being cast or waiting for its target: nothing else this tick.
-            if (TickSpell(bot))
+            if (_caster.Tick(bot))
             {
                 return;
             }
@@ -475,7 +470,7 @@ public sealed class BotCompanion
             _dead = true;
             _deadSince = Core.TickCount;
             _orderedTarget = null;
-            _spellTarget = null;
+            _caster.Clear();
             StopFighting(bot);
         }
 
@@ -531,7 +526,7 @@ public sealed class BotCompanion
         // chosen without an order, even one that is attacking the party.
         if (bot.Combatant is { } current && IsValidFoe(bot, current, party, anchor, PartyConfig.Leash) &&
             CompanionDanger.Rate(bot, current) != DangerLevel.Hopeless &&
-            (IsThreat(bot, current, party) || Stance == CompanionStance.Aggressive && IsHostileMonster(bot, current)))
+            (IsThreat(bot, current, party) || Stance == CompanionStance.Aggressive && BotCombat.IsHostileMonster(current)))
         {
             return WarnIfDangerous(bot, current);
         }
@@ -568,7 +563,7 @@ public sealed class BotCompanion
                 }
             }
             else if (Stance == CompanionStance.Aggressive && dist < bestHostileDist &&
-                     m.InRange(anchor, PartyConfig.AggroRange) && IsHostileMonster(bot, m))
+                     m.InRange(anchor, PartyConfig.AggroRange) && BotCombat.IsHostileMonster(m))
             {
                 bestHostile = m;
                 bestHostileDist = dist;
@@ -592,14 +587,8 @@ public sealed class BotCompanion
     /// <summary>Alive, reachable, not a friend, and attacking it would not make the bot a criminal.</summary>
     private static bool IsValidFoe(PlayerMobile bot, Mobile m, Party party, Point3D anchor, int leash)
     {
-        if (m == null || m.Deleted || !m.Alive || m.Map != bot.Map || m.Hidden || m.Blessed ||
-            !m.InRange(anchor, leash) || IsFriend(bot, m, party) || !bot.CanBeHarmful(m, false))
-        {
-            return false;
-        }
-
         // Never start a fight that flags the bot (innocents, guards, allies, invulnerables).
-        return Notoriety.Compute(bot, m) is Notoriety.CanBeAttacked or Notoriety.Criminal or Notoriety.Enemy or Notoriety.Murderer;
+        return m != null && m.InRange(anchor, leash) && !IsFriend(bot, m, party) && BotCombat.CanAttackUnflagged(bot, m);
     }
 
     private static bool IsFriend(PlayerMobile bot, Mobile m, Party party)
@@ -636,29 +625,16 @@ public sealed class BotCompanion
         return false;
     }
 
-    /// <summary>A wild monster that attacks on sight. Animals (attack only when attacked),
-    /// tames, summons, vendors and "good" creatures (FightMode.Evil) are left alone.</summary>
-    private static bool IsHostileMonster(PlayerMobile bot, Mobile m) =>
-        m is BaseCreature bc and not BaseVendor &&
-        !bc.Controlled && !bc.Summoned && !bc.IsInvulnerable &&
-        bc.FightMode is FightMode.Closest or FightMode.Strongest or FightMode.Weakest;
-
     // =================================================================================
     //  Fighting
     // =================================================================================
 
     private void Fight(PlayerMobile bot, Mobile target)
     {
-        if (bot.Combatant != target)
+        if (BotCombat.Engage(bot, target) && Core.TickCount - _nextBattleCryAt >= 0 && Utility.Random(100) < 20)
         {
-            bot.Warmode = true;
-            bot.Combatant = target; // The engine's combat timer now swings the weapon.
-
-            if (bot.Combatant == target && Core.TickCount - _nextBattleCryAt >= 0 && Utility.Random(100) < 20)
-            {
-                _nextBattleCryAt = Core.TickCount + 30000;
-                bot.Say(BattleCries[Utility.Random(BattleCries.Length)]);
-            }
+            _nextBattleCryAt = Core.TickCount + 30000;
+            bot.Say(BattleCries[Utility.Random(BattleCries.Length)]);
         }
 
         if (TryCastOffensive(bot, target))
@@ -681,18 +657,7 @@ public sealed class BotCompanion
         MoveToward(bot, target, range);
     }
 
-    private static void StopFighting(PlayerMobile bot)
-    {
-        if (bot.Combatant != null)
-        {
-            bot.Combatant = null;
-        }
-
-        if (bot.Warmode)
-        {
-            bot.Warmode = false;
-        }
-    }
+    private static void StopFighting(PlayerMobile bot) => BotCombat.Disengage(bot);
 
     /// <summary>No fight: follow the master, or hold the stay spot.</summary>
     private void Regroup(PlayerMobile bot, Mobile master)
@@ -717,53 +682,18 @@ public sealed class BotCompanion
     //  Spells (real casts: mana, reagents, cast time and fizzles all apply)
     // =================================================================================
 
-    internal static bool IsPureMage(PlayerMobile bot) =>
-        bot.Skills.Magery.Value >= PartyConfig.MinCombatSkill &&
-        bot.Skills.Magery.Value > BestWeaponSkill(bot, out _);
+    internal static bool IsPureMage(PlayerMobile bot) => BotCombat.IsPureMage(bot, PartyConfig.MinCombatSkill);
 
     private static bool CanCast(PlayerMobile bot) =>
         bot.Skills.Magery.Value >= PartyConfig.MinCombatSkill;
 
-    /// <summary>
-    /// Handles a spell in progress. When the cast finishes the spell gives the bot a target
-    /// cursor, which is answered here. Returns true while a spell is still in progress.
-    /// </summary>
-    private bool TickSpell(PlayerMobile bot)
-    {
-        if (bot.Spell is Spell { IsCasting: true })
-        {
-            return true;
-        }
-
-        if (bot.Target == null)
-        {
-            _spellTarget = null;
-            return false;
-        }
-
-        var t = _spellTarget;
-        _spellTarget = null;
-
-        if (t is { Deleted: false } && t.Map == bot.Map && bot.InRange(t, 12) && bot.InLOS(t) && (t.Alive || t == bot))
-        {
-            bot.Target.Invoke(bot, t);
-        }
-        else
-        {
-            bot.Target.Cancel(bot, TargetCancelType.Canceled);
-        }
-
-        return true;
-    }
-
     private bool Cast(PlayerMobile bot, Spell spell, Mobile target)
     {
-        if (!spell.Cast())
+        if (!_caster.Cast(spell, target))
         {
             return false;
         }
 
-        _spellTarget = target;
         LastCastAt = Core.TickCount;
         return true;
     }
@@ -781,17 +711,7 @@ public sealed class BotCompanion
             return false;
         }
 
-        var magery = bot.Skills.Magery.Value;
-
-        Spell spell = magery switch
-        {
-            >= 80 when bot.Mana >= 20 => new EnergyBoltSpell(bot),
-            >= 65 when bot.Mana >= 11 => new LightningSpell(bot),
-            >= 50 when bot.Mana >= 9  => new FireballSpell(bot),
-            >= 30 when bot.Mana >= 6  => new HarmSpell(bot),
-            _ when bot.Mana >= 4      => new MagicArrowSpell(bot),
-            _                         => null
-        };
+        var spell = BotCombat.ChooseAttackSpell(bot);
 
         if (spell == null || !Cast(bot, spell, target))
         {
@@ -824,13 +744,12 @@ public sealed class BotCompanion
         }
 
         // Bandages: run in the background, so the bot keeps fighting meanwhile.
-        if (bot.Skills.Healing.Value >= 30 && BandageContext.GetContext(bot) == null && bot.Backpack?.FindItemByType<Bandage>() is { } bandage)
+        if (bot.Skills.Healing.Value >= BotCombat.BandageSkill && BandageContext.GetContext(bot) == null && bot.Backpack?.FindItemByType<Bandage>() != null)
         {
             if (bot.InRange(patient, Bandage.Range))
             {
-                if (BandageContext.BeginHeal(bot, patient) != null)
+                if (BotCombat.TryBandage(bot, patient))
                 {
-                    bandage.Consume();
                     LastBandageAt = Core.TickCount;
                 }
 
@@ -850,17 +769,8 @@ public sealed class BotCompanion
             return false;
         }
 
-        if (patient.Poisoned)
-        {
-            return bot.Mana >= 6 && Cast(bot, new CureSpell(bot), patient);
-        }
-
-        if (bot.Skills.Magery.Value >= 60 && bot.Mana >= 11 && patient.HitsMax - patient.Hits >= 20)
-        {
-            return Cast(bot, new GreaterHealSpell(bot), patient);
-        }
-
-        return bot.Mana >= 4 && Cast(bot, new HealSpell(bot), patient);
+        var spell = BotCombat.ChooseHealSpell(bot, patient);
+        return spell != null && Cast(bot, spell, patient);
     }
 
     private Mobile PickPatient(PlayerMobile bot, Mobile master, Party party, int range)
@@ -962,22 +872,7 @@ public sealed class BotCompanion
     //  Gear and supplies
     // =================================================================================
 
-    internal static double BestWeaponSkill(PlayerMobile bot, out SkillName skill)
-    {
-        skill = SkillName.Wrestling;
-        var best = bot.Skills.Wrestling.Value;
-
-        foreach (var s in (ReadOnlySpan<SkillName>)[SkillName.Swords, SkillName.Macing, SkillName.Fencing, SkillName.Archery])
-        {
-            if (bot.Skills[s].Value > best)
-            {
-                best = bot.Skills[s].Value;
-                skill = s;
-            }
-        }
-
-        return best;
-    }
+    internal static double BestWeaponSkill(PlayerMobile bot, out SkillName skill) => BotCombat.BestWeaponSkill(bot, out skill);
 
     /// <summary>
     /// Gives the bot what its skills need, unless it already has it. Idempotent. With the core's

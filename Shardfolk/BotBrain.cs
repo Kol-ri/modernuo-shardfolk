@@ -64,6 +64,13 @@ public sealed class BotBrain
     private BotStep _current;
     private long _stepStart;
     private long _nextWorkTick;
+
+    // Combat (BotFight): the fight in progress, if any, and the hits at the last think.
+    private BotFight _fight;
+    private int _lastHits = -1;
+
+    // Set while fleeing: the walk runs, as a player running for safety would.
+    private bool _running;
     private long _travelDoneAt;            // Non-zero while "fast travelling" a long trip
     private Point3D _travelTo;             // Where the fast travel ends: the goal, or an approach spot
     private bool _travelApproach;          // _travelTo is out of sight of a watched goal; walk in from there
@@ -172,6 +179,12 @@ public sealed class BotBrain
     private long _deadSince;
     private long _resumeAt;
 
+    // The memory note of the last death (BotDanger), kept until the bot is revived.
+    private string _deathNote;
+
+    /// <summary>The memory note it will keep once revived, while it is a ghost; else null.</summary>
+    internal string PendingDeathNote => _deathNote;
+
     /// <summary>When the bot died (wall clock, as Item.Created), until it is seen alive again.</summary>
     private DateTime _diedAt;
 
@@ -215,6 +228,9 @@ public sealed class BotBrain
 
     /// <summary>Tick count until which a mage should stop trying to buy reagents (no shop, or empty).</summary>
     public long ReagentShortageUntil = Core.TickCount;
+
+    /// <summary>Tick count until which an adventurer should stop trying to buy bandages (no shop, or empty).</summary>
+    public long BandageShortageUntil = Core.TickCount;
 
     /// <summary>Tick count until which the bot does not try to buy an outfit upgrade again (too poor, no shop).</summary>
     public long OutfitRetryAt = Core.TickCount;
@@ -320,6 +336,9 @@ public sealed class BotBrain
             addon.OnBrainStopped(this);
         }
 
+        _kills = null;
+        _huntSkip = null;
+        EndFight(Body);
         BotStats.OnBrainStopped(this);
         IsControlled = false;
     }
@@ -327,6 +346,7 @@ public sealed class BotBrain
     /// <summary>An add-on takes over the bot. <paramref name="activity"/> feeds the LLM prompt.</summary>
     public void TakeControl(string activity)
     {
+        EndFight(Body);
         AbortPlan();
         IsControlled = true;
         Activity = activity;
@@ -443,6 +463,11 @@ public sealed class BotBrain
 
         // Nobody online: freeze. Saves CPU and keeps the economy from running unwatched.
         if (BotConfig.PauseWhenEmpty && BotManager.PlayersOnline == 0)
+        {
+            return;
+        }
+
+        if (TickFight(bot))
         {
             return;
         }
@@ -853,6 +878,213 @@ public sealed class BotBrain
         ResetWalk();
     }
 
+    // ---- Fights (BotFight) ----------------------------------------------------------
+
+    /// <summary>True while the bot is fighting, fleeing or hunting.</summary>
+    public bool InFight => _fight != null;
+
+    internal void SetActivity(string activity) => Activity = activity;
+
+    /// <summary>
+    /// Starts or runs a fight. A fight starts when something is attacking the bot or its hits
+    /// dropped since the last think, so a bot nobody touches pays two compares. Returns true if
+    /// the fight took this think (the plan waits, its step clock paused).
+    /// </summary>
+    private bool TickFight(PlayerMobile bot)
+    {
+        var hits = bot.Hits;
+        var hurt = _lastHits >= 0 && hits < _lastHits;
+        _lastHits = hits;
+
+        if (_fight == null)
+        {
+            var attacked = BotConfig.SelfDefence && (hurt || bot.Aggressors.Count > 0 && BotFight.CurrentAttacker(bot) != null);
+
+            // Nobody attacking: a corpse it has looting rights to comes first (BotLoot), wherever it is.
+            if (!attacked && (_kills == null || !TryLootKill(bot)))
+            {
+                return false;
+            }
+
+            if (_travelDoneAt != 0)
+            {
+                CancelFastTravel(bot);
+            }
+
+            _fight ??= BotFight.Defend(this, bot);
+            _playersNear = true;
+        }
+
+        var tick = _fight.Tick(bot);
+
+        if (tick == FightTick.Done)
+        {
+            EndFight(bot);
+            return false;
+        }
+
+        return tick == FightTick.Busy;
+    }
+
+    /// <summary>
+    /// A hunt of <paramref name="target"/> (BotJobs, a watched adventurer's dungeon work). The
+    /// current Work step waits while it lasts. False if the bot is already fighting.
+    /// </summary>
+    internal bool StartHunt(PlayerMobile bot, Mobile target, Point3D anchor)
+    {
+        if (_fight != null || IsControlled)
+        {
+            return false;
+        }
+
+        _fight = BotFight.Hunt(this, bot, target, anchor);
+        return true;
+    }
+
+    // The last creature a hunt gave up on (out of reach, past the leash), skipped for a while.
+    private Mobile _huntSkip;
+    private long _huntSkipUntil;
+    private const int HuntSkipMs = 120_000;
+
+    /// <summary>The bot's power against the dungeon it last chose ([BotWatch).</summary>
+    internal string DungeonNote { get; set; }
+
+    /// <summary>A small idle-life action now and then, for a watched bot with nothing to do in its work step.</summary>
+    internal void IdleNow(PlayerMobile bot) => IdleLife(bot, false);
+
+    internal void GiveUpOnHunt(Mobile m)
+    {
+        _huntSkip = m;
+        _huntSkipUntil = Core.TickCount + HuntSkipMs;
+    }
+
+    internal bool GaveUpOnHunt(Mobile m) => m == _huntSkip && Core.TickCount - _huntSkipUntil < 0;
+
+    // Corpses this bot has looting rights to (BotLoot), waiting to be looted. Few, and short-lived.
+    private List<Corpse> _kills;
+    private const int MaxKillsRemembered = 4;
+    private const int KillLootRange = 12;
+
+    /// <summary>A creature died and this bot has looting rights to its corpse (BotLoot).</summary>
+    internal void AddKill(Corpse corpse)
+    {
+        _kills ??= new List<Corpse>();
+
+        if (_kills.Contains(corpse))
+        {
+            return;
+        }
+
+        _kills.Add(corpse);
+        Watch?.Add($"has looting rights to {corpse.Name ?? "a corpse"}");
+
+        if (_kills.Count > MaxKillsRemembered)
+        {
+            _kills.RemoveAt(0);
+        }
+    }
+
+    /// <summary>
+    /// The newest corpse this bot may loot now, taken off the list; or null. Corpses
+    /// that are gone, far, on another map, or that a real player has looting rights to are forgotten.
+    /// </summary>
+    internal Corpse TakeKill(PlayerMobile bot)
+    {
+        if (_kills == null)
+        {
+            return null;
+        }
+
+        Corpse found = null;
+
+        for (var i = _kills.Count - 1; i >= 0 && found == null; i--)
+        {
+            var c = _kills[i];
+            _kills.RemoveAt(i);
+
+            if (!c.Deleted && c.Map == bot.Map && bot.InRange(c.GetWorldLocation(), KillLootRange) && !BotLoot.PlayerHasRights(c))
+            {
+                found = c;
+            }
+        }
+
+        if (_kills.Count == 0)
+        {
+            _kills = null;
+        }
+
+        return found;
+    }
+
+    /// <summary>If the bot has a corpse to loot nearby, starts walking over to loot it. True if it started.</summary>
+    internal bool TryLootKill(PlayerMobile bot)
+    {
+        if (_kills == null || _fight != null || IsControlled || !bot.Alive || TakeKill(bot) is not { } corpse)
+        {
+            return false;
+        }
+
+        _fight = BotFight.Loot(this, bot, corpse);
+        return true;
+    }
+
+    /// <summary>The fight is over: weapons down, and the step it interrupted carries on.</summary>
+    private void EndFight(PlayerMobile bot)
+    {
+        var fight = _fight;
+
+        if (fight == null)
+        {
+            return;
+        }
+
+        _fight = null;
+        _running = false;
+        fight.End(bot);
+
+        if (_current == null)
+        {
+            return;
+        }
+
+        if (fight.Kind != BotFightKind.Flee)
+        {
+            // The step clock stood still during the fight: a Work or Wait step gets its time back.
+            var paused = Core.TickCount - fight.StartedAt;
+            _stepStart += paused;
+            _nextWorkTick += paused;
+            Activity = _current.Description;
+        }
+
+        if (_current.Kind == StepKind.Walk)
+        {
+            // The walk starts afresh from where the fight left the bot.
+            ResetWalk();
+        }
+    }
+
+    /// <summary>
+    /// Fleeing (BotFight): drop the plan and run to <paramref name="goal"/>, then home. The walk is
+    /// a normal one: real steps while a player sees the bot, its usual travel once nobody does.
+    /// </summary>
+    internal void PlanFlee(PlayerMobile bot, Map map, Point3D goal)
+    {
+        AbortPlan();
+        _running = true;
+        _pauseUntil = Core.TickCount;
+
+        _plan.Enqueue(BotStep.WalkTo("running for safety", map, goal, 3));
+
+        var homeMap = Map.Parse(Profile.HomeMap);
+
+        if (homeMap != null && (homeMap != map || goal != Home))
+        {
+            _plan.Enqueue(BotStep.WalkTo("heading home", homeMap, Home, 4));
+        }
+
+        Activity = "running for safety";
+    }
+
     // ---- Death --------------------------------------------------------------------
 
     private void HandleDeath(PlayerMobile bot)
@@ -861,6 +1093,9 @@ public sealed class BotBrain
         {
             BotStats.Add(BotStat.Death);
             Watch?.Add("died");
+            EndFight(bot);
+            _deathNote = BotDanger.RecordDeath(this, bot);
+            _kills = null;
             _deadSince = Math.Max(1, Core.TickCount);
             _diedAt = Core.Now;
             Activity = "dead";
@@ -882,7 +1117,8 @@ public sealed class BotBrain
 
         // The planner only resets this when it next plans, which waits for a player to log in.
         Activity = "standing around";
-        Profile.Remember("Was killed and had to be resurrected.");
+        Profile.Remember(_deathNote ?? "Was killed and had to be resurrected.");
+        _deathNote = null;
         PauseFor(TimeSpan.FromSeconds(5));
     }
 
@@ -1608,6 +1844,11 @@ public sealed class BotBrain
     /// </summary>
     private MoveResult StepOrOpenDoor(PlayerMobile bot, Direction d)
     {
+        if (_running)
+        {
+            d |= Direction.Running;
+        }
+
         if (bot.Move(d))
         {
             return MoveResult.Success;
@@ -2263,6 +2504,28 @@ public sealed class BotBrain
     }
 
     /// <summary>Is a real player (one with a client) within <paramref name="range"/> tiles of this spot?</summary>
+    /// <summary>
+    /// Is a player character (not staff) within sight of this spot? Watched hunting starts only
+    /// for one: staff checking on a bot do not set it fighting.
+    /// </summary>
+    internal static bool PlayerCharacterSees(Map map, Point3D location)
+    {
+        if (map == null || map == Map.Internal)
+        {
+            return false;
+        }
+
+        foreach (var m in BotManager.OnlinePlayers)
+        {
+            if (m.AccessLevel == AccessLevel.Player && InRangeOnline(m, map, location, BotConfig.PlayerSightRange))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool PlayersWithin(Map map, Point3D location, int range)
     {
         if (map == null || map == Map.Internal)

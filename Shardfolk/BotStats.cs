@@ -47,6 +47,20 @@ public enum BotStat
     Death,
     Revive,
 
+    FightBack,
+    DefendKill,
+    Fled,
+    FledTooStrong,
+    GuardCall,
+    Bandaged,
+    HuntStarted,
+    HuntKill,
+    LootCorpses,
+    LootGold,
+    LootGems,
+    WatchedCycleNoLoot,
+    DangerMarked,
+
     GoldLoot,
     GoldNpcSales,
     GoldNpcBuys,
@@ -205,6 +219,7 @@ public static class BotStats
         Array.Fill(_minuteOf, long.MinValue);
         _since = DateTime.UtcNow;
         ResetCrafters();
+        BotDanger.ResetStats();
     }
 
     /// <summary>World-save writer thread: records one bots.json write.</summary>
@@ -303,8 +318,8 @@ public static class BotStats
         return span.TotalHours >= 1 ? $"{(int)span.TotalHours}h {span.Minutes}m" : $"{span.Minutes}m";
     }
 
-    [Usage("BotStats [reset]")]
-    [Description("Shows what the bots did in the last 60 minutes and since start-up (or the last reset).")]
+    [Usage("BotStats [fights | reset]")]
+    [Description("Shows what the bots did in the last 60 minutes and since start-up (or the last reset). 'fights' shows only fights, hunts, loot and dangerous waypoints.")]
     private static void BotStats_OnCommand(CommandEventArgs e)
     {
         var m = e.Mobile;
@@ -313,6 +328,19 @@ public static class BotStats
         {
             Reset();
             BotReply.Send(m, "Shardfolk stats cleared.");
+            return;
+        }
+
+        if (e.Length > 0 && e.GetString(0).Equals("fights", StringComparison.OrdinalIgnoreCase))
+        {
+            var fights = new List<string>(8) { $"Shardfolk {BotVersion.Version} fights, each as last 60 min / since start ({Since()}):" };
+            AddFightLines(fights);
+
+            foreach (var line in fights)
+            {
+                BotReply.Send(m, line);
+            }
+
             return;
         }
 
@@ -344,6 +372,7 @@ public static class BotStats
             $"LLM: ok {Pair(BotStat.LlmOk)}, timeout {Pair(BotStat.LlmTimeout)}, failed {Pair(BotStat.LlmFailed)}, filtered {Pair(BotStat.LlmFiltered)}, back-off {Pair(BotStat.LlmBackoff)}, busy {Pair(BotStat.LlmBusy)}"
         );
         lines.Add($"Deaths {Pair(BotStat.Death)}, revives {Pair(BotStat.Revive)}");
+        AddFightLines(lines);
         lines.Add(
             $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)} (outfit pieces {Pair(BotStat.GoldOutfits)}), player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}"
         );
@@ -394,6 +423,21 @@ public static class BotStats
         return lines;
     }
 
+    /// <summary>Fights, hunts, loot and danger: short lines, so a client shows each whole.</summary>
+    private static void AddFightLines(List<string> lines)
+    {
+        lines.Add(
+            $"Fights (self-defence {(BotConfig.SelfDefence ? "on" : "off")}): fought back {Pair(BotStat.FightBack)}, won {Pair(BotStat.DefendKill)}, fled {Pair(BotStat.Fled)} (from too strong {Pair(BotStat.FledTooStrong)}), guards called {Pair(BotStat.GuardCall)}, bandages {Pair(BotStat.Bandaged)}"
+        );
+        lines.Add(
+            $"Hunts (watched hunting {(BotConfig.WatchedHunting ? "on" : "off")}): started {Pair(BotStat.HuntStarted)}, kills {Pair(BotStat.HuntKill)}; watched dungeon cycles without simulated loot {Pair(BotStat.WatchedCycleNoLoot)}"
+        );
+        lines.Add($"Loot from kills: corpses {Pair(BotStat.LootCorpses)}, gold {Pair(BotStat.LootGold)}, gems {Pair(BotStat.LootGems)}");
+        lines.Add($"Waypoints marked dangerous: {Pair(BotStat.DangerMarked)}");
+        BotDanger.AddStatsLines(lines);
+        BotDungeons.AddStatsLines(lines);
+    }
+
     private static void LogSummary()
     {
         BotManager.ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs, out _);
@@ -421,7 +465,7 @@ public static class BotStats
     private static BotBrain _watched;
 
     [Usage("BotWatch [<name> | off]")]
-    [Description("Keeps the last 20 decisions of one bot. With no argument, shows them.")]
+    [Description("Keeps the last 20 decisions of one bot, and shows its memory notes and the waypoints it avoids. With no argument, shows them.")]
     private static void BotWatch_OnCommand(CommandEventArgs e)
     {
         var m = e.Mobile;
@@ -436,6 +480,7 @@ public static class BotStats
 
             BotReply.Send(m, $"{_watched.Profile.Name} ({_watched.Profile.Job}), now '{_watched.Activity}', last decisions:");
             _watched.Watch.SendTo(m);
+            SendNotes(m, _watched);
             return;
         }
 
@@ -458,6 +503,39 @@ public static class BotStats
 
         Watch(brain);
         BotReply.Send(m, $"Watching {brain.Profile.Name}. Use [BotWatch to see its last 20 decisions, [BotWatch off to stop.");
+        SendNotes(m, brain);
+    }
+
+    /// <summary>The bot's memory notes (newest last) and the waypoints it avoids after dying there.</summary>
+    private static void SendNotes(Mobile m, BotBrain brain)
+    {
+        var memory = brain.Profile.Memory;
+
+        if (memory.Count == 0)
+        {
+            BotReply.Send(m, "Memory: none");
+        }
+        else
+        {
+            BotReply.Send(m, $"Memory ({memory.Count}, newest last):");
+
+            foreach (var note in memory)
+            {
+                BotReply.Send(m, $"  {note}");
+            }
+        }
+
+        if (brain.PendingDeathNote is { } pending)
+        {
+            BotReply.Send(m, $"  (once revived) {pending}");
+        }
+
+        BotReply.Send(m, $"Avoids: {BotDanger.DescribeOwn(brain.Profile)}");
+
+        if (brain.DungeonNote is { } dungeon)
+        {
+            BotReply.Send(m, $"Last dungeon: {dungeon}");
+        }
     }
 
     /// <summary>Starts recording <paramref name="brain"/>'s decisions, ending any other watch ([BotWatch, [Bots).</summary>

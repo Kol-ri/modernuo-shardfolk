@@ -1,0 +1,526 @@
+// =====================================================================================
+//  Shardfolk / BotDungeons.cs
+//
+//  How dangerous each Dungeon waypoint is: the typical threat (BotCombat.Threat) of the
+//  hostile creatures the spawners within SpawnRange tiles of it make, averaged over their
+//  spawn counts. Rated once per waypoint and facet at start-up (and again after [BotRoads
+//  build or [BotAutoWaypoints), then read from the cache: never per think.
+//
+//  An adventurer or mage picks a dungeon whose typical spawn rates below huntMaxDanger for
+//  its own power (BotCombat.Power); with none in range, one with no hostile spawn found (not
+//  rated: unknown, not safe); with none of those, the least dangerous rated one.
+//
+//  Most dungeon waypoints stand at an entrance whose teleporter leads to the real dungeon
+//  elsewhere on the map (Destard's to x 5240). The teleporter within GateRange of the
+//  waypoint that leads more than 100 tiles away is its way in: the spawn around where it
+//  lands counts too, and adventurers walk in through it (ModernUO's teleporters only take
+//  mobiles with the Player flag, which bots lack, so Enter moves them through it) and come
+//  back out by the teleporter inside that leads back, or straight out if there is none.
+// =====================================================================================
+
+using System;
+using System.Collections.Generic;
+using Server.Engines.Spawners;
+using Server.Items;
+using Server.Logging;
+using Server.Mobiles;
+
+namespace Server.Shardfolk;
+
+public static class BotDungeons
+{
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotDungeons));
+
+    /// <summary>Spawners this near a Dungeon waypoint count as its spawn.</summary>
+    public const int SpawnRange = 60;
+
+    // The powers [BotStats shows ratings for: about a new adventurer's and a seasoned one's.
+    private const double NovicePower = 25;
+    private const double VeteranPower = 50;
+
+    // A teleporter this near a Dungeon waypoint can be its entrance; one this near the place
+    // it leads to can be the way back out.
+    private const int GateRange = 15;
+    private const int ExitRange = 25;
+
+    // A teleporter leading at least this far (or to another facet) leads into a dungeon, not
+    // across a room.
+    private const int GateMinJump = 100;
+
+    private static readonly Dictionary<(Map Map, Point3D Location), Rating> _ratings = new();
+
+    // Threat per spawned name; NaN for a name that is not a hostile creature (a camp, an animal).
+    private static readonly Dictionary<string, double> _threatByName = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A waypoint's spawn: typical threat (0 when there is none), spawner count, the commonest
+    /// kinds; and its way in, if it has one: the entrance teleporter (<see cref="Gate"/>), where it
+    /// lands (<see cref="Inside"/> on <see cref="InsideMap"/>) and the teleporter there leading
+    /// back out (<see cref="ExitGate"/>, or Zero).
+    /// </summary>
+    public sealed record Rating(double Threat, int Spawners, string Typical)
+    {
+        public string Label { get; init; } = "";
+        public Map Map { get; init; }
+        public Point3D Waypoint { get; init; }
+        public Point3D Gate { get; init; }
+        public Map InsideMap { get; init; }
+        public Point3D Inside { get; init; }
+        public Point3D ExitGate { get; init; }
+
+        public bool HasInside => InsideMap != null;
+    }
+
+    public static void Initialize()
+    {
+        if (!BotConfig.Enabled)
+        {
+            return;
+        }
+
+        RateAll();
+    }
+
+    /// <summary>Rates every Dungeon waypoint again (spawners or waypoints changed).</summary>
+    internal static void Reset()
+    {
+        _ratings.Clear();
+        RateAll();
+    }
+
+    private static void RateAll()
+    {
+        var rated = 0;
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (!wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var map in Map.AllMaps)
+            {
+                if (map != null && map != Map.Internal && wp.AppliesTo(map))
+                {
+                    Get(map, wp.Location, wp.Label);
+                    rated++;
+                }
+            }
+        }
+
+        logger.Information("Shardfolk: rated {Count} dungeon waypoints by their spawn", rated);
+    }
+
+    /// <summary>The rating of the Dungeon waypoint at <paramref name="p"/>, from the cache (rated on first use).</summary>
+    public static Rating Get(Map map, Point3D p, string label = null)
+    {
+        if (_ratings.TryGetValue((map, p), out var rating))
+        {
+            return rating;
+        }
+
+        rating = Rate(map, p, label ?? LabelOf(map, p));
+        _ratings[(map, p)] = rating;
+        return rating;
+    }
+
+    private static string LabelOf(Map map, Point3D p)
+    {
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (wp.Location == p && wp.AppliesTo(map) && wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase))
+            {
+                return wp.Label;
+            }
+        }
+
+        return "";
+    }
+
+    /// <summary>The rating of the Dungeon waypoint within 8 tiles of <paramref name="p"/> (a spot picked near it), or null.</summary>
+    internal static Rating SiteNear(Map map, Point3D p)
+    {
+        Waypoint best = null;
+        var bestDist = 9;
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (!wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map))
+            {
+                continue;
+            }
+
+            var d = BotEconomy.Distance(wp.Location, p);
+
+            if (d < bestDist)
+            {
+                best = wp;
+                bestDist = d;
+            }
+        }
+
+        return best == null ? null : Get(map, best.Location, best.Label);
+    }
+
+    /// <summary>The dungeon whose inside <paramref name="p"/> is in (within SpawnRange of where its entrance lands), or null.</summary>
+    internal static Rating SiteInside(Map map, Point3D p)
+    {
+        foreach (var r in _ratings.Values)
+        {
+            if (r.InsideMap == map && BotEconomy.Distance(r.Inside, p) <= SpawnRange)
+            {
+                return r;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Takes the bot through the entrance teleporter of <paramref name="site"/>, if it stands by it. True if it is inside.</summary>
+    internal static bool Enter(PlayerMobile bot, Rating site)
+    {
+        if (!site.HasInside || bot.Map != site.Map || !bot.InRange(site.Gate, 3))
+        {
+            return bot.Map == site.InsideMap && bot.InRange(site.Inside, SpawnRange);
+        }
+
+        Teleport(bot, site.Map, site.Gate, site.InsideMap, site.Inside);
+        return true;
+    }
+
+    /// <summary>Takes the bot back out of <paramref name="site"/> to its waypoint, if it is inside.</summary>
+    internal static void Leave(PlayerMobile bot, Rating site)
+    {
+        if (!site.HasInside || bot.Map != site.InsideMap || !bot.InRange(site.Inside, SpawnRange))
+        {
+            return;
+        }
+
+        var exit = site.ExitGate != Point3D.Zero && bot.InRange(site.ExitGate, 3) ? site.ExitGate : bot.Location;
+
+        if (!BotPopulator.TryFindNearestSpot(site.Map, site.Waypoint, 3, out var outside, bot))
+        {
+            outside = site.Waypoint;
+        }
+
+        Teleport(bot, site.InsideMap, exit, site.Map, outside);
+    }
+
+    // Through the teleporter at gate when there is one (its effects and sound), else straight there.
+    private static void Teleport(PlayerMobile bot, Map map, Point3D gate, Map toMap, Point3D to)
+    {
+        foreach (var t in map.GetItemsAt<Teleporter>(gate))
+        {
+            if (t.Active)
+            {
+                t.DoTeleport(bot);
+
+                if (bot.Map == toMap && bot.InRange(to, SpawnRange))
+                {
+                    return;
+                }
+
+                break;
+            }
+        }
+
+        bot.MoveToWorld(to, toMap);
+    }
+
+    // The entrance teleporter near p (the nearest that leads far away), and the teleporter where
+    // it lands that leads back near p.
+    private static bool FindGates(Map map, Point3D p, out Point3D gate, out Map insideMap, out Point3D inside, out Point3D exitGate)
+    {
+        gate = inside = exitGate = Point3D.Zero;
+        insideMap = null;
+        var bestDist = int.MaxValue;
+
+        foreach (var t in map.GetItemsInRange<Teleporter>(p, GateRange))
+        {
+            var toMap = t.MapDest ?? map;
+            var to = t.PointDest;
+
+            if (!t.Active || to == Point3D.Zero || toMap == Map.Internal ||
+                toMap == map && BotEconomy.Distance(t.Location, to) < GateMinJump)
+            {
+                continue;
+            }
+
+            var d = BotEconomy.Distance(p, t.Location);
+
+            if (d < bestDist)
+            {
+                bestDist = d;
+                gate = t.Location;
+                insideMap = toMap;
+                inside = to;
+            }
+        }
+
+        if (insideMap == null)
+        {
+            return false;
+        }
+
+        bestDist = int.MaxValue;
+
+        foreach (var t in insideMap.GetItemsInRange<Teleporter>(inside, ExitRange))
+        {
+            if (t.Active && (t.MapDest ?? insideMap) == map && BotEconomy.Distance(t.PointDest, p) <= GateRange + 5)
+            {
+                var d = BotEconomy.Distance(inside, t.Location);
+
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    exitGate = t.Location;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static Rating Rate(Map map, Point3D p, string label)
+    {
+        if (map == null || map == Map.Internal)
+        {
+            return new Rating(0, 0, "") { Label = label, Map = map, Waypoint = p };
+        }
+
+        var sum = 0.0;
+        var weight = 0;
+        var spawners = 0;
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var hasInside = FindGates(map, p, out var gate, out var insideMap, out var inside, out var exitGate);
+
+        var near = new List<BaseSpawner>();
+        var seen = new HashSet<BaseSpawner>();
+
+        foreach (var s in map.GetItemsInRange<BaseSpawner>(p, SpawnRange))
+        {
+            if (seen.Add(s))
+            {
+                near.Add(s);
+            }
+        }
+
+        if (hasInside)
+        {
+            foreach (var s in insideMap.GetItemsInRange<BaseSpawner>(inside, SpawnRange))
+            {
+                if (seen.Add(s))
+                {
+                    near.Add(s);
+                }
+            }
+        }
+
+        foreach (var spawner in near)
+        {
+            spawners++;
+
+            foreach (var entry in spawner.Entries)
+            {
+                var max = entry.SpawnedMaxCount;
+                var threat = max > 0 && entry.Enabled ? ThreatOf(entry) : double.NaN;
+
+                if (double.IsNaN(threat))
+                {
+                    continue;
+                }
+
+                sum += threat * max;
+                weight += max;
+                counts[entry.SpawnedName] = counts.TryGetValue(entry.SpawnedName, out var n) ? n + max : max;
+            }
+        }
+
+        var kinds = new List<KeyValuePair<string, int>>(counts);
+        kinds.Sort((a, b) => b.Value.CompareTo(a.Value));
+
+        var typical = new List<string>(3);
+
+        for (var i = 0; i < kinds.Count && i < 3; i++)
+        {
+            typical.Add(kinds[i].Key.ToLowerInvariant());
+        }
+
+        return new Rating(weight > 0 ? sum / weight : 0, spawners, string.Join(", ", typical))
+        {
+            Label = label, Map = map, Waypoint = p, Gate = gate,
+            InsideMap = hasInside ? insideMap : null, Inside = inside, ExitGate = exitGate
+        };
+    }
+
+    /// <summary>The threat of what <paramref name="entry"/> spawns, or NaN if that is not a hostile creature.</summary>
+    private static double ThreatOf(SpawnerEntry entry)
+    {
+        var name = entry.SpawnedName;
+
+        if (string.IsNullOrEmpty(name))
+        {
+            return double.NaN;
+        }
+
+        if (_threatByName.TryGetValue(name, out var threat))
+        {
+            return threat;
+        }
+
+        threat = double.NaN;
+        var found = false;
+
+        // A live one first: no need to make one.
+        foreach (var spawned in entry.Spawned)
+        {
+            if (spawned is BaseCreature { Deleted: false } bc)
+            {
+                threat = BotCombat.IsHostileMonster(bc) ? BotCombat.Threat(bc) : double.NaN;
+                found = true;
+                break;
+            }
+        }
+
+        if (!found && AssemblyHandler.FindTypeByName(name) is { IsAbstract: false } type && typeof(BaseCreature).IsAssignableFrom(type))
+        {
+            BaseCreature made = null;
+
+            try
+            {
+                made = Activator.CreateInstance(type) as BaseCreature;
+
+                if (made != null)
+                {
+                    threat = BotCombat.IsHostileMonster(made) ? BotCombat.Threat(made) : double.NaN;
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Debug(ex, "Shardfolk: could not make a {Name} to rate it", name);
+            }
+            finally
+            {
+                made?.Delete();
+            }
+        }
+
+        _threatByName[name] = threat;
+        return threat;
+    }
+
+    /// <summary>How dangerous the dungeon at <paramref name="p"/> is for <paramref name="bot"/> (threat / power).</summary>
+    public static double RatioFor(PlayerMobile bot, Map map, Point3D p) =>
+        Get(map, p).Threat / BotCombat.Power(bot, BotCombat.CastSkill);
+
+    /// <summary>
+    /// A dungeon with no hostile spawn found near it or inside is not rated: its danger is
+    /// unknown (spawners missing, or out of SpawnRange), not nil.
+    /// </summary>
+    public static bool IsRated(Rating r) => r.Threat > 0;
+
+    /// <summary>Matches rated Dungeon waypoints.</summary>
+    internal static Predicate<Point3D> IsRated(Map map) => p => IsRated(Get(map, p));
+
+    /// <summary>Matches Dungeon waypoints that are not rated, or rate at or above huntMaxDanger for this bot.</summary>
+    internal static Predicate<Point3D> NoFitFor(PlayerMobile bot, Map map)
+    {
+        var tooDangerous = TooDangerousFor(bot, map);
+        return p => !IsRated(Get(map, p)) || tooDangerous(p);
+    }
+
+    /// <summary>Matches Dungeon waypoints whose typical spawn rates at or above huntMaxDanger for this bot.</summary>
+    internal static Predicate<Point3D> TooDangerousFor(PlayerMobile bot, Map map)
+    {
+        var power = BotCombat.Power(bot, BotCombat.CastSkill);
+        return p => Get(map, p).Threat / power >= BotConfig.HuntMaxDanger;
+    }
+
+    /// <summary>
+    /// The least dangerous rated Dungeon waypoint within the bot's work range that it has not recently
+    /// failed to reach, with a little spread around it; false if there is none.
+    /// </summary>
+    internal static bool TryLeastDangerous(BotBrain brain, PlayerMobile bot, out Point3D point, out double ratio)
+    {
+        var map = bot.Map;
+        Waypoint best = null;
+        var bestThreat = double.MaxValue;
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (!wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map) ||
+                BotEconomy.Distance(brain.Home, wp.Location) > BotConfig.MaxWorkDistance || brain.IsGoalBlocked(map, wp.Location))
+            {
+                continue;
+            }
+
+            var threat = Get(map, wp.Location).Threat;
+
+            if (threat > 0 && threat < bestThreat)
+            {
+                best = wp;
+                bestThreat = threat;
+            }
+        }
+
+        if (best == null)
+        {
+            point = default;
+            ratio = 0;
+            return false;
+        }
+
+        ratio = bestThreat / BotCombat.Power(bot, BotCombat.CastSkill);
+
+        if (!BotPopulator.TryFindSpot(map, best.X, best.Y, best.Z, 2, out point))
+        {
+            point = best.Location;
+        }
+
+        return true;
+    }
+
+    /// <summary>A [BotWatch line: the bot's power against <paramref name="site"/>'s typical spawn.</summary>
+    internal static string Describe(PlayerMobile bot, Rating site)
+    {
+        var power = BotCombat.Power(bot, BotCombat.CastSkill);
+        var label = string.IsNullOrWhiteSpace(site.Label) ? "Dungeon" : site.Label;
+        return IsRated(site)
+            ? $"{label} ({site.Map?.Name} {site.Waypoint.X},{site.Waypoint.Y}): typical spawn threat {site.Threat:F1} ({site.Typical}); its power {power:F1}, danger {site.Threat / power:F2} (picks below {BotConfig.HuntMaxDanger:F2})"
+            : $"{label} ({site.Map?.Name} {site.Waypoint.X},{site.Waypoint.Y}): no hostile spawn found (not rated); its power {power:F1}";
+    }
+
+    /// <summary>[BotStats fights: every Dungeon waypoint's rating.</summary>
+    internal static void AddStatsLines(List<string> lines)
+    {
+        lines.Add($"Dungeon ratings (typical spawn within {SpawnRange} tiles; danger for power {NovicePower:F0} / {VeteranPower:F0}):");
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (!wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var map in Map.AllMaps)
+            {
+                if (map == null || map == Map.Internal || !wp.AppliesTo(map))
+                {
+                    continue;
+                }
+
+                var r = Get(map, wp.Location);
+                var label = string.IsNullOrWhiteSpace(wp.Label) ? "Dungeon" : wp.Label;
+
+                var inside = r.HasInside ? $", way in to {r.InsideMap.Name} {r.Inside.X},{r.Inside.Y}" : ", no way in";
+
+                lines.Add(
+                    r.Threat <= 0
+                        ? $"  {label} ({map.Name} {wp.X},{wp.Y}): no hostile spawn ({r.Spawners} spawners{inside}) (not rated)"
+                        : $"  {label} ({map.Name} {wp.X},{wp.Y}): threat {r.Threat:F1} ({r.Typical}; {r.Spawners} spawners{inside}), {r.Threat / NovicePower:F2} / {r.Threat / VeteranPower:F2}"
+                );
+            }
+        }
+    }
+}
