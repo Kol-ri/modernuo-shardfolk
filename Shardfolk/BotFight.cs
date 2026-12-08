@@ -176,9 +176,9 @@ public sealed class BotFight
     /// <summary>
     /// The nearest hostile creature within huntRange that is fair game (no player has fought it),
     /// in line of sight, attackable without a flag, and weaker than huntMaxDanger; or null.
-    /// Only called for a watched bot.
+    /// Only called for a watched bot. <paramref name="scan"/> counts why the others were passed over.
     /// </summary>
-    internal static Mobile FindHuntTarget(PlayerMobile bot)
+    internal static Mobile FindHuntTarget(PlayerMobile bot, ref HuntScan scan)
     {
         var map = bot.Map;
 
@@ -192,22 +192,62 @@ public sealed class BotFight
 
         foreach (var bc in map.GetMobilesInRange<BaseCreature>(bot.Location, BotConfig.HuntRange))
         {
-            if (!BotCombat.IsHostileMonster(bc) || !BotCombat.IsFairTarget(bc) || !BotCombat.CanAttackUnflagged(bot, bc))
+            if (!bc.Alive)
             {
+                continue;
+            }
+
+            scan.Creatures++;
+
+            if (!BotCombat.IsHostileMonster(bc))
+            {
+                scan.NotHostile++;
+                continue;
+            }
+
+            if (!BotCombat.IsFairTarget(bc))
+            {
+                scan.PlayersFight++;
+                continue;
+            }
+
+            if (!BotCombat.CanAttackUnflagged(bot, bc))
+            {
+                scan.Unlawful++;
+                continue;
+            }
+
+            var ratio = BotCombat.DangerRatio(bot, bc, BotCombat.CastSkill);
+
+            if (ratio >= BotConfig.HuntMaxDanger)
+            {
+                scan.TooDangerous++;
+
+                if (scan.SafestTooDangerous == null || ratio < scan.SafestRatio)
+                {
+                    scan.SafestTooDangerous = bc;
+                    scan.SafestRatio = ratio;
+                }
+
+                continue;
+            }
+
+            if (!bot.InLOS(bc))
+            {
+                scan.OutOfSight++;
                 continue;
             }
 
             var d = BotEconomy.Distance(bot.Location, bc.Location);
 
-            if (d >= bestDist || BotCombat.DangerRatio(bot, bc, BotCombat.CastSkill) >= BotConfig.HuntMaxDanger || !bot.InLOS(bc))
+            if (d < bestDist)
             {
-                continue;
+                best = bc;
+                bestDist = d;
             }
-
-            best = bc;
-            bestDist = d;
         }
 
+        scan.Target ??= best;
         return best;
     }
 
@@ -355,10 +395,7 @@ public sealed class BotFight
             {
                 _brain.Watch?.Add($"killed {BotCombat.Describe(foe)}");
 
-                if (Kind == BotFightKind.Hunt)
-                {
-                    BotStats.Add(BotStat.HuntKill);
-                }
+                BotStats.Add(Kind == BotFightKind.Hunt ? BotStat.HuntKill : BotStat.DefendKill);
             }
 
             if (_brain.TakeKill(bot) is { } corpse)
@@ -706,5 +743,42 @@ public sealed class BotFight
         {
             bot.Target.Cancel(bot, TargetCancelType.Canceled);
         }
+    }
+}
+
+/// <summary>
+/// Why a watched bot's look for a hunt target found one or not (BotFight.FindHuntTarget): the
+/// creatures within huntRange, and how many each rule passed over. Plain counts, no allocation.
+/// </summary>
+internal struct HuntScan
+{
+    public int Creatures;
+    public int NotHostile;
+    public int PlayersFight;
+    public int Unlawful;
+    public int TooDangerous;
+    public int OutOfSight;
+    public Mobile SafestTooDangerous;
+    public double SafestRatio;
+    public Mobile Target;
+
+    /// <summary>"hunt: none of 5 creatures within 8 tiles: 2 not hostile, 3 too dangerous (best an orc, 1.20 vs 1.00)".</summary>
+    public readonly string Describe(PlayerMobile bot)
+    {
+        if (Target != null)
+        {
+            return $"hunt: found {BotCombat.Describe(Target)} ({BotCombat.DangerRatio(bot, Target, BotCombat.CastSkill):F2}) among {Creatures} creatures within {BotConfig.HuntRange} tiles";
+        }
+
+        if (Creatures == 0)
+        {
+            return $"hunt: no creature within {BotConfig.HuntRange} tiles";
+        }
+
+        var dangerous = SafestTooDangerous == null
+            ? ""
+            : $" (the least of them {BotCombat.Describe(SafestTooDangerous)}, {SafestRatio:F2} vs huntMaxDanger {BotConfig.HuntMaxDanger:F2})";
+
+        return $"hunt: none of {Creatures} creatures within {BotConfig.HuntRange} tiles: {NotHostile} not hostile, {PlayersFight} a player's fight, {Unlawful} not attackable unflagged, {TooDangerous} too dangerous{dangerous}, {OutOfSight} out of sight";
     }
 }

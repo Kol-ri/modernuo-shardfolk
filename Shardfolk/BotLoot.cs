@@ -9,9 +9,11 @@
 //  rule (Corpse.Aggressors): then the corpse is theirs and no bot touches it.
 // =====================================================================================
 
+using System;
 using System.Collections.Generic;
 using ModernUO.CodeGeneratedEvents;
 using Server.Collections;
+using Server.Commands;
 using Server.Items;
 using Server.Mobiles;
 
@@ -19,6 +21,81 @@ namespace Server.Shardfolk;
 
 public static class BotLoot
 {
+    private const int LootTestGold = 100;
+
+    public static void Configure()
+    {
+        if (BotConfig.DevCommands)
+        {
+            CommandSystem.Register("BotLootTest", AccessLevel.GameMaster, BotLootTest_OnCommand);
+        }
+    }
+
+    [Usage("BotLootTest <bot name> [creature type]")]
+    [Description("Spawns a creature (an orc unless named) carrying 100 gold next to the bot and sets it on the bot, and watches the bot ([BotWatch shows the fight and the loot). Only with devCommands.")]
+    private static void BotLootTest_OnCommand(CommandEventArgs e)
+    {
+        var from = e.Mobile;
+        var args = e.ArgString.Trim();
+
+        if (args.Length == 0)
+        {
+            BotReply.Send(from, "Usage: [BotLootTest <bot name> [creature type]");
+            return;
+        }
+
+        // Names may have spaces: the last word is a creature type only if it is one.
+        var name = args;
+        var type = typeof(Orc);
+        var space = args.LastIndexOf(' ');
+
+        if (space > 0 && AssemblyHandler.FindTypeByName(args[(space + 1)..]) is { } named &&
+            typeof(BaseCreature).IsAssignableFrom(named) && !named.IsAbstract)
+        {
+            name = args[..space].Trim();
+            type = named;
+        }
+
+        if (BotManager.FindBrainByName(name) is not { } brain || brain.Body is not { } bot)
+        {
+            BotReply.Send(from, $"No bot named '{name}'.");
+            return;
+        }
+
+        if (!bot.Alive || bot.Map == null || bot.Map == Map.Internal)
+        {
+            BotReply.Send(from, $"{bot.Name} is dead or not in the world.");
+            return;
+        }
+
+        if (brain.IsControlled)
+        {
+            BotReply.Send(from, $"{bot.Name} is controlled by an add-on (a party companion?): its fights are not BotFight's.");
+            return;
+        }
+
+        if (Activator.CreateInstance(type) is not BaseCreature foe)
+        {
+            BotReply.Send(from, $"Could not create a {type.Name}.");
+            return;
+        }
+
+        var map = bot.Map;
+        var spot = BotPopulator.TryFindNearestSpot(map, new Point3D(bot.X + 2, bot.Y, bot.Z), 3, out var p, null, true) ? p : bot.Location;
+
+        foe.PackItem(new Gold(LootTestGold));
+        foe.MoveToWorld(spot, map);
+        foe.Combatant = bot;
+
+        BotStats.Watch(brain);
+        brain.Watch.Add($"[BotLootTest] {BotCombat.Describe(foe)} with {LootTestGold} gold attacks, danger {BotCombat.DangerRatio(bot, foe, BotCombat.CastSkill):F2}");
+
+        BotReply.Send(
+            from,
+            $"{BotCombat.Describe(foe)} with {LootTestGold} gold (danger {BotCombat.DangerRatio(bot, foe, BotCombat.CastSkill):F2} for {bot.Name}) attacks at {spot}. Watching {bot.Name}: [BotWatch shows the fight and the loot."
+        );
+    }
+
     [OnEvent(nameof(CreatureEvents.CreatureDeathEvent))]
     public static void OnCreatureDeath(BaseCreature bc)
     {

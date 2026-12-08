@@ -468,6 +468,10 @@ public static class BotConfig
     /// fights real creatures nobody else is fighting, and loots its own kills.</summary>
     public static readonly bool WatchedHunting = Bool("watchedHunting", true);
 
+    /// <summary>shardfolk.huntLog: logs, for every dungeon cycle a player character watches, whether
+    /// the bot found a creature to hunt and why not (for testing; [BotWatch shows it anyway).</summary>
+    public static readonly bool HuntLog = Bool("huntLog", false);
+
     /// <summary>shardfolk.huntRange: tiles from the bot to look for a creature to hunt.</summary>
     public static readonly int HuntRange = Int("huntRange", 8);
 

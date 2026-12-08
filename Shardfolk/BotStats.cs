@@ -48,6 +48,7 @@ public enum BotStat
     Revive,
 
     FightBack,
+    DefendKill,
     Fled,
     GuardCall,
     Bandaged,
@@ -425,7 +426,7 @@ public static class BotStats
     private static void AddFightLines(List<string> lines)
     {
         lines.Add(
-            $"Fights (self-defence {(BotConfig.SelfDefence ? "on" : "off")}): fought back {Pair(BotStat.FightBack)}, fled {Pair(BotStat.Fled)}, guards called {Pair(BotStat.GuardCall)}, bandages {Pair(BotStat.Bandaged)}"
+            $"Fights (self-defence {(BotConfig.SelfDefence ? "on" : "off")}): fought back {Pair(BotStat.FightBack)}, won {Pair(BotStat.DefendKill)}, fled {Pair(BotStat.Fled)}, guards called {Pair(BotStat.GuardCall)}, bandages {Pair(BotStat.Bandaged)}"
         );
         lines.Add(
             $"Hunts (watched hunting {(BotConfig.WatchedHunting ? "on" : "off")}): started {Pair(BotStat.HuntStarted)}, kills {Pair(BotStat.HuntKill)}; watched dungeon cycles without simulated loot {Pair(BotStat.WatchedCycleNoLoot)}"

@@ -1058,24 +1058,31 @@ public static class BotJobs
 
         for (var i = 0; i < BotConfig.AdventurerCyclesPerTrip; i++)
         {
-            // A cycle a player saw at any point pays no simulated loot: what a watched bot gets,
-            // it gets from the real creatures it hunts (BotFight).
-            var watched = false;
+            // A cycle in which a hunt could have started (a player character watched and a
+            // creature fit to hunt was in range) pays no simulated loot: what the bot gets then,
+            // it gets from the real creatures it fights (BotFight). Any other cycle pays as usual.
+            var couldHunt = false;
+            var scanned = false;
+            var scan = new HuntScan();
 
             plan.Enqueue(BotStep.Work(
                 caster ? "casting at monsters in the dungeon" : "fighting monsters in the dungeon",
                 BotConfig.WorkCycleSeconds * 1000,
                 b =>
                 {
-                    if (BotBrain.PlayerSees(b.Map, b.Location))
+                    if (BotConfig.WatchedHunting && BotBrain.PlayerCharacterSees(b.Map, b.Location))
                     {
-                        watched = true;
+                        scanned = true;
+                        scan = new HuntScan();
 
-                        if (BotConfig.WatchedHunting && BotBrain.PlayerCharacterSees(b.Map, b.Location) &&
-                            BotFight.FindHuntTarget(b) is { } prey &&
-                            BotManager.GetBrain(b)?.StartHunt(b, prey) == true)
+                        if (BotFight.FindHuntTarget(b, ref scan) is { } prey)
                         {
-                            return;
+                            couldHunt = true;
+
+                            if (BotManager.GetBrain(b)?.StartHunt(b, prey) == true)
+                            {
+                                return;
+                            }
                         }
                     }
 
@@ -1084,7 +1091,12 @@ public static class BotJobs
                 },
                 b =>
                 {
-                    if (watched)
+                    if (scanned)
+                    {
+                        HuntReason(b, scan, couldHunt);
+                    }
+
+                    if (couldHunt)
                     {
                         BotStats.Add(BotStat.WatchedCycleNoLoot);
                         return;
@@ -1191,6 +1203,29 @@ public static class BotJobs
             }
         }));
         return true;
+    }
+
+    /// <summary>
+    /// The end of a dungeon cycle a player character watched: why it hunted or not, in the bot's
+    /// [BotWatch log, and with huntLog in the server log.
+    /// </summary>
+    private static void HuntReason(PlayerMobile bot, in HuntScan scan, bool couldHunt)
+    {
+        var brain = BotManager.GetBrain(bot);
+
+        if (brain?.Watch == null && !BotConfig.HuntLog)
+        {
+            return;
+        }
+
+        var reason = scan.Describe(bot);
+        var pays = couldHunt ? "no simulated loot" : "simulated loot paid";
+        brain?.Watch?.Add($"{reason}; {pays}");
+
+        if (BotConfig.HuntLog)
+        {
+            logger.Information("Shardfolk hunt: {Bot} at {Location} {Map}: {Reason}; {Pays}", bot.Name, bot.Location, bot.Map, reason, pays);
+        }
     }
 
     /// <summary>
