@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.4.1 (2026-12-08)
+
 - Personal spots: bots at a bank, shop, healer, player vendor, forge, mine, tree, dungeon, hangout
   or home each pick their own tile in rings around it (in sight of it; for a forge, only tiles in
   reach of it), claim it while they use it, face what they came for, and move off a tile another
