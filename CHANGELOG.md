@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.4.2 (2026-12-09)
+
 - Dungeon exits: any walk that starts inside a dungeon reached by teleporter and goes outside it
   (a trip to a healer, shop or bank, another dungeon, home after fleeing, a plan begun in there
   after a restart or a dropped plan) first leaves by the dungeon's exit teleporter, or straight
