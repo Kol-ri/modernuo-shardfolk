@@ -22,31 +22,42 @@ internal static class BotsPanelHelp
         "at a world save, and changes still waiting for the next save. A red line means bots.json is read-only." +
         "<BR><BR><B>Refresh</B> redraws the page." + Common;
 
-    private const string Bots =
-        "<B>Bots</B><BR>" +
-        "<B>Name, Job, Facet + Filter</B>: show only bots whose name contains, job starts with, or facet starts " +
-        "with the text. X clears the filter.<BR>" +
-        "<B>New bot + Create at my feet</B> [BotCreate name job]: one-word name, job from the buttons below.<BR>" +
+    private const string BotsCreate =
+        "<B>Bots: Create</B><BR>" +
+        "<B>Job</B> and <B>Crafter role</B>: the job for the next bot, and for a crafter its speciality ('rolled' " +
+        "lets crafterMix pick). The role is ignored for other jobs.<BR>" +
+        "<B>New bot + Create at my feet</B> [BotCreate name job]: one-word name, job and role picked above.<BR>" +
         "<B>Count, here, radius + Populate</B> [BotPopulate]: that many bots over the spawn points, or with 'here' " +
         "around you within the radius (default 12).<BR>" +
-        "<B>Range + Unstick</B> [BotUnstick]: sends bots within range of you (default 30) home.<BR>" +
-        "The boxes empty after a command runs.<BR>" +
+        "<B>Fix-ups: Range + Unstick</B> [BotUnstick]: sends bots within range of you (default 30) home.<BR>" +
+        "<B>Re-dress all bots</B> [BotOutfit all]: every bot, a few a second, each when no player can see it, for " +
+        "its current skills and Str, free (upgrade pieces included, no re-roll); only outfit items are replaced " +
+        "(asks first, with the count).<BR>" +
+        "The boxes empty after a command runs; picks and filters are kept when you switch tabs." + Common;
+
+    private const string BotsInspect =
+        "<B>Bots: Inspect</B><BR>" +
+        "<B>Name, Job, Facet + Filter</B>: show only bots whose name contains, job or crafter speciality starts " +
+        "with, or facet starts with the text. X clears the filter.<BR>" +
         "<B>Target a bot</B>: click a bot to open its page.<BR>" +
         "<B>Rows</B>: Open (the bot's page), Go (to the bot), Watch (record its decisions; one bot at a time), " +
-        "Delete (asks first). Doing is Walking, Working, Travelling, Chatting, Fighting, Waiting or Dead.<BR>" +
-        "<B>Re-dress all bots</B> [BotOutfit all] (bottom of the page): every bot, a few a second, each when no " +
-        "player can see it, for its current skills and Str, free (upgrade pieces included, no re-roll); only " +
-        "outfit items are replaced (asks first, with the count)." +
-        "<BR><BR><B>One bot</B>: where it is, its home, what it is doing, add-on state, persona, and its outfit " +
-        "(level, rolled level and main skill, pieces it still wants to buy). Go, Watch, Watch off, Log to journal " +
-        "[BotWatch], Delete (asks first). <B>Re-dress</B> [BotOutfit name]: dresses it now for its job and its " +
-        "current skills and Str, free: any upgrade pieces it was saving for are given too and its wanted list is " +
-        "cleared; lowered skills dress it down. It never re-rolls its level, and only outfit items are replaced " +
-        "(plain clothes with outfits off). [BotOutfit name show lists what it wants and when it will shop. While watched, its last decisions show here." +
-        Common;
+        "Del (deletes it; asks first). Job shows a crafter's speciality. Doing is Walking, Working, Travelling, " +
+        "Chatting, Fighting, Waiting or Dead.<BR>" +
+        "The arrows at the bottom page through the list; the green line counts the bots shown by the filter " +
+        "against all running bots." + Common;
+
+    private const string Bot =
+        "<B>One bot</B><BR>" +
+        "Where it is, its home, what it is doing, add-on state, persona, and its outfit (level, rolled level and " +
+        "main skill, pieces it still wants to buy). Go, Watch, Watch off, Log to journal [BotWatch], Delete (asks " +
+        "first). <B>Re-dress</B> [BotOutfit name]: dresses it now for its job and its current skills and Str, " +
+        "free: any upgrade pieces it was saving for are given too and its wanted list is cleared; lowered skills " +
+        "dress it down. It never re-rolls its level, and only outfit items are replaced (plain clothes with outfits " +
+        "off). [BotOutfit name show lists what it wants and when it will shop. While watched, its last decisions " +
+        "show here. <B>Back to the list</B> returns to the Inspect tab." + Common;
 
     private const string Waypoints =
-        "<B>Waypoints and spawns</B><BR>" +
+        "<B>Waypoints</B><BR>" +
         "<B>Kind + Label + this facet only + Add waypoint here</B> [BotAddWaypoint]: a waypoint where you stand. " +
         "'This facet only' needs a label. A Forge needs a forge within 1 tile.<BR>" +
         "<B>Clear kind</B> [BotClearWaypoints]: removes every waypoint of the kind picked (asks first, with the count).<BR>" +
@@ -54,10 +65,18 @@ internal static class BotsPanelHelp
         "<B>Check and fix</B> [BotCheckWaypoints fix]: removes them, or limits a 'Both' one to the facet where it " +
         "works (asks first, with the count).<BR>" +
         "<B>Auto</B> (Admin) [BotAutoWaypoints]: builds waypoints from the world.<BR>" +
-        "<B>Spawn radius + Add spawn here</B> [BotAddSpawn], <B>Town radius + Add towns</B> [BotAddTownSpawns].<BR>" +
-        "<B>Waypoints / Spawns</B> switch the list below. <B>Kind</B> and <B>Facet + Filter</B> show only entries whose " +
-        "kind or facet starts with the text; X clears it. # is the number in the whole list. Each row: Del removes " +
-        "it (asks first), Go takes you there ('Both' means your facet if it is Felucca or Trammel)." + Common;
+        "<B>Kind</B> and <B>Facet + Filter</B> show only waypoints whose kind or facet starts with the text; X " +
+        "clears both. The facet filter is shared with the Spawns tab. # is the number in the whole list. Each " +
+        "row: Del removes it (asks first), Go takes you there ('Both' means your facet if it is Felucca or " +
+        "Trammel)." + Common;
+
+    private const string Spawns =
+        "<B>Spawns</B><BR>" +
+        "<B>Spawn radius + Add spawn here</B> [BotAddSpawn]: a spawn point where you stand.<BR>" +
+        "<B>Town radius + Add towns</B> [BotAddTownSpawns]: spawn points at every town on the facet you stand on.<BR>" +
+        "<B>Facet + Filter</B> shows only spawn points whose facet starts with the text; X clears it. The facet " +
+        "filter is shared with the Waypoints tab. # is the number in the whole list. Each row: Del removes it " +
+        "(asks first), Go takes you there." + Common;
 
     private const string Roads =
         "<B>Roads</B><BR>" +
@@ -90,14 +109,17 @@ internal static class BotsPanelHelp
         "rebuilds a replaced map's waypoints and spawn points and moves its bots to the new towns (asks first)." +
         Common;
 
-    public static string For(BotsPanelPage page) =>
+    public static string For(BotsPanelPage page, BotsPanelTab botsTab, bool spawns) =>
         page switch
         {
-            BotsPanelPage.Bots or BotsPanelPage.Bot => Bots,
-            BotsPanelPage.Waypoints                 => Waypoints,
-            BotsPanelPage.Roads                     => Roads,
-            BotsPanelPage.Stats                     => Stats,
-            BotsPanelPage.Admin                     => Admin,
-            _                                       => Overview
+            BotsPanelPage.Bots when botsTab == BotsPanelTab.Create => BotsCreate,
+            BotsPanelPage.Bots                                     => BotsInspect,
+            BotsPanelPage.Bot                                      => Bot,
+            BotsPanelPage.Waypoints when spawns                    => Spawns,
+            BotsPanelPage.Waypoints                                => Waypoints,
+            BotsPanelPage.Roads                                    => Roads,
+            BotsPanelPage.Stats                                    => Stats,
+            BotsPanelPage.Admin                                    => Admin,
+            _                                                      => Overview
         };
 }
