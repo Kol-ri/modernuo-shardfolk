@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.4.3 (2026-12-09)
+
 - `[Bots` panel decluttered: the Bots page has Create and Inspect tabs (Inspect lists 13 bots a
   page, crafters show their speciality, and the count sits between the page arrows), and the
   Waypoints page has Waypoints and Spawns tabs, each with only its own fields. Overview lines no
