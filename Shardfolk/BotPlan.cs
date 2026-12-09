@@ -68,6 +68,9 @@ public sealed class BotStep
     // The step's own range, for the walk made without a spot when the ring turns out full.
     internal int RangeBefore;
 
+    // Set once the walk start has checked whether the bot must first leave a dungeon (BotBrain.ExitFirst).
+    internal bool ExitChecked;
+
     /// <summary>If above 0, the walk happens only when the bot already stands within this many tiles of <see cref="Target"/> on <see cref="Map"/>; otherwise the step is skipped.</summary>
     public int OnlyWithin;
 

@@ -199,6 +199,85 @@ public static class BotWaypoints
         bool exact = false
     )
     {
+        var candidates = Candidates(kind, map, near, exclude, unusable, out var pickFromAll);
+
+        if (candidates == null)
+        {
+            point = default;
+            return false;
+        }
+
+        if (pickFromAll)
+        {
+            // Leave out spots that are already busy, unless every one is.
+            var quiet = candidates.FindAll(c => BotEconomy.CrowdAt(map, c.Wp.Location) < BotEconomy.CrowdedAt);
+            if (quiet.Count > 0)
+            {
+                candidates = quiet;
+            }
+        }
+
+        var pool = pickFromAll ? candidates.Count : Math.Min(3, candidates.Count);
+
+        var pick = candidates[Utility.Random(pool)].Wp;
+
+        // Spread bots out a little around the waypoint. Not at a forge: its waypoint is within
+        // BotForges.WaypointRange of the forge and the walk ends within that of the waypoint, so
+        // any spread could leave the bot out of reach (the walk range spreads them instead).
+        if (exact || kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) ||
+            !BotPopulator.TryFindSpot(map, pick.X, pick.Y, pick.Z, 2, out point))
+        {
+            point = pick.Location;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Every waypoint of <paramref name="kind"/> TryFind would choose from (the same range and
+    /// exclusions), nearest first counting crowds, except <paramref name="skip"/>: the next
+    /// hangouts to try when one is full.
+    /// </summary>
+    internal static List<Point3D> Nearby(
+        string kind, Map map, Point3D near, Predicate<Point3D> exclude, Point3D skip
+    )
+    {
+        var candidates = Candidates(kind, map, near, exclude, null, out _);
+        var list = new List<Point3D>(candidates?.Count ?? 0);
+
+        if (candidates != null)
+        {
+            foreach (var c in candidates)
+            {
+                if (c.Wp.Location != skip)
+                {
+                    list.Add(c.Wp.Location);
+                }
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>The label of the waypoint at <paramref name="p"/>, else its kind, else <paramref name="fallback"/>.</summary>
+    internal static string LabelAt(Map map, Point3D p, string fallback)
+    {
+        foreach (var wp in All)
+        {
+            if (wp.Location == p && wp.AppliesTo(map))
+            {
+                return string.IsNullOrWhiteSpace(wp.Label) ? wp.Kind : wp.Label;
+            }
+        }
+
+        return fallback;
+    }
+
+    // The waypoints TryFind picks from, nearest first counting crowds; null if there are none.
+    private static List<(int Dist, int Raw, Waypoint Wp)> Candidates(
+        string kind, Map map, Point3D near, Predicate<Point3D> exclude, Predicate<Point3D> unusable, out bool pickFromAll
+    )
+    {
         var candidates = new List<(int Dist, int Raw, Waypoint Wp)>();
 
         // The nearest usable waypoint of this kind, excluded ones included: when the town's own
@@ -230,8 +309,8 @@ public static class BotWaypoints
 
         if (candidates.Count == 0)
         {
-            point = default;
-            return false;
+            pickFromAll = false;
+            return null;
         }
 
         candidates.Sort((a, b) => a.Dist.CompareTo(b.Dist));
@@ -239,7 +318,7 @@ public static class BotWaypoints
         // Kinds listed in BotConfig.PickFromAllWaypoints (Mine by default) choose from every
         // waypoint in range; other kinds (forges, hangouts...) stick to the 3 nearest so bots
         // don't cross the map just to stand at a bank.
-        var pickFromAll = Array.Exists(BotConfig.PickFromAllWaypoints, k => k.Equals(kind, StringComparison.OrdinalIgnoreCase));
+        pickFromAll = Array.Exists(BotConfig.PickFromAllWaypoints, k => k.Equals(kind, StringComparison.OrdinalIgnoreCase));
 
         if (!pickFromAll && BotConfig.WaypointSpreadTiles >= 0)
         {
@@ -249,35 +328,11 @@ public static class BotWaypoints
 
             if (candidates.Count == 0)
             {
-                point = default;
-                return false;
+                return null;
             }
         }
 
-        if (pickFromAll)
-        {
-            // Leave out spots that are already busy, unless every one is.
-            var quiet = candidates.FindAll(c => BotEconomy.CrowdAt(map, c.Wp.Location) < BotEconomy.CrowdedAt);
-            if (quiet.Count > 0)
-            {
-                candidates = quiet;
-            }
-        }
-
-        var pool = pickFromAll ? candidates.Count : Math.Min(3, candidates.Count);
-
-        var pick = candidates[Utility.Random(pool)].Wp;
-
-        // Spread bots out a little around the waypoint. Not at a forge: its waypoint is within
-        // BotForges.WaypointRange of the forge and the walk ends within that of the waypoint, so
-        // any spread could leave the bot out of reach (the walk range spreads them instead).
-        if (exact || kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) ||
-            !BotPopulator.TryFindSpot(map, pick.X, pick.Y, pick.Z, 2, out point))
-        {
-            point = pick.Location;
-        }
-
-        return true;
+        return candidates;
     }
 
     // ---- Commands -----------------------------------------------------------------

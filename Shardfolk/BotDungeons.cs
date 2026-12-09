@@ -16,6 +16,13 @@
 //  lands counts too, and adventurers walk in through it (ModernUO's teleporters only take
 //  mobiles with the Player flag, which bots lack, so Enter moves them through it) and come
 //  back out by the teleporter inside that leads back, or straight out if there is none.
+//
+//  A bot whose walk starts inside such a dungeon and goes anywhere outside it leaves the same
+//  way first (BotBrain.ExitFirst), whatever planned the walk: fast travel times the trip as
+//  the walk to the gate plus the walk on from the entrance (TravelTiles), never the straight
+//  line between the two areas, which are thousands of tiles apart. Town is measured from the
+//  entrance too (MeasureFrom: vendors), and a death inside counts against the entrance
+//  waypoint (BotDanger).
 // =====================================================================================
 
 using System;
@@ -177,6 +184,58 @@ public static class BotDungeons
         return null;
     }
 
+    /// <summary>Is <paramref name="p"/> on <paramref name="map"/> inside <paramref name="site"/> (as SiteInside counts it)?</summary>
+    internal static bool IsInside(Rating site, Map map, Point3D p) =>
+        site is { HasInside: true } && map == site.InsideMap && BotEconomy.Distance(site.Inside, p) <= SpawnRange;
+
+    /// <summary>
+    /// How many tiles a trip from <paramref name="from"/> to <paramref name="to"/> covers when one
+    /// end is inside a dungeon reached by teleporter and the other is not: the walk to the gate
+    /// plus the walk on the far side of it, never the straight line between the two areas (the
+    /// inside of a dungeon sits thousands of tiles from its entrance). Within one area, the
+    /// straight line. A leg on another facet than the other end counts nothing: no walk measures it.
+    /// </summary>
+    internal static int TravelTiles(Map fromMap, Point3D from, Map toMap, Point3D to)
+    {
+        var fromSite = SiteInside(fromMap, from);
+        var toSite = SiteInside(toMap, to);
+
+        if (fromSite == toSite)
+        {
+            return fromMap == toMap ? BotEconomy.Distance(from, to) : 0;
+        }
+
+        var tiles = 0;
+
+        if (fromSite != null)
+        {
+            // Out by the exit teleporter, else straight out from where it stands (Leave).
+            if (fromSite.ExitGate != Point3D.Zero)
+            {
+                tiles += BotEconomy.Distance(from, fromSite.ExitGate);
+            }
+
+            from = fromSite.Waypoint;
+            fromMap = fromSite.Map;
+        }
+
+        if (toSite != null)
+        {
+            tiles += BotEconomy.Distance(toSite.Inside, to);
+            to = toSite.Gate;
+            toMap = toSite.Map;
+        }
+
+        return tiles + (fromMap == toMap ? BotEconomy.Distance(from, to) : 0);
+    }
+
+    /// <summary>
+    /// Where distances to town are measured from for this bot: outside its dungeon's entrance
+    /// when it is inside one (it leaves through the gate), else where it stands.
+    /// </summary>
+    internal static Point3D MeasureFrom(PlayerMobile bot) =>
+        SiteInside(bot.Map, bot.Location) is { } site && site.Map == bot.Map ? site.Waypoint : bot.Location;
+
     /// <summary>Takes the bot through the entrance teleporter of <paramref name="site"/>, if it stands by it. True if it is inside.</summary>
     internal static bool Enter(PlayerMobile bot, Rating site)
     {
@@ -205,6 +264,14 @@ public static class BotDungeons
         }
 
         Teleport(bot, site.InsideMap, exit, site.Map, outside);
+
+        // An exit teleporter puts everyone on its one destination tile, where a bot then waits out
+        // its fast travel to town: step off a tile another mobile stands on, to the nearest free one.
+        if (BotSpots.MobileOn(bot.Map, bot.Location, bot) &&
+            BotPopulator.TryFindNearestSpot(bot.Map, bot.Location, BotConfig.SpotDungeonRingTiles, out var free, bot))
+        {
+            bot.MoveToWorld(free, bot.Map);
+        }
     }
 
     // Through the teleporter at gate when there is one (its effects and sound), else straight there.

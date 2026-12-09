@@ -29,6 +29,11 @@ public enum BotStat
     SpotPicked,
     SpotRingFull,
     SpotNudged,
+    SpotNextHangout,
+    SpotStrollInstead,
+    DungeonExitFirst,
+    DungeonNoExit,
+    GateTravel,
     GoalBlocked,
     RescueDeferred,
     RescueDone,
@@ -227,6 +232,7 @@ public static class BotStats
         _since = DateTime.UtcNow;
         ResetCrafters();
         BotDanger.ResetStats();
+        BotSpots.ResetStats();
     }
 
     /// <summary>World-save writer thread: records one bots.json write.</summary>
@@ -322,8 +328,11 @@ public static class BotStats
 
     private static string SpotsLine() =>
         BotConfig.SpotSpread
-            ? $"Spots: {BotSpots.ClaimCount} claimed, {BotSpots.CachedRings} rings cached; picked {Pair(BotStat.SpotPicked)}, ring full {Pair(BotStat.SpotRingFull)}, moved off a shared tile {Pair(BotStat.SpotNudged)}; no tile since start: {BotSpots.DescribeMisses()}"
+            ? $"Spots: {BotSpots.ClaimCount} claimed, {BotSpots.CachedRings} rings cached; picked {Pair(BotStat.SpotPicked)}, ring full {Pair(BotStat.SpotRingFull)}, moved off a shared tile {Pair(BotStat.SpotNudged)}, hangout full: next hangout {Pair(BotStat.SpotNextHangout)}, strolled instead {Pair(BotStat.SpotStrollInstead)}; no tile since start: {BotSpots.DescribeMisses()}; hangouts full most often: {BotSpots.TopFullHangouts(5)}"
             : "Spots: off (spotSpread false)";
+
+    private static string DungeonExitsLine() =>
+        $"Dungeon exits: left by the gate before a trip {Pair(BotStat.DungeonExitFirst)}, fast travel timed via a gate {Pair(BotStat.GateTravel)}, walks out of a dungeon with no known gate {Pair(BotStat.DungeonNoExit)}";
 
     private static void SampleActivity()
     {
@@ -455,6 +464,7 @@ public static class BotStats
         lines.Add($"Activity, since start: {Shares(false)}");
         lines.Add(StackedLine());
         lines.Add(SpotsLine());
+        lines.Add(DungeonExitsLine());
         lines.Add(
             $"Walks: started {Pair(BotStat.WalkStarted)}, finished {Pair(BotStat.WalkFinished)}, give-ups {Pair(BotStat.WalkGiveUp)}, sidesteps {Pair(BotStat.Sidestep)}, goal blocks {Pair(BotStat.GoalBlocked)}"
         );
@@ -545,7 +555,8 @@ public static class BotStats
             "gold in {GoldIn}, out {GoldOut}; items banked from afar {Banked}, deleted {Deleted}; " +
             "think last minute {Calls} calls, {ThinkMs:F1} ms, busiest second {WorstSecond:F1} ms, slowest {WorstCall:F1} ms; " +
             "last bots.json save {SaveLoop:F1} ms loop / {SaveWriter:F1} ms writer; stacked {Stacked} tiles (watched {StackedWatched}); " +
-            "spots {Claims} claimed, picked {Picked}, ring full {RingFull}, moved {Nudged}",
+            "spots {Claims} claimed, picked {Picked}, ring full {RingFull}, moved {Nudged}, next hangout {NextHangout}, strolled {Strolled}; " +
+            "dungeon exits first {ExitFirst}, gate-timed trips {GateTravel}, no known gate {NoExit}",
             BotManager.BotCount, BotManager.PlayersOnline, LastHour(BotStat.WalkStarted), LastHour(BotStat.WalkGiveUp),
             LastHour(BotStat.RescueDone), LastHour(BotStat.FastTravel), LastHour(BotStat.ChatHeard), LastHour(BotStat.ChatAnswered),
             LastHour(BotStat.LlmOk), LastHour(BotStat.LlmTimeout), LastHour(BotStat.Death),
@@ -554,7 +565,9 @@ public static class BotStats
             LastHour(BotStat.ItemsBankedFromAfar), LastHour(BotStat.ItemsDeleted),
             calls, totalUs / 1000.0, worstSecondUs / 1000.0, worstCallUs / 1000.0,
             saves.Length > 0 ? saves[0].LoopMs : 0, saves.Length > 0 ? saves[0].WriterMs : 0, Stacked, StackedWatched,
-            BotSpots.ClaimCount, LastHour(BotStat.SpotPicked), LastHour(BotStat.SpotRingFull), LastHour(BotStat.SpotNudged)
+            BotSpots.ClaimCount, LastHour(BotStat.SpotPicked), LastHour(BotStat.SpotRingFull), LastHour(BotStat.SpotNudged),
+            LastHour(BotStat.SpotNextHangout), LastHour(BotStat.SpotStrollInstead),
+            LastHour(BotStat.DungeonExitFirst), LastHour(BotStat.GateTravel), LastHour(BotStat.DungeonNoExit)
         );
     }
 
