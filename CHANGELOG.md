@@ -6,6 +6,11 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix: a bot that finds its hangout and the next one full now always strolls to a free tile of
+  its own near home, instead of giving up (about half the time in a crowd) and walking onto the
+  full hangout. It skips stroll spots whose tiles are all taken, and if its random tries find
+  none, takes the nearest free one to home.
+
 ## v2.4.3 (2026-12-09)
 
 - `[Bots` panel decluttered: the Bots page has Create and Inspect tabs (Inspect lists 13 bots a

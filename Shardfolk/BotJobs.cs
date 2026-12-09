@@ -1467,43 +1467,122 @@ public static class BotJobs
     /// <summary>
     /// A random spot within 10 tiles of home to stroll to: standable, on about home's level
     /// (not a roof or a cellar), not blocked for this bot, and reachable from home on foot.
+    /// With <paramref name="needFreeTile"/> (a full hangout's fallback), the spot must also have a
+    /// stroll tile no other bot has claimed, and when the random tries find none, the nearest such
+    /// spot to home is searched for, so a crowd at nearby hangouts never leaves the bot without one.
     /// </summary>
-    internal static bool TryPickStrollSpot(BotBrain brain, PlayerMobile bot, out Point3D spot)
+    internal static bool TryPickStrollSpot(BotBrain brain, PlayerMobile bot, out Point3D spot, bool needFreeTile = false)
     {
         var map = bot.Map;
         var home = brain.Home;
 
         // Home's coordinates only mean something on home's facet.
         var checkPath = brain.Profile.HomeMap.Equals(map.Name, StringComparison.OrdinalIgnoreCase);
+        var serial = brain.Profile.Serial;
 
         for (var i = 0; i < 5; i++)
         {
-            var x = home.X + Utility.RandomMinMax(-10, 10);
-            var y = home.Y + Utility.RandomMinMax(-10, 10);
+            var x = home.X + Utility.RandomMinMax(-StrollTiles, StrollTiles);
+            var y = home.Y + Utility.RandomMinMax(-StrollTiles, StrollTiles);
 
             if (!BotPopulator.TryFindSpot(map, x, y, home.Z, 1, out spot) || Math.Abs(spot.Z - home.Z) > 10 ||
-                brain.IsGoalBlocked(map, spot))
+                brain.IsGoalBlocked(map, spot) ||
+                needFreeTile && !BotSpots.HasFreeTile(map, spot, SpotKind.Stroll, serial, bot) ||
+                checkPath && !ReachableFromHome(bot, map, home, spot))
             {
                 continue;
-            }
-
-            // MovementPath always starts where the mobile stands, so ask the pathfinder directly
-            // for a route from home. The spot is within 11 tiles, inside its 38-tile search box.
-            if (checkPath && !Utility.InRange(home, spot, 1))
-            {
-                var alg = BitmapAStarAlgorithm.Instance;
-
-                if (!alg.CheckCondition(bot, map, home, spot) || !(alg.Find(bot, map, home, spot)?.Length > 0))
-                {
-                    continue;
-                }
             }
 
             return true;
         }
 
+        if (needFreeTile && TryNearestFreeStrollSpot(brain, bot, checkPath, out spot))
+        {
+            return true;
+        }
+
         spot = default;
         return false;
+    }
+
+    // How far from home a stroll goes, and how many candidates the nearest-free search may test
+    // with the pathfinder: the search runs only when a hangout is full, and each test is an A* call.
+    private const int StrollTiles = 10;
+    private const int StrollPathTests = 4;
+
+    /// <summary>
+    /// The free stroll spot nearest home, ring by ring out to <see cref="StrollTiles"/>: a tile on
+    /// home's level, not blocked for this bot, that no other bot has claimed and no mobile stands
+    /// on, and reachable from home. Only the first few such tiles are tested for a path.
+    /// </summary>
+    private static bool TryNearestFreeStrollSpot(BotBrain brain, PlayerMobile bot, bool checkPath, out Point3D spot)
+    {
+        var map = bot.Map;
+        var home = brain.Home;
+        var serial = brain.Profile.Serial;
+        var pathTests = 0;
+
+        for (var r = 0; r <= StrollTiles; r++)
+        {
+            for (var dx = -r; dx <= r; dx++)
+            {
+                for (var dy = -r; dy <= r; dy++)
+                {
+                    // Only the ring's edge: the inner tiles were tried at a smaller r.
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r)
+                    {
+                        continue;
+                    }
+
+                    var x = home.X + dx;
+                    var y = home.Y + dy;
+
+                    if (!map.CanSpawnMobile(x, y, home.Z - 15, home.Z + 15, false, false, out var z) ||
+                        Math.Abs(z - home.Z) > 10)
+                    {
+                        continue;
+                    }
+
+                    var p = new Point3D(x, y, z);
+
+                    if (brain.IsGoalBlocked(map, p) || !BotSpots.IsFree(map, p, serial, bot) ||
+                        !BotSpots.HasFreeTile(map, p, SpotKind.Stroll, serial, bot))
+                    {
+                        continue;
+                    }
+
+                    if (checkPath && !ReachableFromHome(bot, map, home, p))
+                    {
+                        if (++pathTests >= StrollPathTests)
+                        {
+                            spot = default;
+                            return false;
+                        }
+
+                        continue;
+                    }
+
+                    spot = p;
+                    return true;
+                }
+            }
+        }
+
+        spot = default;
+        return false;
+    }
+
+    // MovementPath always starts where the mobile stands, so ask the pathfinder directly for a route
+    // from home. A stroll spot is within 11 tiles, inside its 38-tile search box.
+    private static bool ReachableFromHome(PlayerMobile bot, Map map, Point3D home, Point3D spot)
+    {
+        if (Utility.InRange(home, spot, 1))
+        {
+            return true;
+        }
+
+        var alg = BitmapAStarAlgorithm.Instance;
+        return alg.CheckCondition(bot, map, home, spot) && alg.Find(bot, map, home, spot)?.Length > 0;
     }
 
     /// <summary>
