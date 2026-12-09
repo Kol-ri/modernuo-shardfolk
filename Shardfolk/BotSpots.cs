@@ -484,6 +484,25 @@ public static class BotSpots
     internal static bool IsFree(Map map, Point3D tile, uint serial, Mobile self) =>
         !ClaimedByOther(map, tile, serial) && !MobileOn(map, tile, self);
 
+    /// <summary>Whether TryPick would find a tile around <paramref name="anchor"/>, without claiming it.</summary>
+    internal static bool HasFreeTile(Map map, Point3D anchor, SpotKind kind, uint serial, Mobile self)
+    {
+        if (map == null || map == Map.Internal || kind == SpotKind.None)
+        {
+            return false;
+        }
+
+        foreach (var t in GetRing(map, anchor, kind).Tiles)
+        {
+            if (IsFree(map, t, serial, self))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Whether <paramref name="tile"/> is one of the anchor's ring tiles (TryShuffle stays inside the ring).</summary>
     internal static bool InRing(Map map, Point3D anchor, SpotKind kind, Point3D tile)
     {

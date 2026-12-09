@@ -1527,7 +1527,7 @@ public sealed class BotBrain
             }
         }
 
-        if (BotJobs.TryPickStrollSpot(this, bot, out var stroll) &&
+        if (BotJobs.TryPickStrollSpot(this, bot, out var stroll, needFreeTile: true) &&
             BotSpots.TryPick(map, stroll, SpotKind.Stroll, Profile.Serial, bot, AnyTile, out var strollSpot, out var strollFace))
         {
             step.Anchor = stroll;
