@@ -1133,28 +1133,46 @@ redraws the page.
 
 ### Bots
 
-- **Name / Job / Facet + Filter**: list only bots whose name contains, job starts with, or facet
-  starts with the text; **X** clears the filter. The list pages with the arrows at the bottom.
-- **New bot + job buttons + "Crafter as" + Create at my feet**: `[BotCreate <name> <job> [speciality]` ("rolled" leaves the speciality to `crafterMix`). The name is one word. The list's job filter also matches a speciality.
+Two tabs at the top of the page: **Create** and **Inspect** (the one the page opens on). What you
+type or pick on one tab is kept while you look at the other.
+
+**Create**
+
+- **Job** and **Crafter role** + **New bot** + **Create at my feet**: `[BotCreate <name> <job>
+  [speciality]`. The role is used only for crafters; "rolled" leaves the speciality to
+  `crafterMix`. The name is one word.
 - **Count, here, radius + Populate**: `[BotPopulate <count> [here [radius]]`.
-- **Range + Unstick**: `[BotUnstick [range]`.
+- **Fix-ups**: **Range + Unstick** (`[BotUnstick [range]`), and **Re-dress all bots** (GameMaster):
+  `[BotOutfit all` (asks first, with the count): each bot when no player can see it, free, for its
+  current skills and Str.
 - The name, count, radius and range boxes and the "here" box empty after one of these runs, so a
   second press does not repeat it by accident (a refused entry stays, to be corrected).
+
+**Inspect**
+
+- **Name / Job / Facet + Filter**: list only bots whose name contains, job or crafter speciality
+  starts with, or facet starts with the text; **X** clears the filter.
 - **Target a bot**: click a bot to open its page. Clicking anything else gets a polite refusal.
-- Each row: **Open** (the bot's page), **Go** (`[Go <serial>`, to that exact bot), **Watch** (as
-  `[BotWatch`, on that exact bot), **Delete** (as `[BotDelete`, on that exact bot; asks first).
-  Names can repeat, which is why these act on the bot rather than its name. **Doing** is one of
-  Walking, Working, Travelling (fast travel), Chatting, Fighting, Waiting (also paused) or Dead.
-- **Re-dress all bots** (bottom of the page, GameMaster): `[BotOutfit all` (asks first, with the
-  count): each bot when no player can see it, free, for its current skills and Str.
+- The list, 13 bots a page: each row has **Open** (the bot's page), **Go** (`[Go <serial>`, to
+  that exact bot), **Watch** (as `[BotWatch`, on that exact bot), **Del** (as `[BotDelete`, on that
+  exact bot; asks first). Names can repeat, which is why these act on the bot rather than its
+  name. **Job** shows a crafter's speciality. **Doing** is one of Walking, Working, Travelling
+  (fast travel), Chatting, Fighting, Waiting (also paused) or Dead.
+- The arrows at the bottom page through the list; between them, "N of M bots, page x of y" counts
+  the bots the filter shows against all running bots.
 
 **One bot** (from Open or Target a bot): where it is and its home, what it is doing, what an
 add-on reports, persona, chattiness and money limits, and its outfit (level, rolled level and
 main skill, pieces still to buy). **Go**, **Watch** / **Watch off**, **Log to journal**
 (`[BotWatch`), **Delete** (asks first), **Re-dress** (as `[BotOutfit name`, on that exact bot: free, for its current skills and Str, upgrade pieces included, no re-roll).
-While it is watched, its last decisions show on the page.
+While it is watched, its last decisions show on the page. **Back to the list** returns to Inspect.
 
 ### Waypoints and spawns
+
+The page's nav button is **Waypoints**. Two tabs at the top: **Waypoints** and **Spawns**, each
+with its own list. The **Facet** filter is shared by both.
+
+**Waypoints**
 
 - **Kind buttons + Label + this facet only + Add waypoint here**: `[BotAddWaypoint <kind> [label]
   [this]`. "This facet only" needs a label, since the command reads `this` as the third word.
@@ -1162,16 +1180,20 @@ While it is watched, its last decisions show on the page.
 - **Check all**: `[BotCheckWaypoints`. **Check and fix**: `[BotCheckWaypoints fix` (asks first,
   with the number that fail).
 - **Auto** (Admin): `[BotAutoWaypoints`.
+- **Kind** and **Facet + Filter** list only waypoints whose kind or facet starts with the text
+  ("Both" entries match Felucca and Trammel); **X** clears the filter. Columns: Del, Go, #, Kind,
+  Label, Location, Facet.
+
+**Spawns**
+
 - **Spawn radius + Add spawn here**: `[BotAddSpawn [radius]`. **Town radius + Add towns**:
   `[BotAddTownSpawns [radius]`.
-- **Waypoints / Spawns** switch the list below. **Kind** (waypoints only) and **Facet + Filter** list
-  only entries whose kind or facet starts with the text ("Both" entries match Felucca and Trammel);
-  **X** clears the filter. Waypoint columns: Del, Go, #, Kind, Label, Location, Facet. Spawn-point
-  columns: Del, Go, #, Label, Location, Facet, Radius. # is the entry's number in the whole list (the
-  one `[BotListWaypoints` shows). **Del** removes it (asks first; for waypoints this is
-  `[BotRemoveWaypoint <n>`) and **Go** goes there. On your
-  own facet Go is `[Go x y z`; for a place on another facet the panel moves you there (logged).
-  "Both" means your facet if it is Felucca or Trammel, else the first listed one.
+- **Facet + Filter** as on the Waypoints tab. Columns: Del, Go, #, Label, Location, Facet, Radius.
+
+On both lists, # is the entry's number in the whole list (the one `[BotListWaypoints` shows).
+**Del** removes it (asks first; for waypoints this is `[BotRemoveWaypoint <n>`) and **Go** goes
+there. On your own facet Go is `[Go x y z`; for a place on another facet the panel moves you there
+(logged). "Both" means your facet if it is Felucca or Trammel, else the first listed one.
 
 ### Roads
 

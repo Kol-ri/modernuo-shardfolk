@@ -6,6 +6,14 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- `[Bots` panel decluttered: the Bots page has Create and Inspect tabs (Inspect lists 13 bots a
+  page, crafters show their speciality, and the count sits between the page arrows), and the
+  Waypoints page has Waypoints and Spawns tabs, each with only its own fields. Overview lines no
+  longer run past the panel (the think line is split in two), and the nav labels are shortened
+  to WAYPOINTS and STATS. Each tab's '?' help says what it shows.
+- Fix: closing the `[Bots` help, or switching tabs, no longer clears the "here" and "this facet
+  only" boxes.
+
 ## v2.4.2 (2026-12-09)
 
 - Dungeon exits: any walk that starts inside a dungeon reached by teleporter and goes outside it

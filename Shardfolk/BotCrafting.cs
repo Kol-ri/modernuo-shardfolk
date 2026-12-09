@@ -272,6 +272,10 @@ public static class BotCrafting
     public static string JobLabel(BotProfile p) =>
         IsCrafter(p) && Find(p.Speciality) is { } s ? s.Label : p?.Job ?? "";
 
+    /// <summary>"tailor" for a crafter with a speciality, the job name for everyone else: for narrow columns.</summary>
+    public static string ShortJobLabel(BotProfile p) =>
+        IsCrafter(p) && Find(p.Speciality) is { } s ? s.Name : p?.Job ?? "";
+
     /// <summary>The speciality names, for messages: "blacksmith, tailor, ...".</summary>
     public static string Names => string.Join(", ", Array.ConvertAll(Specs, s => s.Name));
 

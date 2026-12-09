@@ -42,10 +42,18 @@ public enum BotsPanelPage
     Admin
 }
 
+/// <summary>The two halves of the Bots page.</summary>
+public enum BotsPanelTab
+{
+    Inspect,
+    Create
+}
+
 /// <summary>What one staff member's panel shows and has typed, kept across reopenings.</summary>
 public sealed class BotsPanelState
 {
     public BotsPanelPage Page;
+    public BotsPanelTab BotsTab = BotsPanelTab.Inspect;
     public int BotsPage;
     public int WaypointsPage;
     public int OrphansPage;
@@ -134,19 +142,19 @@ public sealed class BotsPanel : DynamicGump
     private const int X0 = 180;
     private const int ContentWidth = Width - X0 - 15;
     private const int Rows = 12;
-    private const int BotRows = 10;
+    private const int BotRows = 13;
 
     // Bots list columns (x from X0). The four buttons (30 px wide) sit centred in 50 px columns.
-    private const int ButtonColumn = 50;
+    private const int ButtonColumn = 40;
     private const int ButtonInset = (ButtonColumn - 30) / 2;
     private const int ColOpen = 0;
     private const int ColGo = ButtonColumn;
     private const int ColWatch = ButtonColumn * 2;
     private const int ColDelete = ButtonColumn * 3;
     private const int ColName = ButtonColumn * 4 + 5;
-    private const int ColJob = ColName + 90;
-    private const int ColFacet = ColJob + 105; // Room for "crafter (blacksmith)"
-    private const int ColDoing = ColFacet + 70;
+    private const int ColJob = ColName + 125;
+    private const int ColFacet = ColJob + 85; // Room for "blacksmith": crafters show only their speciality
+    private const int ColDoing = ColFacet + 65; // Room for "Travelling", up to the right edge
 
     // Buttons
     private const int NavBase = 1; // + (int)BotsPanelPage
@@ -160,6 +168,8 @@ public sealed class BotsPanel : DynamicGump
     private const int Populate = 25;
     private const int Unstick = 26;
     private const int TargetBot = 27;
+    private const int BotsTabCreate = 28;
+    private const int BotsTabInspect = 29;
     private const int BotGo = 30;
     private const int BotWatch = 31;
     private const int BotShowLog = 32;
@@ -231,9 +241,16 @@ public sealed class BotsPanel : DynamicGump
     private readonly BotsPanelState _state;
 
     // What the rows drawn stand for, so a click acts on what was shown.
-    private readonly uint[] _rowSerials = new uint[Rows];
-    private readonly Waypoint[] _rowWaypoints = new Waypoint[Rows];
-    private readonly SpawnPoint[] _rowSpawns = new SpawnPoint[Rows];
+    private readonly uint[] _rowSerials = new uint[Math.Max(Rows, BotRows)];
+    private readonly Waypoint[] _rowWaypoints = new Waypoint[Math.Max(Rows, BotRows)];
+    private readonly SpawnPoint[] _rowSpawns = new SpawnPoint[Math.Max(Rows, BotRows)];
+
+    // What this gump drew. A reply reads checkboxes and radios only from what was on screen: one that
+    // was not drawn reads as off. The shared state may have changed since this gump was drawn.
+    private BotsPanelPage _drawnPage;
+    private bool _drawnHelp;
+    private BotsPanelTab _drawnBotsTab;
+    private bool _drawnSpawns;
 
     public override bool Singleton => true;
 
@@ -272,12 +289,17 @@ public sealed class BotsPanel : DynamicGump
         AddBlackAlpha(ref b, X0 - 5, 140, ContentWidth + 10, Height - 150);
 
         var admin = _owner.AccessLevel >= AccessLevel.Administrator;
+        _drawnPage = _state.Page;
+        _drawnHelp = _state.Help;
+        _drawnBotsTab = _state.BotsTab;
+        _drawnSpawns = _state.ShowSpawns;
 
+        // Nav labels must fit the 115 px between the button and the content column.
         NavButton(ref b, 20, BotsPanelPage.Overview, "OVERVIEW");
         NavButton(ref b, 50, BotsPanelPage.Bots, "BOTS");
-        NavButton(ref b, 80, BotsPanelPage.Waypoints, "WAYPOINTS, SPAWNS");
+        NavButton(ref b, 80, BotsPanelPage.Waypoints, "WAYPOINTS");
         NavButton(ref b, 110, BotsPanelPage.Roads, "ROADS");
-        NavButton(ref b, 140, BotsPanelPage.Stats, "STATS AND DEBUG");
+        NavButton(ref b, 140, BotsPanelPage.Stats, "STATS");
 
         if (admin)
         {
@@ -306,7 +328,7 @@ public sealed class BotsPanel : DynamicGump
 
         if (_state.Help)
         {
-            b.AddHtml(X0, 150, ContentWidth, Height - 205, BotsPanelHelp.For(_state.Page), "#FFFFFF", scrollbar: true);
+            b.AddHtml(X0, 150, ContentWidth, Height - 205, BotsPanelHelp.For(_state.Page, _state.BotsTab, _state.ShowSpawns), "#FFFFFF", scrollbar: true);
             Button(ref b, X0, Height - 45, HelpToggle, "Close help");
             return;
         }
@@ -381,13 +403,17 @@ public sealed class BotsPanel : DynamicGump
 
     private void BuildOverview(ref DynamicGumpBuilder b)
     {
+        // Every line is cropped to the content column: a value can always grow past it.
         var y = 150;
         var dormant = BotManager.ProfileCount - BotManager.BotCount;
 
-        b.AddLabel(X0, y, LabelHue, $"Bots: {BotManager.BotCount} active, {dormant} dormant; maxBots {BotConfig.MaxBots}, maxActive {BotConfig.MaxActiveBots}");
+        b.AddLabelCropped(
+            X0, y, ContentWidth, 18, LabelHue,
+            $"Bots: {BotManager.BotCount} active, {dormant} dormant; maxBots {BotConfig.MaxBots}, maxActive {BotConfig.MaxActiveBots}"
+        );
         y += 22;
 
-        Label(ref b, X0, y, "Bots per home facet (active and dormant) / autoPopulateFacets target:");
+        b.AddLabelCropped(X0, y, ContentWidth, 18, LabelHue, "Bots per home facet (active and dormant) / autoPopulateFacets target:");
         y += 20;
 
         var perFacet = BotManager.BotsPerHomeFacet();
@@ -395,14 +421,14 @@ public sealed class BotsPanel : DynamicGump
 
         foreach (var (facet, target) in targets)
         {
-            b.AddLabel(X0 + 20, y, LabelHue, $"{facet}: {perFacet.GetValueOrDefault(facet)} / {target}");
+            b.AddLabelCropped(X0 + 20, y, ContentWidth - 20, 18, LabelHue, $"{facet}: {perFacet.GetValueOrDefault(facet)} / {target}");
             perFacet.Remove(facet);
             y += 18;
         }
 
         foreach (var (facet, n) in perFacet)
         {
-            b.AddLabel(X0 + 20, y, LabelHue, $"{facet}: {n} / no target");
+            b.AddLabelCropped(X0 + 20, y, ContentWidth - 20, 18, LabelHue, $"{facet}: {n} / no target");
             y += 18;
         }
 
@@ -414,8 +440,17 @@ public sealed class BotsPanel : DynamicGump
 
         y += 6;
         var paused = BotConfig.PauseWhenEmpty && BotManager.PlayersOnline == 0;
-        b.AddLabel(X0, y, LabelHue, $"Players online: {BotManager.PlayersOnline}");
-        b.AddLabel(X0 + 200, y, paused ? RedHue : LabelHue, paused ? "Paused: yes (no players online)" : "Paused: no");
+        b.AddLabelCropped(X0, y, 195, 18, LabelHue, $"Players online: {BotManager.PlayersOnline}");
+
+        if (paused)
+        {
+            b.AddLabelCropped(X0 + 200, y, ContentWidth - 200, 18, RedHue, "Paused: yes (no players online)");
+        }
+        else
+        {
+            Label(ref b, X0 + 200, y, "Paused: no");
+        }
+
         y += 22;
 
         var backoff = BotLlm.BackoffSecondsLeft;
@@ -426,7 +461,7 @@ public sealed class BotsPanel : DynamicGump
         }
         else if (backoff > 0)
         {
-            b.AddLabel(X0, y, RedHue, $"LLM chat: on, backing off for {backoff} more seconds (canned lines)");
+            b.AddLabelCropped(X0, y, ContentWidth, 18, RedHue, $"LLM chat: on, backing off for {backoff} more seconds (canned lines)");
         }
         else
         {
@@ -435,17 +470,20 @@ public sealed class BotsPanel : DynamicGump
 
         y += 22;
 
+        // Two lines: all four figures on one run past the content column.
         BotManager.ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs);
-        b.AddLabel(
-            X0, y, LabelHue,
-            $"Think, last minute: {calls} calls, {totalUs / 1000.0:F1} ms, busiest second {worstSecondUs / 1000.0:F1} ms, slowest {worstCallUs / 1000.0:F1} ms"
+        b.AddLabelCropped(X0, y, ContentWidth, 18, LabelHue, $"Think, last minute: {calls} calls, {totalUs / 1000.0:F1} ms in all");
+        y += 18;
+        b.AddLabelCropped(
+            X0 + 20, y, ContentWidth - 20, 18, LabelHue,
+            $"busiest second {worstSecondUs / 1000.0:F1} ms, slowest call {worstCallUs / 1000.0:F1} ms"
         );
         y += 22;
 
         if (BotStats.LastSave is { } save)
         {
-            b.AddLabel(
-                X0, y, save.Written ? LabelHue : RedHue,
+            b.AddLabelCropped(
+                X0, y, ContentWidth, 18, save.Written ? LabelHue : RedHue,
                 $"Last bots.json save: {save.At:HH:mm:ss}, {save.Profiles} profiles, {save.LoopMs:F1} ms on the loop"
             );
         }
@@ -458,14 +496,13 @@ public sealed class BotsPanel : DynamicGump
 
         if (BotManager.ProfilesDirtySince is { } dirty)
         {
-            b.AddLabel(X0, y, LabelHue, $"Bot changes since {dirty:HH:mm:ss} wait for the next world save");
+            b.AddLabelCropped(X0, y, ContentWidth, 18, LabelHue, $"Bot changes since {dirty:HH:mm:ss} wait for the next world save");
             y += 22;
         }
 
         if (BotProfileStore.ReadOnly)
         {
             b.AddLabelCropped(X0, y, ContentWidth, 18, RedHue, $"Read-only: {BotProfileStore.ReadOnlyReason}");
-            y += 22;
         }
 
         Button(ref b, X0, Height - 45, Refresh, "Refresh");
@@ -507,69 +544,103 @@ public sealed class BotsPanel : DynamicGump
         };
     }
 
+    private const int TabY = 150;
+
+    private static void TabButton(ref DynamicGumpBuilder b, int x, int id, bool open, ReadOnlySpan<char> text)
+    {
+        b.AddButton(x, TabY, open ? 4006 : 4005, 4007, id);
+        b.AddLabel(x + 33, TabY + 2, open ? GreenHue : LabelHue, text);
+    }
+
     private void BuildBots(ref DynamicGumpBuilder b)
     {
-        // Filter
-        Label(ref b, X0, 150, "Name");
-        TextField(ref b, X0 + 40, 150, 90, FilterNameEntry, _state.FilterName);
-        Label(ref b, X0 + 140, 150, "Job");
-        TextField(ref b, X0 + 170, 150, 80, FilterJobEntry, _state.FilterJob);
-        Label(ref b, X0 + 260, 150, "Facet");
-        TextField(ref b, X0 + 300, 150, 70, FilterFacetEntry, _state.FilterFacet);
-        Button(ref b, X0 + 380, 148, FilterApply, "Filter");
-        b.AddButton(X0 + 460, 148, 4017, 4019, FilterClear);
+        var create = _state.BotsTab == BotsPanelTab.Create;
+        TabButton(ref b, X0, BotsTabCreate, create, "Create");
+        TabButton(ref b, X0 + 125, BotsTabInspect, !create, "Inspect");
 
-        // Create
-        Label(ref b, X0, 180, "New bot");
-        TextField(ref b, X0 + 55, 180, 100, NameEntry, _state.Name);
-        Button(ref b, X0 + 165, 178, Create, "Create at my feet");
+        if (create)
+        {
+            BuildBotsCreate(ref b);
+        }
+        else
+        {
+            BuildBotsInspect(ref b);
+        }
+    }
 
+    // Job and crafter role radios: 4 columns, wide enough for every name uncropped.
+    private const int PickColumn = 125;
+    private const int PickColumns = 4;
+
+    private void BuildBotsCreate(ref DynamicGumpBuilder b)
+    {
+        Label(ref b, X0, 178, "Job");
         var jobs = BotPopulator.JobList;
         b.AddGroup(1);
 
         for (var i = 0; i < jobs.Length; i++)
         {
-            var x = X0 + i % 5 * 102;
-            var y = 205 + i / 5 * 20;
+            var x = X0 + i % PickColumns * PickColumn;
+            var y = 198 + i / PickColumns * 20;
             b.AddRadio(x, y, 208, 209, jobs[i].Equals(_state.Job, StringComparison.OrdinalIgnoreCase), JobRadio + i);
-            b.AddLabelCropped(x + 22, y, 78, 18, LabelHue, jobs[i]);
+            b.AddLabelCropped(x + 22, y, PickColumn - 25, 18, LabelHue, jobs[i]);
         }
 
-        var ySpec = 205 + (jobs.Length + 4) / 5 * 20;
-        Label(ref b, X0, ySpec, "Crafter as");
+        var ySpec = 198 + (jobs.Length + PickColumns - 1) / PickColumns * 20 + 5;
+        Label(ref b, X0, ySpec, "Crafter role (only used for crafters)");
+        ySpec += 20;
         b.AddGroup(2);
-        b.AddRadio(X0 + 70, ySpec, 208, 209, _state.Speciality.Length == 0, SpecRadio);
-        b.AddLabelCropped(X0 + 92, ySpec, 55, 18, LabelHue, "rolled");
 
-        for (var i = 0; i < BotCrafting.Specs.Length; i++)
+        // Slot 0 is "rolled", then the specialities.
+        for (var k = 0; k <= BotCrafting.Specs.Length; k++)
         {
-            var name = BotCrafting.Specs[i].Name;
-            var x = X0 + 150 + i * 75;
-            b.AddRadio(x, ySpec, 208, 209, name == _state.Speciality, SpecRadio + 1 + i);
-            b.AddLabelCropped(x + 22, ySpec, 52, 18, LabelHue, name);
+            var x = X0 + k % PickColumns * PickColumn;
+            var y = ySpec + k / PickColumns * 20;
+            var name = k == 0 ? "rolled" : BotCrafting.Specs[k - 1].Name;
+            var on = k == 0 ? _state.Speciality.Length == 0 : name == _state.Speciality;
+            b.AddRadio(x, y, 208, 209, on, SpecRadio + k);
+            b.AddLabelCropped(x + 22, y, PickColumn - 25, 18, LabelHue, name);
         }
 
-        var yRow = ySpec + 25;
+        var yRow = ySpec + (BotCrafting.Specs.Length + PickColumns) / PickColumns * 20 + 7;
 
-        // Populate, Unstick
+        Label(ref b, X0, yRow, "New bot");
+        TextField(ref b, X0 + 55, yRow, 100, NameEntry, _state.Name);
+        Button(ref b, X0 + 165, yRow - 2, Create, "Create at my feet");
+        yRow += 30;
+
         Label(ref b, X0, yRow, "Count");
         TextField(ref b, X0 + 42, yRow, 45, CountEntry, _state.Count);
         b.AddCheckbox(X0 + 95, yRow, 210, 211, _state.Here, HereBox);
         Label(ref b, X0 + 117, yRow, "here, radius");
         TextField(ref b, X0 + 195, yRow, 35, RadiusEntry, _state.Radius);
         Button(ref b, X0 + 240, yRow - 2, Populate, "Populate");
-        Label(ref b, X0 + 345, yRow, "Range");
-        TextField(ref b, X0 + 385, yRow, 35, RangeEntry, _state.Range);
-        Button(ref b, X0 + 425, yRow - 2, Unstick, "Unstick");
+        yRow += 30;
 
-        yRow += 28;
-        Button(ref b, X0, yRow, TargetBot, "Target a bot");
+        Label(ref b, X0, yRow, "Fix-ups:");
+        Label(ref b, X0 + 60, yRow, "Range");
+        TextField(ref b, X0 + 102, yRow, 35, RangeEntry, _state.Range);
+        Button(ref b, X0 + 145, yRow - 2, Unstick, "Unstick");
+        Button(ref b, X0 + 260, yRow - 2, RedressAll, "Re-dress all bots");
+    }
 
-        // List
+    private void BuildBotsInspect(ref DynamicGumpBuilder b)
+    {
+        Label(ref b, X0, 178, "Name");
+        TextField(ref b, X0 + 40, 178, 90, FilterNameEntry, _state.FilterName);
+        Label(ref b, X0 + 140, 178, "Job");
+        TextField(ref b, X0 + 170, 178, 80, FilterJobEntry, _state.FilterJob);
+        Label(ref b, X0 + 260, 178, "Facet");
+        TextField(ref b, X0 + 300, 178, 70, FilterFacetEntry, _state.FilterFacet);
+        Button(ref b, X0 + 380, 176, FilterApply, "Filter");
+        b.AddButton(X0 + 460, 176, 4017, 4019, FilterClear);
+
+        Button(ref b, X0, 206, TargetBot, "Target a bot");
+
+        const int yList = 256;
         var total = 0;
         var first = _state.BotsPage * BotRows;
         var shown = 0;
-        var yList = yRow + 48;
 
         foreach (var brain in BotManager.AllBrains)
         {
@@ -592,7 +663,7 @@ public sealed class BotsPanel : DynamicGump
                 b.AddButton(X0 + ColWatch + ButtonInset, y, 4029, 4031, id + 2);
                 b.AddButton(X0 + ColDelete + ButtonInset, y, 4017, 4019, id + 3);
                 b.AddLabelCropped(X0 + ColName, y + 1, ColJob - ColName - 5, 18, LabelHue, p.Name);
-                b.AddLabelCropped(X0 + ColJob, y + 1, ColFacet - ColJob - 5, 18, LabelHue, BotCrafting.JobLabel(p));
+                b.AddLabelCropped(X0 + ColJob, y + 1, ColFacet - ColJob - 5, 18, LabelHue, BotCrafting.ShortJobLabel(p));
 
                 if (body != null)
                 {
@@ -606,30 +677,19 @@ public sealed class BotsPanel : DynamicGump
             total++;
         }
 
-        var pages = Math.Max(1, (total + BotRows - 1) / BotRows);
-        b.AddLabel(X0 + 160, yRow + 2, LabelHue, $"{total} bots match; page {_state.BotsPage + 1} of {pages}");
         // Button headings are centred over their column, at the same x as the buttons below.
         b.AddHtml(X0 + ColOpen, yList - 20, ButtonColumn, 18, "Open", "#FFFFFF", align: TextAlignment.Center);
         b.AddHtml(X0 + ColGo, yList - 20, ButtonColumn, 18, "Go", "#FFFFFF", align: TextAlignment.Center);
         b.AddHtml(X0 + ColWatch, yList - 20, ButtonColumn, 18, "Watch", "#FFFFFF", align: TextAlignment.Center);
-        b.AddHtml(X0 + ColDelete, yList - 20, ButtonColumn, 18, "Delete", "#FFFFFF", align: TextAlignment.Center);
+        b.AddHtml(X0 + ColDelete, yList - 20, ButtonColumn, 18, "Del", "#FFFFFF", align: TextAlignment.Center);
         Label(ref b, X0 + ColName, yList - 20, "Name");
         Label(ref b, X0 + ColJob, yList - 20, "Job");
         Label(ref b, X0 + ColFacet, yList - 20, "Facet");
         Label(ref b, X0 + ColDoing, yList - 20, "Doing");
 
-        if (_state.BotsPage > 0)
-        {
-            b.AddButton(X0, Height - 40, 4014, 4016, BotsPrev);
-        }
-
-        if (first + BotRows < total)
-        {
-            b.AddButton(X0 + ContentWidth - 35, Height - 40, 4005, 4007, BotsNext);
-        }
-
-        // [BotOutfit all is a GameMaster command: its button sits with the bots, between the page arrows.
-        Button(ref b, X0 + 60, Height - 42, RedressAll, "Re-dress all bots");
+        var pages = Math.Max(1, (total + BotRows - 1) / BotRows);
+        b.AddLabel(X0 + 150, Height - 38, GreenHue, $"{total} of {BotManager.BotCount} bots, page {_state.BotsPage + 1} of {pages}");
+        PageArrows(ref b, _state.BotsPage, first + BotRows < total, BotsPrev, BotsNext);
     }
 
     private void BuildBot(ref DynamicGumpBuilder b)
@@ -728,46 +788,50 @@ public sealed class BotsPanel : DynamicGump
 
     private void BuildWaypoints(ref DynamicGumpBuilder b, bool admin)
     {
-        KindPicker(ref b, 150);
+        var spawns = _state.ShowSpawns;
+        TabButton(ref b, X0, ShowWaypointList, !spawns, "Waypoints");
+        TabButton(ref b, X0 + 125, ShowSpawnList, spawns, "Spawns");
 
-        Label(ref b, X0, 177, "Label");
-        TextField(ref b, X0 + 40, 177, 100, LabelEntry, _state.Label);
-        b.AddCheckbox(X0 + 150, 177, 210, 211, _state.ThisFacet, ThisFacetBox);
-        Label(ref b, X0 + 172, 177, "this facet only");
-        Button(ref b, X0 + 290, 175, WpAdd, "Add waypoint here");
-
-        Button(ref b, X0, 203, WpClear, "Clear kind");
-        Button(ref b, X0 + 130, 203, WpCheck, "Check all");
-        Button(ref b, X0 + 260, 203, WpFix, "Check and fix");
-
-        if (admin)
+        if (spawns)
         {
-            Button(ref b, X0 + 400, 203, WpAuto, "Auto");
+            Label(ref b, X0, 177, "Spawn radius");
+            TextField(ref b, X0 + 90, 177, 35, SpawnRadiusEntry, _state.SpawnRadius);
+            Button(ref b, X0 + 135, 175, SpawnAdd, "Add spawn here");
+
+            Label(ref b, X0, 205, "Town radius");
+            TextField(ref b, X0 + 90, 205, 35, TownRadiusEntry, _state.TownRadius);
+            Button(ref b, X0 + 135, 203, SpawnTowns, "Add towns");
+        }
+        else
+        {
+            KindPicker(ref b, 177);
+
+            Label(ref b, X0, 205, "Label");
+            TextField(ref b, X0 + 40, 205, 100, LabelEntry, _state.Label);
+            b.AddCheckbox(X0 + 150, 205, 210, 211, _state.ThisFacet, ThisFacetBox);
+            Label(ref b, X0 + 172, 205, "this facet only");
+            Button(ref b, X0 + 290, 203, WpAdd, "Add waypoint here");
+
+            Button(ref b, X0, 231, WpClear, "Clear kind");
+            Button(ref b, X0 + 130, 231, WpCheck, "Check all");
+            Button(ref b, X0 + 260, 231, WpFix, "Check and fix");
+
+            if (admin)
+            {
+                Button(ref b, X0 + 400, 231, WpAuto, "Auto");
+            }
+
+            Label(ref b, X0, 262, "Kind");
+            TextField(ref b, X0 + 33, 262, 70, WpFilterKindEntry, _state.WpFilterKind);
         }
 
-        Label(ref b, X0, 233, "Spawn radius");
-        TextField(ref b, X0 + 90, 233, 35, SpawnRadiusEntry, _state.SpawnRadius);
-        Button(ref b, X0 + 135, 231, SpawnAdd, "Add spawn here");
-        Label(ref b, X0 + 270, 233, "Town radius");
-        TextField(ref b, X0 + 350, 233, 35, TownRadiusEntry, _state.TownRadius);
-        Button(ref b, X0 + 395, 231, SpawnTowns, "Add towns");
+        // The facet filter is shared by both lists.
+        Label(ref b, X0 + 120, 262, "Facet");
+        TextField(ref b, X0 + 160, 262, 70, WpFilterFacetEntry, _state.WpFilterFacet);
+        Button(ref b, X0 + 245, 260, WpFilterApply, "Filter");
+        b.AddButton(X0 + 330, 260, 4017, 4019, WpFilterClear);
 
-        // List switch and filters.
-        Button(ref b, X0, 260, ShowWaypointList, "Waypoints");
-        Button(ref b, X0 + 105, 260, ShowSpawnList, "Spawns");
-
-        if (!_state.ShowSpawns)
-        {
-            Label(ref b, X0 + 200, 262, "Kind");
-            TextField(ref b, X0 + 233, 262, 55, WpFilterKindEntry, _state.WpFilterKind);
-        }
-
-        Label(ref b, X0 + 298, 262, "Facet");
-        TextField(ref b, X0 + 337, 262, 60, WpFilterFacetEntry, _state.WpFilterFacet);
-        Button(ref b, X0 + 405, 260, WpFilterApply, "Filter");
-        b.AddButton(X0 + ContentWidth - 30, 260, 4017, 4019, WpFilterClear);
-
-        if (_state.ShowSpawns)
+        if (spawns)
         {
             BuildSpawnList(ref b);
         }
@@ -1145,9 +1209,16 @@ public sealed class BotsPanel : DynamicGump
 
     private void ReadInputs(in RelayInfo info)
     {
+        // A text box that was not drawn keeps its value (Entry), but a checkbox or radio that was not
+        // drawn reads as off: read those only from the page and tab this gump showed, never under the help.
+        if (_drawnHelp)
+        {
+            return;
+        }
+
         var s = _state;
 
-        switch (s.Page)
+        switch (_drawnPage)
         {
             case BotsPanelPage.Bots:
                 {
@@ -1158,6 +1229,12 @@ public sealed class BotsPanel : DynamicGump
                     s.Count = Entry(info, CountEntry, s.Count);
                     s.Radius = Entry(info, RadiusEntry, s.Radius);
                     s.Range = Entry(info, RangeEntry, s.Range);
+
+                    if (_drawnBotsTab != BotsPanelTab.Create)
+                    {
+                        break;
+                    }
+
                     s.Here = info.IsSwitched(HereBox);
 
                     var jobs = BotPopulator.JobList;
@@ -1192,6 +1269,12 @@ public sealed class BotsPanel : DynamicGump
                     s.TownRadius = Entry(info, TownRadiusEntry, s.TownRadius);
                     s.WpFilterKind = Entry(info, WpFilterKindEntry, s.WpFilterKind);
                     s.WpFilterFacet = Entry(info, WpFilterFacetEntry, s.WpFilterFacet);
+
+                    if (_drawnSpawns)
+                    {
+                        break;
+                    }
+
                     s.ThisFacet = info.IsSwitched(ThisFacetBox);
 
                     var kinds = BotWaypoints.Kinds;
@@ -1450,6 +1533,17 @@ public sealed class BotsPanel : DynamicGump
             case BotBack:
                 {
                     s.Page = BotsPanelPage.Bots;
+                    s.BotsTab = BotsPanelTab.Inspect;
+                    return true;
+                }
+            case BotsTabCreate:
+                {
+                    s.BotsTab = BotsPanelTab.Create;
+                    return true;
+                }
+            case BotsTabInspect:
+                {
+                    s.BotsTab = BotsPanelTab.Inspect;
                     return true;
                 }
             case WpPrev:
