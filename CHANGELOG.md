@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.4.5 (2026-12-13)
+
 - Unique bot names. Every new bot gets a first and a last name, unique among bots and real
   player characters, never numbered (no more Hank2): 110 first names per gender and 112
   descriptive last names, then one-word compounds (Iron + hand). A last name is never a job or
