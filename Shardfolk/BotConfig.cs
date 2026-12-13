@@ -51,6 +51,11 @@ public static class BotConfig
     /// Useful for a test shard that shares a large population. 0 = no cap.</summary>
     public static readonly int MaxActiveBots = Int("maxActive", 0);
 
+    /// <summary>shardfolk.fixBotNames: at start-up, renames bots whose name has a digit, a job as
+    /// last name, fails ModernUO's player-name check, is a player character's, or repeats another
+    /// bot's (the lowest serial keeps it). Off: names are left as they are.</summary>
+    public static readonly bool FixBotNames = Bool("fixBotNames", true);
+
     /// <summary>shardfolk.devCommands: registers test-only GM commands ([GoBot).</summary>
     public static readonly bool DevCommands = Bool("devCommands", false);
 

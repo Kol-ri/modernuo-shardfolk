@@ -429,6 +429,10 @@ public static class BotPopulator
     {
         var created = 0;
         var failures = 0;
+        var noName = false;
+
+        // Real player characters' names, once per batch: no bot may take one.
+        var playerNames = BotNames.PlayerCharacterNames();
 
         // Only spawn points on facets bots live on (BotConfig.Facets).
         var points = SpawnPoints.FindAll(sp =>
@@ -525,10 +529,18 @@ public static class BotPopulator
             }
 
             var female = Utility.RandomBool();
+            var name = BotManager.MakeBotName(female, playerNames);
+
+            if (name == null)
+            {
+                noName = true;
+                break;
+            }
+
             var template = PickJob();
 
             var profile = BotManager.SpawnBot(
-                MakeName(female),
+                name,
                 template.Job,
                 map,
                 spot,
@@ -551,6 +563,11 @@ public static class BotPopulator
             {
                 failures++;
             }
+        }
+
+        if (noName)
+        {
+            logger.Warning("Shardfolk: every generated bot name is taken; {Created} of {Count} bots created", created, count);
         }
 
         // Save once for the whole batch rather than once per bot.
@@ -728,56 +745,6 @@ public static class BotPopulator
         }
 
         logger.Information("Shardfolk: auto-populated {Made}/{Missing} bots ({Facets})", made, missing, string.Join(", ", parts));
-    }
-
-    // ---- Names --------------------------------------------------------------------
-
-    private static readonly string[] MaleNames =
-    {
-        "Aldric", "Brant", "Corin", "Dunstan", "Edmund", "Faolan", "Gareth", "Hadrian", "Ivor", "Jarek",
-        "Kellan", "Lothar", "Marcus", "Nolan", "Osric", "Percival", "Quinn", "Roderick", "Silas", "Tobias",
-        "Ulric", "Varian", "Wystan", "Xander", "Yorick", "Zane", "Alaric", "Bram", "Cedric", "Doran",
-        "Elias", "Finn", "Gideon", "Harlan", "Iain", "Joren", "Kieran", "Leif", "Magnus", "Neville"
-    };
-
-    private static readonly string[] FemaleNames =
-    {
-        "Adela", "Brenna", "Cora", "Daria", "Elara", "Freya", "Gwen", "Helena", "Isolde", "Jessa",
-        "Kira", "Lyra", "Mira", "Nessa", "Ophelia", "Petra", "Rhea", "Sable", "Thea", "Una",
-        "Vera", "Willow", "Ysolde", "Zara", "Annika", "Bryn", "Cassia", "Dara", "Eira", "Fiona",
-        "Greta", "Hilde", "Ingrid", "Jora", "Kaia", "Lena", "Maeve", "Nora", "Orla", "Rowan"
-    };
-
-    // Optional surnames/epithets. UO players often have plain names, so these are only
-    // added to some bots (see MakeName).
-    private static readonly string[] Surnames =
-    {
-        "Ironhand", "Blackwood", "Stormwind", "Greaves", "Thorne", "Ashford", "Hollow", "Marsh",
-        "Fletcher", "Cooper", "Wainwright", "Holt", "Draycott", "Merrow", "Kettle", "Rook"
-    };
-
-    private static string MakeName(bool female)
-    {
-        var first = female ? FemaleNames : MaleNames;
-
-        for (var i = 0; i < 25; i++)
-        {
-            var name = first[Utility.Random(first.Length)];
-
-            // ~40% get a surname, which also makes duplicates much less likely.
-            if (Utility.Random(100) < 40)
-            {
-                name += " " + Surnames[Utility.Random(Surnames.Length)];
-            }
-
-            if (!BotManager.NameInUse(name))
-            {
-                return name;
-            }
-        }
-
-        // Ran out of unused combinations: add a number so it is still unique.
-        return first[Utility.Random(first.Length)] + Utility.RandomMinMax(2, 99);
     }
 
     // ---- Jobs ---------------------------------------------------------------------

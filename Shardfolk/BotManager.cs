@@ -9,7 +9,7 @@
 //    Initialize()  - after the world is loaded (bodies exist now, so start brains here)
 //
 //  COMMANDS (GameMaster+)
-//    [BotCreate <name> [job]      Make a new bot where you are standing
+//    [BotCreate ["First Last"] [job]  Make a new bot where you are standing
 //    [BotList                     List bots and where they are
 //    [BotDelete <name>            Remove a bot and its body
 //    [BotUnstick [range]          Send every bot within range (default 30) of you home
@@ -29,6 +29,7 @@ using Server.Logging;
 using Server.Mobiles;
 using Server.Network;
 using Server.Regions;
+using Server.Text;
 
 namespace Server.Shardfolk;
 
@@ -38,6 +39,10 @@ public static class BotManager
 
     private static readonly List<BotProfile> Profiles = new();
     private static readonly Dictionary<uint, BotBrain> Brains = new();
+
+    // How many profiles hold each name, case-insensitive (a count: names are not yet unique
+    // before the start-up clean-up). Kept in step by AddProfile, RemoveProfile and RenameBot.
+    private static readonly Dictionary<string, int> _nameCounts = new(StringComparer.OrdinalIgnoreCase);
 
     // Who answered each player last, and until when a line from them without a name goes to
     // that bot (chatFollowUpSeconds); and until when that player gets no reply to a line that
@@ -217,7 +222,10 @@ public static class BotManager
         CountPlayers();
         Timer.StartTimer(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), CountPlayers);
 
-        Profiles.AddRange(BotProfileStore.Load());
+        foreach (var loaded in BotProfileStore.Load())
+        {
+            AddProfile(loaded);
+        }
 
         // No bots.json and no .bak, yet bot bodies stand in the world: the file was lost, not
         // never made. Writing a new one would bury those bots for good.
@@ -247,7 +255,7 @@ public static class BotManager
             if (World.FindMobile((Serial)profile.Serial) is not PlayerMobile body)
             {
                 logger.Information("Bot {Name}: body {Serial} no longer exists, removing its profile", profile.Name, profile.Serial);
-                Profiles.Remove(profile);
+                RemoveProfile(profile);
                 stale++;
                 continue;
             }
@@ -274,6 +282,11 @@ public static class BotManager
         if (stale > 0)
         {
             SaveProfiles();
+        }
+
+        if (BotConfig.FixBotNames && ProfilesLoaded)
+        {
+            FixBotNames();
         }
 
         // The reverse case: bodies whose profile is gone (stale profiles were dropped above).
@@ -610,8 +623,98 @@ public static class BotManager
 
     // ---- Commands -----------------------------------------------------------------
 
-    [Usage("BotCreate <name> [job] [speciality]")]
-    [Description("Creates a player bot at your location. Jobs: socialite, crafter, miner, adventurer, mage, merchant, builder. Default: the first job not in shardfolk.disabledJobs. A crafter takes a speciality (blacksmith, tailor, carpenter, tinker, bowyer); without one it rolls by shardfolk.crafterMix.")]
+    /// <summary>
+    /// Reads [BotCreate's arguments: an optional name ("First Last" in quotes, or 'random'), a job
+    /// and a crafter's speciality. No name, 'random', or a job first makes a name up. Returns the
+    /// message to show when they are refused, or null.
+    /// </summary>
+    internal static string ParseCreate(
+        string[] args, HashSet<string> playerNames, out string name, out string job, out string speciality, out bool female
+    )
+    {
+        name = null;
+        job = null;
+        speciality = null;
+        female = Utility.RandomBool();
+
+        var next = 0;
+        var first = args.Length > 0 ? args[0].Trim() : "";
+
+        if (first.Equals("random", StringComparison.OrdinalIgnoreCase))
+        {
+            next = 1;
+        }
+        else if (first.Length > 0 && (first.Contains(' ') || BotPopulator.FindJob(first) == null))
+        {
+            var problem = BotNames.CheckNewName(first, playerNames);
+
+            // Unquoted "Hank Ironhand crafter" splits into three words: say how to quote it.
+            if (problem == BotNames.NameProblem.NotTwoWords && args.Length > 1 && BotPopulator.FindJob(args[1]) == null)
+            {
+                return $"Put the first and last name in quotes: [BotCreate \"{first} {args[1]}\" [job] [speciality].";
+            }
+
+            if (problem != BotNames.NameProblem.None)
+            {
+                return BotNames.Explain(problem, first);
+            }
+
+            name = first;
+            next = 1;
+
+            // The name lists say which body fits; a name not in them keeps the random pick.
+            var given = name[..name.IndexOf(' ')];
+
+            if (Array.FindIndex(BotNames.FemaleFirst, n => n.Equals(given, StringComparison.OrdinalIgnoreCase)) >= 0)
+            {
+                female = true;
+            }
+            else if (Array.FindIndex(BotNames.MaleFirst, n => n.Equals(given, StringComparison.OrdinalIgnoreCase)) >= 0)
+            {
+                female = false;
+            }
+        }
+
+        var jobArg = args.Length > next ? args[next] : BotPopulator.DefaultJob;
+        var template = BotPopulator.FindJob(jobArg);
+
+        if (template == null)
+        {
+            return $"Unknown job '{jobArg}'. Jobs: {BotPopulator.JobNames}.";
+        }
+
+        job = template.Job;
+
+        if (args.Length > next + 1)
+        {
+            var specArg = args[next + 1];
+            var spec = job == "crafter" ? BotCrafting.Find(specArg) : null;
+
+            if (spec == null)
+            {
+                return job == "crafter"
+                    ? $"Unknown speciality '{specArg}'. Specialities: {BotCrafting.Names}."
+                    : $"Only crafters take a speciality ({BotCrafting.Names}).";
+            }
+
+            speciality = spec.Name;
+        }
+
+        if (name == null)
+        {
+            name = MakeBotName(female, playerNames);
+
+            if (name == null)
+            {
+                return "Every generated bot name is taken. Give one: [BotCreate \"First Last\" [job].";
+            }
+        }
+
+        return null;
+    }
+
+    [Usage("BotCreate [\"First Last\" | random] [job] [speciality]")]
+    [Description("Creates a player bot at your location. The name is a first and a last name in quotes (\"Hank Ironhand\"), unique among bots and player characters, no digits, no job as the last name; none or 'random' makes one up. Jobs: socialite, crafter, miner, adventurer, mage, merchant, builder. Default: the first job not in shardfolk.disabledJobs. A crafter takes a speciality (blacksmith, tailor, carpenter, tinker, bowyer); without one it rolls by shardfolk.crafterMix.")]
     private static void BotCreate_OnCommand(CommandEventArgs e)
     {
         if (RefuseWhileReadOnly(e.Mobile))
@@ -621,54 +724,21 @@ public static class BotManager
 
         var gm = e.Mobile;
 
-        if (e.Length < 1)
-        {
-            BotReply.Send(gm, "Usage: [BotCreate <name> [job] [speciality]");
-            return;
-        }
-
         if (Brains.Count >= BotConfig.MaxBots)
         {
             BotReply.Send(gm, $"Bot limit ({BotConfig.MaxBots}) reached.");
             return;
         }
 
-        var name = e.GetString(0);
-        var job = e.Length > 1 ? e.GetString(1) : BotPopulator.DefaultJob;
-        var template = BotPopulator.FindJob(job);
+        var error = ParseCreate(e.Arguments, BotNames.PlayerCharacterNames(), out var name, out var job, out var speciality, out var female);
 
-        // A name with a space ("Hank Adams") would otherwise make "Adams" the job.
-        if (template == null)
+        if (error != null)
         {
-            BotReply.Send(gm, $"Unknown job '{job}'. Jobs: {BotPopulator.JobNames}. Names are one word: [BotCreate <name> [job].");
+            BotReply.Send(gm, error);
             return;
         }
 
-        job = template.Job;
-        string speciality = null;
-
-        if (e.Length > 2)
-        {
-            var spec = job == "crafter" ? BotCrafting.Find(e.GetString(2)) : null;
-
-            if (spec == null)
-            {
-                if (job == "crafter")
-                {
-                    BotReply.Send(gm, $"Unknown speciality '{e.GetString(2)}'. Specialities: {BotCrafting.Names}.");
-                }
-                else
-                {
-                    BotReply.Send(gm, $"Only crafters take a speciality ({BotCrafting.Names}).");
-                }
-
-                return;
-            }
-
-            speciality = spec.Name;
-        }
-
-        var profile = SpawnBot(name, job, gm.Map, gm.Location, Utility.RandomBool(), template, speciality);
+        var profile = SpawnBot(name, job, gm.Map, gm.Location, female, BotPopulator.FindJob(job), speciality);
 
         if (profile == null)
         {
@@ -737,17 +807,412 @@ public static class BotManager
 
     public static int BotCount => Brains.Count;
 
-    public static bool NameInUse(string name)
+    /// <summary>True if a bot (active or dormant) has this full name, case-insensitive.</summary>
+    public static bool NameInUse(string name) => !string.IsNullOrWhiteSpace(name) && _nameCounts.ContainsKey(name.Trim());
+
+    private static void AddName(string name)
     {
-        foreach (var p in Profiles)
+        if (!string.IsNullOrWhiteSpace(name))
         {
-            if (p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            var key = name.Trim();
+            _nameCounts[key] = _nameCounts.GetValueOrDefault(key) + 1;
+        }
+    }
+
+    private static void RemoveName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        var key = name.Trim();
+
+        if (_nameCounts.TryGetValue(key, out var n))
+        {
+            if (n <= 1)
             {
-                return true;
+                _nameCounts.Remove(key);
+            }
+            else
+            {
+                _nameCounts[key] = n - 1;
+            }
+        }
+    }
+
+    private static void AddProfile(BotProfile profile)
+    {
+        Profiles.Add(profile);
+        AddName(profile.Name);
+    }
+
+    private static void RemoveProfile(BotProfile profile)
+    {
+        if (Profiles.Remove(profile))
+        {
+            RemoveName(profile.Name);
+        }
+    }
+
+    /// <summary>Adds a profile without a body or brain (tests: names in use, the clean-up).</summary>
+    internal static void AddProfileForTests(BotProfile profile) => AddProfile(profile);
+
+    /// <summary>Undoes AddProfileForTests.</summary>
+    internal static void RemoveProfileForTests(BotProfile profile) => RemoveProfile(profile);
+
+    /// <summary>A new name for a new bot (not a bot's or a player character's), or null if none is left.</summary>
+    public static string MakeBotName(bool female, HashSet<string> playerNames) =>
+        BotNames.Make(female, n => NameInUse(n) || playerNames?.Contains(n) == true);
+
+    /// <summary>
+    /// Renames a bot: its body and profile, the name set, and the maker's mark on its own goods
+    /// in pack and bank (old name to new, on every item type that keeps the crafter's name as
+    /// text), so a crafter still knows its goods (BotCrafting.IsMadeBy). Marks profiles changed.
+    /// The caller checks the new name (BotNames.CheckNewName). Game thread.
+    /// </summary>
+    public static void RenameBot(BotProfile profile, string newName)
+    {
+        if (profile == null || string.IsNullOrWhiteSpace(newName))
+        {
+            return;
+        }
+
+        newName = newName.Trim();
+        var body = World.FindMobile((Serial)profile.Serial) as PlayerMobile;
+        var oldMark = body?.RawName ?? profile.Name;
+
+        RemoveName(profile.Name);
+        profile.Name = newName;
+        AddName(newName);
+
+        if (body != null)
+        {
+            body.Name = newName;
+            RemarkGoods(body.Backpack, oldMark, newName);
+            RemarkGoods(body.FindBankNoCreate(), oldMark, newName);
+        }
+
+        SaveProfiles();
+    }
+
+    /// <summary>
+    /// The start-up clean-up (shardfolk.fixBotNames): renames the bots BotNames.PlanRenames picks,
+    /// rewrites other bots' memory notes that name a renamed bot, logs the counts and appends the
+    /// renames to Data/Shardfolk/renames-yyyy-MM-dd.txt. Idempotent: a second run finds nothing.
+    /// Runs once in Initialize, after profiles and bodies are loaded.
+    /// </summary>
+    internal static int FixBotNames()
+    {
+        var watch = Stopwatch.StartNew();
+        var bots = new List<BotNames.BotName>(Profiles.Count);
+        var bySerial = new Dictionary<uint, BotProfile>(Profiles.Count);
+        var synced = 0;
+
+        foreach (var profile in Profiles)
+        {
+            var body = World.FindMobile((Serial)profile.Serial) as PlayerMobile;
+
+            // bots.json and the world save are written together, but a hand edit can part them.
+            if (body != null && body.RawName != profile.Name)
+            {
+                body.Name = profile.Name;
+                synced++;
+            }
+
+            bySerial[profile.Serial] = profile;
+            bots.Add(new BotNames.BotName(profile.Serial, profile.Name, body?.Female ?? Utility.RandomBool()));
+        }
+
+        var playerNames = BotNames.PlayerCharacterNames();
+        var plan = BotNames.PlanRenames(bots, playerNames);
+
+        if (synced > 0)
+        {
+            logger.Information("Shardfolk: {Count} bot bodies took their profile's name", synced);
+        }
+
+        if (plan.Count == 0)
+        {
+            return 0;
+        }
+
+        // Memory notes name a bot by its old name ("Was killed by Hank12 ..."). Only names that
+        // were one bot's alone can be rewritten: a duplicate or a player's name is ambiguous.
+        var holders = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var bot in bots)
+        {
+            holders[bot.Name] = holders.GetValueOrDefault(bot.Name) + 1;
+        }
+
+        var rewrite = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        int digits = 0, jobs = 0, invalid = 0, players = 0, duplicates = 0;
+
+        foreach (var r in plan)
+        {
+            RenameBot(bySerial[r.Serial], r.NewName);
+
+            switch (r.Reason)
+            {
+                case BotNames.RenameReason.Digits:
+                    {
+                        digits++;
+                        break;
+                    }
+                case BotNames.RenameReason.JobSurname:
+                    {
+                        jobs++;
+                        break;
+                    }
+                case BotNames.RenameReason.Invalid:
+                    {
+                        invalid++;
+                        break;
+                    }
+                case BotNames.RenameReason.PlayerName:
+                    {
+                        players++;
+                        break;
+                    }
+                default:
+                    {
+                        duplicates++;
+                        break;
+                    }
+            }
+
+            if (r.Reason is not (BotNames.RenameReason.Duplicate or BotNames.RenameReason.PlayerName) &&
+                holders.GetValueOrDefault(r.OldName) == 1 && !playerNames.Contains(r.OldName))
+            {
+                rewrite[r.OldName] = r.NewName;
             }
         }
 
-        return false;
+        var notes = RewriteMemoryNames(rewrite);
+
+        logger.Information(
+            "Shardfolk: renamed {Count} bots (digits {Digits}, job surnames {Jobs}, duplicates {Duplicates}, invalid or too long {Invalid}, player names {Players}); {Notes} memory notes updated, {Ms} ms",
+            plan.Count, digits, jobs, duplicates, invalid, players, notes, watch.ElapsedMilliseconds
+        );
+
+        WriteRenamesFile(plan);
+        return plan.Count;
+    }
+
+    /// <summary>Replaces whole-word old bot names (up to three words) in every profile's memory notes; returns the notes changed.</summary>
+    internal static int RewriteMemoryNames(Dictionary<string, string> renames)
+    {
+        if (renames.Count == 0)
+        {
+            return 0;
+        }
+
+        var lookup = renames.GetAlternateLookup<ReadOnlySpan<char>>();
+        var changed = 0;
+
+        foreach (var profile in Profiles)
+        {
+            var memory = profile.Memory;
+
+            for (var i = 0; i < memory.Count; i++)
+            {
+                if (RewriteNames(memory[i], lookup) is { } note)
+                {
+                    memory[i] = note;
+                    changed++;
+                }
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>The note with whole-word names replaced, or null if it names none of them.</summary>
+    internal static string RewriteNames(string note, Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> renames)
+    {
+        if (string.IsNullOrEmpty(note))
+        {
+            return null;
+        }
+
+        var text = note.AsSpan();
+        using var sb = ValueStringBuilder.Create(note.Length + 16);
+        var copied = 0;
+        var found = false;
+        var i = 0;
+
+        while (i < text.Length)
+        {
+            if (!char.IsLetterOrDigit(text[i]) || i > 0 && char.IsLetterOrDigit(text[i - 1]))
+            {
+                i++;
+                continue;
+            }
+
+            // Longest match first: "Will Cooper" before "Will". Words are joined by one space.
+            var matchEnd = -1;
+            string replacement = null;
+            var end = i;
+
+            for (var words = 0; words < 3; words++)
+            {
+                if (words > 0)
+                {
+                    if (end + 1 >= text.Length || text[end] != ' ' || !char.IsLetterOrDigit(text[end + 1]))
+                    {
+                        break;
+                    }
+
+                    end++;
+                }
+
+                while (end < text.Length && char.IsLetterOrDigit(text[end]))
+                {
+                    end++;
+                }
+
+                if (renames.TryGetValue(text[i..end], out var value))
+                {
+                    matchEnd = end;
+                    replacement = value;
+                }
+            }
+
+            if (matchEnd < 0)
+            {
+                i++;
+                continue;
+            }
+
+            sb.Append(text[copied..i]);
+            sb.Append(replacement);
+            copied = i = matchEnd;
+            found = true;
+        }
+
+        if (!found)
+        {
+            return null;
+        }
+
+        sb.Append(text[copied..]);
+        return sb.ToString();
+    }
+
+    private static void WriteRenamesFile(List<BotNames.Rename> plan)
+    {
+        var now = DateTime.Now;
+        var path = System.IO.Path.Combine(ShardfolkPaths.DataDir, $"renames-{now:yyyy-MM-dd}.txt");
+
+        try
+        {
+            var lines = new List<string>(plan.Count + 1) { $"# {now:yyyy-MM-dd HH:mm:ss}: serial, old name, new name, reason" };
+
+            foreach (var r in plan)
+            {
+                lines.Add($"{(Serial)r.Serial}\t{r.OldName}\t{r.NewName}\t{r.Reason}");
+            }
+
+            System.IO.File.AppendAllLines(path, lines);
+        }
+        catch (Exception ex)
+        {
+            logger.Warning(ex, "Shardfolk: could not write {Path}", path);
+        }
+    }
+
+    /// <summary>Changes the maker's mark from <paramref name="oldName"/> to <paramref name="newName"/> on every item in the container, nested ones too.</summary>
+    internal static int RemarkGoods(Container container, string oldName, string newName)
+    {
+        if (container == null || string.IsNullOrEmpty(oldName))
+        {
+            return 0;
+        }
+
+        var changed = 0;
+        var stack = new Stack<Container>();
+        stack.Push(container);
+
+        while (stack.Count > 0)
+        {
+            foreach (var item in stack.Pop().Items)
+            {
+                if (Remark(item, oldName, newName))
+                {
+                    changed++;
+                }
+
+                if (item is Container inner)
+                {
+                    stack.Push(inner);
+                }
+            }
+        }
+
+        return changed;
+    }
+
+    // Every ModernUO item type that keeps its crafter's name as text.
+    private static bool Remark(Item item, string oldName, string newName)
+    {
+        switch (item)
+        {
+            case BaseWeapon w when w.Crafter == oldName:
+                {
+                    w.Crafter = newName;
+                    return true;
+                }
+            case BaseArmor a when a.Crafter == oldName:
+                {
+                    a.Crafter = newName;
+                    return true;
+                }
+            case BaseClothing c when c.Crafter == oldName:
+                {
+                    c.Crafter = newName;
+                    return true;
+                }
+            case BaseQuiver q when q.Crafter == oldName:
+                {
+                    q.Crafter = newName;
+                    return true;
+                }
+            case BaseHarvestTool h when h.Crafter == oldName:
+                {
+                    h.Crafter = newName;
+                    return true;
+                }
+            case BaseTool t when t.Crafter == oldName:
+                {
+                    t.Crafter = newName;
+                    return true;
+                }
+            case BaseInstrument i when i.Crafter == oldName:
+                {
+                    i.Crafter = newName;
+                    return true;
+                }
+            case Spellbook s when s.Crafter == oldName:
+                {
+                    s.Crafter = newName;
+                    return true;
+                }
+            case Runebook r when r.Crafter == oldName:
+                {
+                    r.Crafter = newName;
+                    return true;
+                }
+            case RepairDeed d when d.Crafter == oldName:
+                {
+                    d.Crafter = newName;
+                    return true;
+                }
+            default:
+                {
+                    return false;
+                }
+        }
     }
 
     /// <summary>
@@ -883,7 +1348,7 @@ public static class BotManager
             brain.Stop();
             brain.Body?.Delete();
             Brains.Remove(serial);
-            Profiles.Remove(brain.Profile);
+            RemoveProfile(brain.Profile);
         }
 
         SaveProfiles();
@@ -1162,7 +1627,7 @@ public static class BotManager
         string name, string job, Map map, Point3D location, bool female, JobTemplate template, string speciality
     )
     {
-        if (Brains.Count >= BotConfig.MaxBots)
+        if (Brains.Count >= BotConfig.MaxBots || string.IsNullOrWhiteSpace(name))
         {
             return null;
         }
@@ -1210,7 +1675,7 @@ public static class BotManager
         // After the template: the outfit follows the skills and stats it set.
         BotOutfits.DressNew(body, profile);
 
-        Profiles.Add(profile);
+        AddProfile(profile);
         StartBrain(profile, Utility.Random(BotConfig.ThinkIntervalMs));
 
         return profile;
@@ -1413,7 +1878,7 @@ public static class BotManager
     private static void GoBot_OnCommand(CommandEventArgs e)
     {
         var from = e.Mobile;
-        var name = e.ArgString.Trim();
+        var name = e.ArgString.Trim().Trim('"').Trim();
         var named = name.Length > 0;
         Mobile best = null;
         var bestDist = double.MaxValue;
@@ -1524,7 +1989,7 @@ public static class BotManager
         brain.Stop();
         brain.Body?.Delete();
         Brains.Remove(serial);
-        Profiles.Remove(brain.Profile);
+        RemoveProfile(brain.Profile);
         SaveProfiles();
         return true;
     }
@@ -1544,7 +2009,7 @@ public static class BotManager
         }
 
         Brains.Remove(serial);
-        Profiles.Remove(brain.Profile);
+        RemoveProfile(brain.Profile);
         BotSpots.Release(serial);
         SaveProfiles();
         logger.Information(
@@ -1589,7 +2054,7 @@ public static class BotManager
             }
 
             body.Delete();
-            Profiles.Remove(profile);
+            RemoveProfile(profile);
         }
 
         SaveProfiles();
