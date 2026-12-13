@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.5.0 (2026-12-13)
+
 - Daily rhythm (`dailyRhythm`, off by default; `rhythmPeakPercent`, `rhythmPeakHour`,
   `rhythmLowPercent`, `rhythmLowHour`, `rhythmTimeZone`): the share of each home facet's bots
   that is online follows a smooth curve over the day. Each bot has a fixed play style (early,
