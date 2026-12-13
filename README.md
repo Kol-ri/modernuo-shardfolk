@@ -274,7 +274,7 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `autoPopulateFacets` | *(empty)* | A bot target per facet, e.g. `Felucca=1000,Trammel=1000,Malas=400,Tokuno=300,TerMur=300,Ilshenar=300`. At start-up each facet is topped up to its target (by the bots whose home is there, dormant ones included; never above `maxBots` or `maxActive`), and each bot `[BotPopulate` makes (without `here`) goes to the facet furthest below its target. A facet must be in `facets` and have spawn points; others are skipped with a warning. Empty = `autoPopulateTarget`, with bots spread over all spawn points. |
 | `maxActive` | `0` | Only this many bots get a brain; the rest stay hidden and idle until the cap is raised. For a test shard. 0 = no cap. |
 | `fixBotNames` | `true` | At start-up, renames bots whose name has a digit, has a job or trade as last name, fails ModernUO's player-name check (over 16 characters with the space, a filtered word), is a real player character's, or repeats another bot's (the lowest serial keeps it). See "Bot names". Off: names are left as they are. |
-| `devCommands` | `false` | Registers test-only GM commands (`[GoBot`, `[BotChatTest`). |
+| `devCommands` | `false` | Registers test-only commands (`[GoBot`, `[BotChatTest`, `[BotDeleteBody`). |
 | `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to Felucca and Trammel only, if listed here. The first one is also the fallback facet wherever a bot, spawn point or profile has none of its own. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see "Job stats") up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
@@ -295,11 +295,21 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `llmEnabled` | `true` | LLM chat. Off = canned lines. `[BotLlm on\|off` overrides it until restart. |
 | `llmBaseUrl` | `http://127.0.0.1:5001/v1` | **KoboldCpp address**: its OpenAI-compatible API root. From inside Docker use the host's LAN IP or the container name, not 127.0.0.1. |
 | `llmModel` | `koboldcpp` | Model name sent in requests; KoboldCpp ignores it. |
+| `llmApiKey` | *(empty)* | Sent as `Authorization: Bearer <key>` to servers that need one; empty sends none (KoboldCpp needs none). Stored in plain text in `modernuo.json`: keep that file out of git (ModernUO's own `.gitignore` already ignores `Distribution/Configuration/modernuo.json`; check your fork's does too) and out of shared backups. |
 | `llmMaxTokens` | `60` | Reply length cap. |
 | `llmTemperature` | `0.8` | |
 | `llmTimeoutSeconds` | `30` | |
 | `llmMaxConcurrent` | `1` | Requests in flight across all bots. Extra requests are dropped, not queued. KoboldCpp answers one request at a time: raise this only if the LLM server runs requests in parallel. |
 | `llmBackoffSeconds` | `300` | After a failed request (no server, timeout, HTTP error, bad reply), send none for this long and use canned lines. One warning per back-off, and one line when the server answers again. 0 = retry on every message. |
+| `llmWorldNote` | *(empty)* | A short note about the shard put first in every bot's prompt, the same for all bots (the LLM server can keep it cached). |
+| `llmHistoryLines` | `3` | The last exchanges between a bot and one speaker sent with each request as chat messages (0-10). Memory only, dropped after 10 minutes of silence. 0 = none. |
+| `whereAnswers` | `true` | "where is Minoc bank?" or "how do I get to Despise" naming a waypoint label, town or dungeon on the speaker's facet gets an instant canned answer with direction and rough distance, no LLM call. See "Chat". |
+| `dailyRhythm` | `false` | Bots log out and in over the day (see "Daily rhythm"). Turning it off (and restarting) brings every logged-out bot back over a few minutes. |
+| `rhythmPeakPercent` | `75` | Share of each home facet's bots online at `rhythmPeakHour`. |
+| `rhythmPeakHour` | `20` | Hour (0-23) with the most bots online. |
+| `rhythmLowPercent` | `25` | Share of each home facet's bots online at `rhythmLowHour`. |
+| `rhythmLowHour` | `5` | Hour (0-23) with the fewest bots online. |
+| `rhythmTimeZone` | *(empty)* | The clock for the rhythm hours and the time of day in prompts: a time zone id such as `Europe/London`. Empty = the server's local time; an unknown id logs one warning and uses local time. |
 | `llmBlockedWords` | `""` | Comma-separated extra words or phrases. An LLM reply that contains one as a whole word is dropped for a canned line, like the built-in list (AI, assistant, bot, NPC, OOC, ...). |
 | `hearingRange` | `12` | Tiles within which bots hear speech. |
 | `replyCooldownSeconds` | `6` | Minimum time between replies from one bot. |
@@ -799,6 +809,53 @@ At most one bot answers each line a player says aloud, chosen among the bots in 
 
 LLM replies are cleaned before a bot says them: only the first line; no "Name:" prefix, *actions*, (asides), quotes, markdown or emojis; cut at the end of a sentence or word to fit 120 characters. A reply that talks like an AI, contains a blocked word (built-in list plus `llmBlockedWords`), a link or brackets, or repeats the player's line is dropped. Whenever there is no usable reply, the bot says a canned line that fits the line it heard (a greeting, thanks, a farewell, trade talk or a question). Rejected replies are logged at Debug level. Party chat (the Parties add-on) keeps its own rules: a companion answers when named or whispered to.
 
+A where-question ("where", "how do I get to", "how do I find", "way to", "directions to") naming a
+place on the speaker's facet (a waypoint label, or a town or dungeon region name; the longest
+match wins) gets an instant canned answer from the bot the rules above pick, without the LLM:
+"Minoc bank? North-east, a fair walk, about 300 paces." (close by up to 15 tiles, a short walk up
+to 60, a fair walk up to 400, a long walk up to 900, then "a very long way, better by moongate or
+recall"; paces are tiles, rounded). A waypoint marked dangerous adds a warning. If no bot is
+picked by those rules, the nearest bot within 8 tiles of the speaker answers it. An unknown place
+falls through to the normal reply. Turn it off with `whereAnswers`.
+
+The LLM's system prompt puts the stable parts first, so the LLM server can reuse its cached prefix:
+`llmWorldNote`, the reply rules, the bot's persona and trade; then one line of context (time of day
+on the `rhythmTimeZone` clock, region and nearest named waypoint, what it is doing, one thing it
+sells and one it wants, its latest death) and its memory notes ("Talked with X." notes merged into
+one list; `bots.json` is unchanged). The whole prompt stays under about 350 tokens (1,400
+characters), dropping the oldest memory notes first. The last `llmHistoryLines` exchanges with the
+same speaker go along as chat messages, where-answers included. `[BotStats` shows the average
+reply time and prompt length.
+
+### Daily rhythm
+
+With `dailyRhythm` on, the share of each home facet's bots that is online follows a smooth curve
+over the day: `rhythmLowPercent` at `rhythmLowHour`, rising to `rhythmPeakPercent` at
+`rhythmPeakHour` and falling back, on the `rhythmTimeZone` clock. Only bots with a brain follow it
+(dormant bots over `maxActive` stay as they are). Each bot has a play style saved in `bots.json`
+(`PlayStyle`: early 30%, evening 50%, night 20%, fixed by its serial), so the same bots are on at
+the same times. Every 15 seconds the least keen online bots are asked to log out, or the keenest
+offline bots to log in, at most 1 per 400 bots of a facet at a time, so changes and the catch-up
+after a `pauseWhenEmpty` pause are spread out.
+
+A bot asked to log out finishes its current step first, and never leaves while fighting, fleeing,
+hunting or looting, while an add-on controls it (a party companion), or inside a dungeon while a
+player can see it. Unwatched, it leaves on the spot. Watched, it first walks to its own house, else
+the nearest inn (ModernUO's regions with no logout delay, up to 1,600 tiles, within 100 tiles),
+else the nearest banker, else the nearest Hangout (the console logs the walk and the logout). It leaves like a logged-out player: its body
+waits on the internal map with its logout location, its personal spot is released, and
+`bots.json` keeps it offline across restarts. A logged-out bot does not think. It logs back in
+where it left, with the `resumeSpreadSeconds` spread, and never in a player's sight: while a
+player can see that spot it waits.
+
+Offline bots still count toward each facet's population (`autoPopulateFacets`, `maxBots`), keep
+their house, crafter state and danger memory, and are listed as offline by `[BotList`,
+`[GoBot <name>`, `[BotWatch` (with its play style and next planned change) and the `[Bots` panel.
+`[BotStats` and `[BotList` show online/offline per facet and logins/logouts in the last hour.
+`[BotRetireFacet` and `[BotDeleteFacet` find offline bots by the facet they logged out on.
+`[BotOrphans` also lists bot bodies with no profile that wait on the internal map (it does not
+delete those).
+
 ### Idle life
 
 While a player can see it, a bot that is standing around (or waiting for a rescue or for a watched goal to clear) does one small thing every 6-20 s: turns, looks at a player within 6 tiles, shuffles one tile (never more than `idleWanderTiles` from where it started, and never while a rescue waits), bows or salutes, or rarely emotes (`idleEmotePercent`). A bot that is standing or working may greet a player who comes within `greetRange`: one bot per player per `greetCooldownSeconds`, the same bot at most once per `greetRepeatMinutes`, and only if its Chattiness roll passes. A reply to the greeting goes to the bot that greeted. A bot answering or greeting turns to the player; a working bot turns back to its work afterwards. Bots no player is near do none of this. Party companions are not affected.
@@ -1113,6 +1170,7 @@ levels", Upgrades).
 | `[BotLootTest <bot name> [creature type]` | GameMaster | Spawns a creature (an orc unless a type is given) carrying 100 gold next to the bot, sets it on the bot and starts `[BotWatch` on it, to watch the bot fight, win and loot (or flee). Only with `devCommands`. |
 | `[GoBot [name]` | GameMaster | Teleports you to the named bot (the nearest one if several share the name), or with no name to the nearest active bot. Only with `devCommands`. |
 | `[BotChatTest` | GameMaster | Checks which chat lines name which bot (see "Chat") against fixed cases and prints pass/fail for each. Only with `devCommands`. |
+| `[BotDeleteBody <name>` | Administrator | Deletes the named bot's body as `[remove` would, bypassing `[BotDelete`, to test that the bot and its profile are forgotten (an online bot at its next think, an offline one at the next rhythm tick, within 15 seconds; the console logs "body deleted outside [BotDelete"). Only with `devCommands`. |
 | `[BotCreate ["First Last" \| random] [job] [speciality]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. A crafter takes a speciality (blacksmith, tailor, carpenter, tinker, bowyer); without one it is rolled by `crafterMix`. The name is a first and a last name in quotes (`[BotCreate "Hank Ironhand" crafter`), following "Bot names": a name in use by a bot or player character, with digits, with a job as last name, or one word is refused. No name, `random`, or a job first makes one up. An unknown job or speciality is refused, with the list. |
 | `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points (by facet target if `autoPopulateFacets` is set), or around you. |
 | `[BotDelete <name>` | GameMaster | Deletes a bot and its body. A running bot whose body is deleted another way (`[remove`, `[Delete`) is removed the same way at its next think, and the log says so. |
@@ -1246,6 +1304,28 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
 
 - **LLM** + **Status**: the button runs `[BotLlm off` when LLM chat is on and `[BotLlm on` when it
   is off (until restart). The status shows any back-off; turning it on ends one.
+- **LLM settings**: the LLM connection: enabled, `llmBaseUrl`, `llmModel`, `llmApiKey`,
+  `llmMaxTokens`, `llmTimeoutSeconds`, `llmMaxConcurrent`. **Only an Owner can change them**
+  (the base URL decides where every bot's chat goes); Administrators see them read-only, with the
+  API key hidden. **Save** refuses anything but an absolute `http://` or `https://` URL with a
+  host and no spaces, user name, password, query or fragment, a model with no spaces, an API key
+  of printable ASCII with no spaces, max tokens 1-2000, timeout 1-300 seconds and max concurrent
+  1-16. It then copies `modernuo.json` to `Backups/Shardfolk/modernuo-<date>-<time>.json` (the
+  newest 5 are kept), writes each changed setting through ModernUO's
+  `ServerConfiguration.SetSetting`, and uses the new settings at once: new requests get a new HTTP
+  client, requests already running finish on the old one (it is disposed after the last), and a
+  back-off ends. Each change is logged with who made it and the old and new values; the API key
+  is never logged ("llmApiKey changed").
+  **Saving here rewrites modernuo.json; hand edits made while the server runs are lost.**
+  `SetSetting` rewrites the whole file from the settings the server loaded at start-up (it
+  deletes the file, then writes it), once per changed setting. Edit the file by hand only while
+  the server is stopped, or restore the backup if a save overwrote an edit.
+  In the API key box, an empty box keeps the current key and `-` clears it.
+  **Test** sends one tiny request on the values typed in the form, before saving: a throw-away
+  client built from them, past any back-off; nothing is saved or applied. It shows OK with the
+  reply time, or the error, at the top of the panel. An Administrator's Test uses the saved
+  settings. After a save, the panel and your journal show the backup's full path, and the
+  console logs it.
 - **Delete every bot on my facet**: `[BotDeleteFacet confirm` (asks first, with the count of
   active and dormant bots; nothing is deleted if you change facet before answering).
 - **Facet buttons + Retire**: `[BotRetireFacet <facet>` (asks first, with the bot, waypoint and

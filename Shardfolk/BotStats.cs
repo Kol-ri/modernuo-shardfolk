@@ -102,6 +102,15 @@ public enum BotStat
     ActivityDead,
     ActivityPaused,
     ActivityAddonControl,
+    ActivityOffline,
+
+    RhythmLogin,
+    RhythmLogout,
+
+    LlmRequests,
+    LlmReplyMs,
+    LlmPromptChars,
+    WhereAnswered,
 }
 
 /// <summary>What a brain is doing, for the activity samples.</summary>
@@ -114,6 +123,7 @@ public enum BotActivity
     Dead,
     Paused,
     AddonControl,
+    Offline,
 }
 
 public static class BotStats
@@ -348,6 +358,7 @@ public static class BotStats
                     BotActivity.FastTravel => BotStat.ActivityFastTravel,
                     BotActivity.Dead       => BotStat.ActivityDead,
                     BotActivity.Paused     => BotStat.ActivityPaused,
+                    BotActivity.Offline    => BotStat.ActivityOffline,
                     BotActivity.AddonControl => BotStat.ActivityAddonControl,
                     _                      => BotStat.ActivityWaiting
                 }
@@ -361,7 +372,7 @@ public static class BotStats
     {
         (BotStat.ActivityWalking, "walking"), (BotStat.ActivityWorking, "working"), (BotStat.ActivityWaiting, "waiting"),
         (BotStat.ActivityFastTravel, "fast travel"), (BotStat.ActivityDead, "dead"), (BotStat.ActivityPaused, "paused"),
-        (BotStat.ActivityAddonControl, "add-on control")
+        (BotStat.ActivityAddonControl, "add-on control"), (BotStat.ActivityOffline, "offline")
     };
 
     private static string Pair(BotStat stat) => $"{LastHour(stat)}/{SinceStart(stat)}";
@@ -395,13 +406,26 @@ public static class BotStats
         return string.Join(", ", parts);
     }
 
+    /// <summary>Average LLM reply time and system prompt length, last 60 minutes and since start.</summary>
+    private static string LlmTimingLine()
+    {
+        var hourN = LastHour(BotStat.LlmRequests);
+        var allN = SinceStart(BotStat.LlmRequests);
+        var hourMs = hourN > 0 ? LastHour(BotStat.LlmReplyMs) / hourN : 0;
+        var allMs = allN > 0 ? SinceStart(BotStat.LlmReplyMs) / allN : 0;
+        var hourChars = hourN > 0 ? LastHour(BotStat.LlmPromptChars) / hourN : 0;
+        var allChars = allN > 0 ? SinceStart(BotStat.LlmPromptChars) / allN : 0;
+
+        return $"LLM requests {hourN}/{allN}: average reply {hourMs}/{allMs} ms, system prompt {hourChars}/{allChars} chars (about {hourChars / 4}/{allChars / 4} tokens); where-answers {Pair(BotStat.WhereAnswered)}";
+    }
+
     private static string FacetCounts()
     {
         var counts = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var brain in BotManager.AllBrains)
         {
-            var name = brain.Body?.Map?.Name ?? "(none)";
+            var name = BotManager.EffectiveMap(brain.Body)?.Name ?? "(none)";
             counts[name] = counts.TryGetValue(name, out var n) ? n + 1 : 1;
         }
 
@@ -460,6 +484,7 @@ public static class BotStats
 
         lines.Add($"Shardfolk {BotVersion.Version} stats, each as last 60 min / since start ({Since()}):");
         lines.Add($"Bots: {BotManager.BotCount} ({FacetCounts()}); players online {BotManager.PlayersOnline}");
+        lines.Add($"Daily rhythm {(BotConfig.DailyRhythm ? "on" : "off")}, online share now {BotRhythm.SharePercentNow():F0}%: {BotRhythm.CountsLine()}; logins {Pair(BotStat.RhythmLogin)}, logouts {Pair(BotStat.RhythmLogout)}");
         lines.Add($"Activity, last 60 min: {Shares(true)}");
         lines.Add($"Activity, since start: {Shares(false)}");
         lines.Add(StackedLine());
@@ -477,6 +502,7 @@ public static class BotStats
         lines.Add(
             $"LLM: ok {Pair(BotStat.LlmOk)}, timeout {Pair(BotStat.LlmTimeout)}, failed {Pair(BotStat.LlmFailed)}, filtered {Pair(BotStat.LlmFiltered)}, back-off {Pair(BotStat.LlmBackoff)}, busy {Pair(BotStat.LlmBusy)}"
         );
+        lines.Add(LlmTimingLine());
         lines.Add($"Deaths {Pair(BotStat.Death)}, revives {Pair(BotStat.Revive)}");
         AddFightLines(lines);
         lines.Add(
@@ -620,6 +646,12 @@ public static class BotStats
     /// <summary>The bot's memory notes (newest last) and the waypoints it avoids after dying there.</summary>
     private static void SendNotes(Mobile m, BotBrain brain)
     {
+        var p = brain.Profile;
+        BotReply.Send(
+            m,
+            $"Rhythm: {(p.Online ? brain.LogoutPending ? "online, logging out after this step" : "online" : "offline")}, play style {p.PlayStyle ?? BotRhythm.StyleFor(p.Serial)}, next: {BotRhythm.NextChange(brain)}"
+        );
+
         var memory = brain.Profile.Memory;
 
         if (memory.Count == 0)

@@ -77,6 +77,10 @@ public static class BotDanger
     /// <summary>"an orc" for a creature, "a player" for a player or a player's pet, else "something".</summary>
     internal static string KillerName(Mobile killer) => BotCombat.Describe(killer);
 
+    /// <summary>Is the waypoint at <paramref name="location"/> on <paramref name="map"/> marked dangerous now (for where-answers)?</summary>
+    internal static bool IsMarked(Map map, Point3D location) =>
+        _marked.TryGetValue((map, location), out var until) && Core.TickCount - until < 0;
+
     private static string RegionName(Map map, Point3D p)
     {
         var name = map == null ? null : Region.Find(p, map)?.Name;

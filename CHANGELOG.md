@@ -6,6 +6,28 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Daily rhythm (`dailyRhythm`, off by default; `rhythmPeakPercent`, `rhythmPeakHour`,
+  `rhythmLowPercent`, `rhythmLowHour`, `rhythmTimeZone`): the share of each home facet's bots
+  that is online follows a smooth curve over the day. Each bot has a fixed play style (early,
+  evening or night, saved in `bots.json`). A bot logs out after its current step, never while
+  fighting, controlled by an add-on or inside a dungeon a player watches; seen by a player, it
+  first walks to its house, an inn, a bank or a hangout. It logs back in where it left, never in
+  a player's sight. Turning the setting off brings every logged-out bot back over a few minutes.
+  `[BotList`, `[BotStats`, `[BotWatch`, `[GoBot` and the `[Bots` panel show online and offline
+  bots; `[BotOrphans` also lists bodies with no profile waiting on the internal map.
+- LLM context: the system prompt puts the stable parts first (`llmWorldNote`, the rules, the
+  persona and trade), then one context line (time of day, place and nearest waypoint, activity,
+  something it sells and wants, its latest death) and its memory, under about 350 tokens. The
+  last `llmHistoryLines` exchanges with the same speaker go along as chat messages. `[BotStats`
+  shows the average LLM reply time and prompt length.
+- Where-answers (`whereAnswers`, on by default): "where is Minoc bank?" naming a known place on
+  the speaker's facet gets an instant answer with direction and distance, without the LLM.
+- `[Bots` panel LLM settings (Admin page): Owners edit the LLM connection, Administrators see it
+  read-only. Save validates, backs up `modernuo.json` (the last 5 copies) and applies without a
+  restart; Test tries the typed values before saving. New setting `llmApiKey`.
+- Start-up warns about bots whose job is not a known job (made by `[BotCreate` before v1.7.0).
+- New dev command `[BotDeleteBody` (with `devCommands`).
+
 ## v2.4.5 (2026-12-13)
 
 - Unique bot names. Every new bot gets a first and a last name, unique among bots and real

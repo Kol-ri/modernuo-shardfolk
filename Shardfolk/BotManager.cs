@@ -56,6 +56,9 @@ public static class BotManager
     private static readonly Dictionary<Serial, long> _greetedUntil = new();
     private const int ChatStateLimit = 200;
 
+    // A where-question nobody was picked for goes to the nearest bot within this many tiles.
+    private const int WhereAnswerRange = 8;
+
     private static readonly string[] SamplePersonas =
     {
         "A grumpy old blacksmith who talks in short sentences and complains about prices.",
@@ -82,6 +85,7 @@ public static class BotManager
         if (BotConfig.DevCommands)
         {
             CommandSystem.Register("GoBot", AccessLevel.GameMaster, GoBot_OnCommand);
+            CommandSystem.Register("BotDeleteBody", AccessLevel.Administrator, BotDeleteBody_OnCommand);
             BotChatTest.Register();
         }
     }
@@ -245,6 +249,8 @@ public static class BotManager
 
         var stale = 0;
         var dormant = 0;
+        var offline = 0;
+        var styled = 0;
         var statsRaised = 0;
 
         // Iterate a copy: profiles whose body is gone are removed from the list.
@@ -275,9 +281,43 @@ public static class BotManager
             }
 
             body.Hidden = false;
+
+            if (BotRhythm.AssignStyle(profile))
+            {
+                styled++;
+            }
+
+            // Logged out by the daily rhythm: a brain that does not think until it logs in (BotRhythm).
+            if (!profile.Online)
+            {
+                var offlineBrain = new BotBrain(profile);
+                Brains[profile.Serial] = offlineBrain;
+                offlineBrain.StartOffline(body);
+                offline++;
+                continue;
+            }
+
+            // Online, but its body was left on the internal map (a hand edit): back where it left.
+            if (body.Map == Map.Internal && body.LogoutMap != null)
+            {
+                body.MoveToWorld(body.LogoutLocation, body.LogoutMap);
+            }
+
             StartBrain(profile, stagger);
             stagger = (stagger + 37) % BotConfig.ThinkIntervalMs; // Spread starts across the interval.
         }
+
+        if (styled > 0)
+        {
+            SaveProfiles();
+        }
+
+        if (offline > 0)
+        {
+            logger.Information("Shardfolk: {Count} bots are logged out (daily rhythm)", offline);
+        }
+
+        BotRhythm.Start();
 
         if (stale > 0)
         {
@@ -288,6 +328,8 @@ public static class BotManager
         {
             FixBotNames();
         }
+
+        ReportUnknownJobs();
 
         // The reverse case: bodies whose profile is gone (stale profiles were dropped above).
         // In read-only mode every bot body would be listed; the read-only error says it all.
@@ -303,7 +345,7 @@ public static class BotManager
         EventSink.Disconnected += OnLogout;
 
         logger.Information("Shardfolk {Version} loaded", BotVersion.Version);
-        logger.Information("Shardfolk: {Count} bots started", Brains.Count);
+        logger.Information("Shardfolk: {Count} bots started", Brains.Count - offline);
 
         // Now rather than on the first shopping trip, so the cost and the count are at start-up.
         BotPrices.Build();
@@ -502,6 +544,34 @@ public static class BotManager
         {
             followUp.Answer(speaker, text);
             return;
+        }
+
+        // A where-question no bot was picked for: the nearest bot within reach answers it (one bot,
+        // canned, no LLM).
+        if (candidates.Count > 0 && BotWhere.TryAnswer(speaker, text, out _))
+        {
+            BotBrain nearest = null;
+            var nearestDistance = WhereAnswerRange + 1;
+
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                if (candidates[i].Body is { } body)
+                {
+                    var d = BotEconomy.Distance(speaker.Location, body.Location);
+
+                    if (d < nearestDistance)
+                    {
+                        nearest = candidates[i];
+                        nearestDistance = d;
+                    }
+                }
+            }
+
+            if (nearest != null)
+            {
+                nearest.Answer(speaker, text);
+                return;
+            }
         }
 
         if (candidates.Count == 0 || _ambientUntil.TryGetValue(speaker.Serial, out var until) && now - until < 0)
@@ -902,6 +972,34 @@ public static class BotManager
     /// renames to Data/Shardfolk/renames-yyyy-MM-dd.txt. Idempotent: a second run finds nothing.
     /// Runs once in Initialize, after profiles and bodies are loaded.
     /// </summary>
+    /// <summary>
+    /// Logs bots whose job is not a known job (made by [BotCreate before v1.7.0, which took any
+    /// second word as the job: "Hank Adams" became Hank, job Adams). They run as plain bots with
+    /// no job. Nothing is changed; returns how many there are.
+    /// </summary>
+    internal static int ReportUnknownJobs()
+    {
+        var names = new List<string>();
+
+        foreach (var p in Profiles)
+        {
+            if (BotPopulator.FindJob(p.Job) == null)
+            {
+                names.Add($"{p.Name} ({p.Job})");
+            }
+        }
+
+        if (names.Count > 0)
+        {
+            logger.Warning(
+                "Shardfolk: {Count} bots have a job that is not a known job ({Jobs}); they run without a job: {Bots}. Delete them, or set Job in bots.json while the server is stopped",
+                names.Count, BotPopulator.JobNames, string.Join(", ", names.Count > 10 ? names.GetRange(0, 10) : names)
+            );
+        }
+
+        return names.Count;
+    }
+
     internal static int FixBotNames()
     {
         var watch = Stopwatch.StartNew();
@@ -1297,6 +1395,10 @@ public static class BotManager
         return counts;
     }
 
+    /// <summary>The facet a bot is on: where it logged out, while the daily rhythm has it offline.</summary>
+    internal static Map EffectiveMap(Mobile body) =>
+        body == null ? null : body.Map == Map.Internal && body.LogoutMap != null ? body.LogoutMap : body.Map;
+
     /// <summary>The body serials that have a bot profile, dormant bots included.</summary>
     internal static HashSet<uint> ProfileSerials()
     {
@@ -1395,7 +1497,7 @@ public static class BotManager
         {
             var body = brain.Body;
             if (brain.Profile.HomeMap.Equals(facet, StringComparison.OrdinalIgnoreCase) ||
-                body?.Map?.Name.Equals(facet, StringComparison.OrdinalIgnoreCase) == true)
+                EffectiveMap(body)?.Name.Equals(facet, StringComparison.OrdinalIgnoreCase) == true)
             {
                 doomed.Add((serial, brain));
             }
@@ -1675,6 +1777,7 @@ public static class BotManager
         // After the template: the outfit follows the skills and stats it set.
         BotOutfits.DressNew(body, profile);
 
+        BotRhythm.AssignStyle(profile);
         AddProfile(profile);
         StartBrain(profile, Utility.Random(BotConfig.ThinkIntervalMs));
 
@@ -1814,6 +1917,7 @@ public static class BotManager
     private static void BotList_OnCommand(CommandEventArgs e)
     {
         BotReply.Send(e.Mobile, $"Shardfolk {BotVersion.Version}: {Brains.Count} bots:");
+        BotReply.Send(e.Mobile, $"Online per home facet: {BotRhythm.CountsLine()}; logins {BotStats.LastHour(BotStat.RhythmLogin)}, logouts {BotStats.LastHour(BotStat.RhythmLogout)} in the last hour (dailyRhythm {(BotConfig.DailyRhythm ? "on" : "off")})");
 
         ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs);
         BotReply.Send(
@@ -1825,6 +1929,12 @@ public static class BotManager
         {
             var body = brain.Body;
             var extra = AddonText(brain);
+
+            if (!brain.Profile.Online)
+            {
+                BotReply.Send(e.Mobile, $"  {brain.Profile.Name} ({BotCrafting.JobLabel(brain.Profile)}) offline, left at {body?.LogoutLocation} on {body?.LogoutMap}");
+                continue;
+            }
 
             if (extra != null)
             {
@@ -1884,10 +1994,16 @@ public static class BotManager
         var bestDist = double.MaxValue;
         var bestSameMap = false;
         var matches = 0;
+        BotBrain offlineMatch = null;
 
         foreach (var brain in Brains.Values)
         {
             var body = brain.Body;
+
+            if (named && !brain.Profile.Online && body != null && brain.Profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                offlineMatch = brain;
+            }
 
             if (body == null || body.Deleted || body.Map == null || body.Map == Map.Internal)
             {
@@ -1921,6 +2037,12 @@ public static class BotManager
         {
             if (named)
             {
+                if (offlineMatch != null && offlineMatch.Body is { } off)
+                {
+                    BotReply.Send(from, $"{offlineMatch.Profile.Name} is offline (logged out at {off.LogoutLocation} on {off.LogoutMap}).");
+                    return;
+                }
+
                 BotReply.Send(from, $"No active bot named {name}.");
             }
             else
@@ -1997,7 +2119,8 @@ public static class BotManager
     /// <summary>
     /// A running bot whose body was deleted some other way ([remove, [Delete, a script): drop
     /// its brain and profile as [BotDelete does, so it is not counted or saved any more.
-    /// Called from the brain's own think (its timer), never while Brains is enumerated.
+    /// Called from the brain's own think (its timer) or, for an offline bot, the rhythm tick;
+    /// never while Brains is enumerated.
     /// </summary>
     internal static void ForgetDeletedBot(BotBrain brain)
     {
@@ -2016,6 +2139,37 @@ public static class BotManager
             "Shardfolk: {Name} ({Serial}): body deleted outside [BotDelete; bot and profile removed",
             brain.Profile.Name, (Serial)serial
         );
+    }
+
+    [Usage("BotDeleteBody <name>")]
+    [Description("Dev only (devCommands): deletes a bot's body the way [remove would, bypassing [BotDelete, to test that the bot and profile are then forgotten. Works on offline bots too.")]
+    private static void BotDeleteBody_OnCommand(CommandEventArgs e)
+    {
+        var name = e.ArgString.Trim();
+
+        foreach (var brain in Brains.Values)
+        {
+            if (!brain.Profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || brain.Body is not { } body)
+            {
+                continue;
+            }
+
+            var online = brain.Profile.Online;
+            body.Delete();
+            logger.Information("Shardfolk: {Staff} deleted the body of {Name} with [BotDeleteBody (dev)", e.Mobile.Name, brain.Profile.Name);
+            if (online)
+            {
+                BotReply.Send(e.Mobile, $"Deleted the body of {brain.Profile.Name} (online); its next think forgets the bot and profile.");
+            }
+            else
+            {
+                BotReply.Send(e.Mobile, $"Deleted the body of {brain.Profile.Name} (offline); the next rhythm tick (within 15 s) forgets the bot and profile.");
+            }
+
+            return;
+        }
+
+        BotReply.Send(e.Mobile, $"No bot named '{name}'. Usage: [BotDeleteBody <name>");
     }
 
     [Usage("BotDeleteFacet [confirm]")]
@@ -2071,7 +2225,7 @@ public static class BotManager
         var doomed = new List<(BotProfile Profile, Mobile Body)>();
         foreach (var profile in Profiles)
         {
-            if (World.FindMobile((Serial)profile.Serial) is { Deleted: false } body && body.Map == map)
+            if (World.FindMobile((Serial)profile.Serial) is { Deleted: false } body && EffectiveMap(body) == map)
             {
                 doomed.Add((profile, body));
             }

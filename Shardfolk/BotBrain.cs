@@ -18,7 +18,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Text;
 using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
@@ -283,6 +282,11 @@ public sealed class BotBrain
                 return BotActivity.AddonControl;
             }
 
+            if (!Profile.Online)
+            {
+                return BotActivity.Offline;
+            }
+
             if (_deadSince != 0)
             {
                 return BotActivity.Dead;
@@ -408,6 +412,224 @@ public sealed class BotBrain
         _giveUps = 0;
         _pendingRescue = null; // The terrain check finds it again if it is still needed.
         Activity = "standing around";
+    }
+
+    // ---- Daily rhythm: logging out and in (BotRhythm) ------------------------------------
+
+    /// <summary>Asked to log out by the daily rhythm; it does at the end of its current step.</summary>
+    public bool LogoutPending { get; private set; }
+
+    // The walk to a place to log out (house, inn, bank, hangout) is planned.
+    private bool _logoutWalk;
+    private string _logoutWhat;
+
+    // Range a watched bot looks for its house, a bank or a hangout to log out at.
+    private const int LogoutPlaceRange = 150;
+
+    internal void RequestLogout()
+    {
+        if (Profile.Online && !LogoutPending)
+        {
+            LogoutPending = true;
+            Watch?.Add("rhythm: asked to log out at the end of this step");
+        }
+    }
+
+    /// <summary>Stays online after all. A walk to a logout place already under way finishes as a normal walk.</summary>
+    internal void CancelLogout()
+    {
+        if (LogoutPending)
+        {
+            LogoutPending = false;
+            Watch?.Add("rhythm: stays online");
+        }
+    }
+
+    /// <summary>
+    /// At a step boundary with a logout pending: never in a fight (or fleeing, hunting, looting),
+    /// never under add-on control, never inside a dungeon in a player's sight. Unwatched, it
+    /// leaves on the spot; watched, it walks to its house, an inn, a bank or a hangout first.
+    /// True if it left now.
+    /// </summary>
+    private bool TryStartLogout(PlayerMobile bot)
+    {
+        if (InFight || IsControlled || bot.Map == null || bot.Map == Map.Internal)
+        {
+            return false;
+        }
+
+        var watched = PlayerSees(bot.Map, bot.Location);
+
+        if (!watched)
+        {
+            GoOffline(bot);
+            return true;
+        }
+
+        if (BotDungeons.SiteInside(bot.Map, bot.Location) != null || !TryLogoutPlace(bot, out var place, out var range, out var what))
+        {
+            return false; // Plays on; tried again at the next step boundary.
+        }
+
+        AbortPlan();
+        _plan.Enqueue(BotStep.WalkTo($"heading to {what} to log out", bot.Map, place, range));
+        _plan.Enqueue(BotStep.Do("logging out", GoOffline));
+        _logoutWalk = true;
+        _logoutWhat = what;
+        Watch?.Add($"rhythm: watched, walking to {what} at {place} to log out");
+        logger.Information("Shardfolk: {Name} is seen by a player; walking to {What} at {Place} on {Map} to log out", Profile.Name, what, place, bot.Map);
+        return false;
+    }
+
+    /// <summary>Where a watched bot goes to log out: its own house, else an inn, else the nearest banker, else the nearest Hangout.</summary>
+    private bool TryLogoutPlace(PlayerMobile bot, out Point3D place, out int range, out string what)
+    {
+        var map = bot.Map;
+        range = 1;
+
+        if (Multis.BaseHouse.GetHouses(bot) is { Count: > 0 } houses &&
+            houses[0].Sign is { Deleted: false } sign && sign.Map == map && BotEconomy.Distance(bot.Location, sign.Location) <= LogoutPlaceRange)
+        {
+            place = sign.Location;
+            range = 2;
+            what = "its house";
+            return true;
+        }
+
+        if (BotRhythm.TryNearestInn(map, bot.Location, out var inn) && BotPopulator.TryFindSpot(map, inn.X, inn.Y, inn.Z, 3, out place, bot))
+        {
+            what = "the inn";
+            return true;
+        }
+
+        if (BotEconomy.FindBanker(map, bot.Location, LogoutPlaceRange) is { } banker)
+        {
+            place = banker.Location;
+            range = 2;
+            what = "the bank";
+            return true;
+        }
+
+        Waypoint best = null;
+        var bestDist = int.MaxValue;
+
+        foreach (var w in BotWaypoints.All)
+        {
+            if (w.Kind == "Hangout" && w.AppliesTo(map))
+            {
+                var d = BotEconomy.Distance(bot.Location, w.Location);
+
+                if (d <= LogoutPlaceRange && d < bestDist)
+                {
+                    best = w;
+                    bestDist = d;
+                }
+            }
+        }
+
+        place = best?.Location ?? default;
+        range = 3;
+        what = string.IsNullOrEmpty(best?.Label) ? "a hangout" : best.Label;
+        return best != null;
+    }
+
+    /// <summary>Leaves the world like a logged-out player: the body waits on the internal map and this brain stops thinking.</summary>
+    internal void GoOffline(PlayerMobile bot)
+    {
+        var map = bot.Map;
+
+        if (map == null || map == Map.Internal)
+        {
+            return;
+        }
+
+        var at = bot.Location;
+        var walkedTo = _logoutWalk ? _logoutWhat : null;
+        AbortPlan();
+        bot.Combatant = null;
+        bot.Warmode = false;
+        bot.LogoutLocation = at;
+        bot.LogoutMap = map;
+        bot.Internalize();
+
+        Profile.Online = false;
+        Profile.LogoutX = at.X;
+        Profile.LogoutY = at.Y;
+        Profile.LogoutZ = at.Z;
+        Profile.LogoutMap = map.Name;
+        LogoutPending = false;
+        Activity = "offline";
+        _timer.Cancel();
+
+        BotStats.Add(BotStat.RhythmLogout);
+        BotManager.SaveProfiles();
+        Watch?.Add($"rhythm: logged out at {at} on {map}");
+
+        // Only after a walk: an unseen bot leaves on the spot, and those are too many to log.
+        if (walkedTo != null)
+        {
+            logger.Information("Shardfolk: {Name} reached {What} and logged out at {Location} on {Map}", Profile.Name, walkedTo, at, map);
+        }
+    }
+
+    /// <summary>
+    /// Comes back where it logged out, unless a player can see that spot (or stands on it):
+    /// then it waits, and the rhythm tries again. A spot that no longer fits it (a house built
+    /// there) gives the nearest free tile. True if it is back.
+    /// </summary>
+    internal bool TryLogin()
+    {
+        if (Profile.Online || Body is not { Deleted: false } bot)
+        {
+            return false;
+        }
+
+        var map = bot.LogoutMap ?? (Profile.LogoutMap != null ? BotPopulator.ParseMap(Profile.LogoutMap) : null);
+        var at = bot.LogoutMap != null ? bot.LogoutLocation : new Point3D(Profile.LogoutX, Profile.LogoutY, Profile.LogoutZ);
+
+        if (map == null || map == Map.Internal)
+        {
+            map = BotPopulator.ParseMap(Profile.HomeMap);
+            at = Home;
+        }
+
+        if (PlayerSees(map, at))
+        {
+            return false;
+        }
+
+        if (!map.CanFit(at.X, at.Y, at.Z, 16, false, false) && BotPopulator.TryFindNearestSpot(map, at, 8, out var free, bot))
+        {
+            at = free;
+        }
+
+        bot.MoveToWorld(at, map);
+        Profile.Online = true;
+        Activity = "standing around";
+        Start(Utility.Random(Math.Max(1, BotConfig.ThinkIntervalMs)));
+
+        if (BotConfig.ResumeSpreadSeconds > 0)
+        {
+            ResumeAfter(Utility.Random(BotConfig.ResumeSpreadSeconds * 1000));
+        }
+
+        BotStats.Add(BotStat.RhythmLogin);
+        BotManager.SaveProfiles();
+        Watch?.Add($"rhythm: logged in at {at} on {map}");
+        return true;
+    }
+
+    /// <summary>Start-up for a bot saved offline: the body waits on the internal map, no think timer.</summary>
+    internal void StartOffline(PlayerMobile bot)
+    {
+        if (bot.Map != null && bot.Map != Map.Internal)
+        {
+            bot.LogoutLocation = bot.Location;
+            bot.LogoutMap = bot.Map;
+            bot.Internalize();
+        }
+
+        Activity = "offline";
     }
 
     // ---- The think loop -----------------------------------------------------------
@@ -582,6 +804,11 @@ public sealed class BotBrain
 
     private void RunPlan(PlayerMobile bot)
     {
+        if (_current == null && LogoutPending && !_logoutWalk && TryStartLogout(bot))
+        {
+            return;
+        }
+
         if (_current == null)
         {
             if (_plan.Count == 0)
@@ -887,6 +1114,7 @@ public sealed class BotBrain
         _current = null;
         _travelDoneAt = 0;
         _idleAnchored = false;
+        _logoutWalk = false;
         ResetWalk();
         BotSpots.Release(Profile.Serial);
     }
@@ -3218,13 +3446,23 @@ public sealed class BotBrain
             FaceToward(bot, speaker);
         }
 
-        // Capture plain strings NOW, on the game thread. The LLM call must not read game state.
-        var system = BuildSystemPrompt(bot);
         var user = $"{speaker.Name} says: {text}";
         var botSerial = bot.Serial;
         var speakerSerial = speaker.Serial;
 
-        BotLlm.RequestReply(system, user, reply => DeliverReply(botSerial, speakerSerial, text, reply));
+        // "Where is Minoc bank?": an instant answer from what the bot knows, no LLM.
+        if (BotWhere.TryAnswer(speaker, text, out var where))
+        {
+            BotStats.Add(BotStat.WhereAnswered);
+            Say(bot, speakerSerial, user, where, false);
+            return;
+        }
+
+        // Capture plain strings NOW, on the game thread. The LLM call must not read game state.
+        var system = BuildSystemPrompt(bot);
+        var history = BotChatHistory.Get(botSerial.Value, speakerSerial.Value, Core.TickCount);
+
+        BotLlm.RequestReply(system, history, user, reply => DeliverReply(botSerial, speakerSerial, text, reply));
     }
 
     /// <summary>A canned line that fits what <paramref name="heard"/> is about.</summary>
@@ -3271,7 +3509,18 @@ public sealed class BotBrain
             reply = CannedReply(heard);
         }
 
+        var speaker = World.FindMobile(speakerSerial);
+        Say(bot, speakerSerial, speaker != null ? $"{speaker.Name} says: {heard}" : heard, reply, canned);
+    }
+
+    /// <summary>
+    /// Says <paramref name="reply"/> after a typing delay, keeps the exchange in the chat history
+    /// (so a follow-up question makes sense) and a short memory note.
+    /// </summary>
+    private void Say(PlayerMobile bot, Serial speakerSerial, string heard, string reply, bool canned)
+    {
         Watch?.Add($"says{(canned ? " (canned)" : "")}: {reply}");
+        BotChatHistory.Add(bot.Serial.Value, speakerSerial.Value, heard, reply, Core.TickCount);
 
         // Fake typing time so the answer isn't instant.
         var delay = TimeSpan.FromMilliseconds(Math.Min(reply.Length * BotConfig.TypingMsPerChar, 6000));
@@ -3293,31 +3542,69 @@ public sealed class BotBrain
         }
     }
 
+    // How far a bot looks for a named waypoint to say it is near (the prompt's context line).
+    private const int PromptWaypointRange = 60;
+
     /// <summary>
-    /// The system prompt is where realism is made. Add anything that helps the model stay
-    /// in character: time of day, weather, who is standing nearby, how much gold it has,
-    /// what it just bought. Keep it short - small local models get confused by long
-    /// prompts, and shorter prompts are faster.
+    /// The system prompt (BotPrompt): the world note and rules, its persona and trade, then one
+    /// context line (time of day on the rhythm clock, place and nearest named waypoint, what it
+    /// is doing, one thing it sells and one it wants, its latest death) and its memory notes.
+    /// Game thread: everything is captured as plain strings here.
     /// </summary>
     private string BuildSystemPrompt(PlayerMobile bot)
     {
-        var sb = new StringBuilder(); // OK here: this is cold-path, not per-tick game code.
-
-        sb.Append("You are ").Append(Profile.Name).Append(", a player in the online game Ultima Online. ");
-        sb.Append(Profile.Persona).Append(' ');
-        sb.Append("Your trade is ").Append(BotCrafting.JobLabel(Profile)).Append(". ");
-        sb.Append("Right now you are at ").Append(bot.Region?.Name ?? "an unknown place");
-        sb.Append(" and you are ").Append(Activity).Append(". ");
-
-        if (Profile.Memory.Count > 0)
+        var parts = new BotPrompt.Parts
         {
-            sb.Append("Things you remember: ").Append(string.Join(" ", Profile.Memory)).Append(' ');
+            WorldNote = BotConfig.LlmWorldNote,
+            Name = Profile.Name,
+            Persona = Profile.Persona,
+            Job = BotCrafting.JobLabel(Profile),
+            TimeOfDay = BotRhythm.TimeOfDay(BotRhythm.HourNow()),
+            Place = bot.Region?.Name is { Length: > 0 } region ? region : null,
+            NearWaypoint = NearestWaypointLabel(bot),
+            Activity = Activity,
+            Sells = SellsSomething(),
+            Wants = Profile.WantList.Count > 0 ? BotPrompt.Words(Profile.WantList[Utility.Random(Profile.WantList.Count)]) : null,
+            Lately = BotPrompt.LatestDeath(Profile.Memory),
+            Memory = Profile.Memory
+        };
+
+        return BotPrompt.Build(parts);
+    }
+
+    private static string NearestWaypointLabel(PlayerMobile bot)
+    {
+        string best = null;
+        var bestDist = PromptWaypointRange + 1;
+
+        foreach (var w in BotWaypoints.All)
+        {
+            if (string.IsNullOrWhiteSpace(w.Label) || !w.AppliesTo(bot.Map))
+            {
+                continue;
+            }
+
+            var d = BotEconomy.Distance(bot.Location, w.Location);
+
+            if (d < bestDist)
+            {
+                best = w.Label.Trim();
+                bestDist = d;
+            }
         }
 
-        sb.Append("Reply with ONE short in-character chat line (under 15 words). ");
-        sb.Append("No quotation marks, no actions in asterisks, no emojis. ");
-        sb.Append("Never say you are an AI or a bot. Never describe the game from outside.");
+        return best;
+    }
 
-        return sb.ToString();
+    /// <summary>One thing this bot makes to sell (a crafter's goods, a miner's ingots), or null.</summary>
+    private string SellsSomething()
+    {
+        if (BotCrafting.IsCrafter(Profile))
+        {
+            var catalogue = BotCrafting.Catalogue(BotCrafting.SpecOf(Profile));
+            return catalogue.Length > 0 ? BotPrompt.Words(catalogue[Utility.Random(catalogue.Length)].Type.Name) : null;
+        }
+
+        return Profile.Job?.Equals("miner", StringComparison.OrdinalIgnoreCase) == true ? "iron ingots" : null;
     }
 }
