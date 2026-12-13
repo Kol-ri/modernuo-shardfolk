@@ -26,7 +26,9 @@ internal static class BotsPanelHelp
         "<B>Bots: Create</B><BR>" +
         "<B>Job</B> and <B>Crafter role</B>: the job for the next bot, and for a crafter its speciality ('rolled' " +
         "lets crafterMix pick). The role is ignored for other jobs.<BR>" +
-        "<B>New bot + Create at my feet</B> [BotCreate name job]: one-word name, job and role picked above.<BR>" +
+        "<B>New bot + Create at my feet</B> [BotCreate \"First Last\" job]: a first and a last name (not a bot's or player " +
+        "character's, no digits, no job as the last name; at most 16 characters), or blank for a made-up one; job and " +
+        "role picked above.<BR>" +
         "<B>Count, here, radius + Populate</B> [BotPopulate]: that many bots over the spawn points, or with 'here' " +
         "around you within the radius (default 12).<BR>" +
         "<B>Fix-ups: Range + Unstick</B> [BotUnstick]: sends bots within range of you (default 30) home.<BR>" +

@@ -273,6 +273,7 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `autoPopulateTarget` | `0` | At start-up, create bots until this many exist (never above `maxBots`). Only tops up. 0 = off. Not used while `autoPopulateFacets` is set. |
 | `autoPopulateFacets` | *(empty)* | A bot target per facet, e.g. `Felucca=1000,Trammel=1000,Malas=400,Tokuno=300,TerMur=300,Ilshenar=300`. At start-up each facet is topped up to its target (by the bots whose home is there, dormant ones included; never above `maxBots` or `maxActive`), and each bot `[BotPopulate` makes (without `here`) goes to the facet furthest below its target. A facet must be in `facets` and have spawn points; others are skipped with a warning. Empty = `autoPopulateTarget`, with bots spread over all spawn points. |
 | `maxActive` | `0` | Only this many bots get a brain; the rest stay hidden and idle until the cap is raised. For a test shard. 0 = no cap. |
+| `fixBotNames` | `true` | At start-up, renames bots whose name has a digit, has a job or trade as last name, fails ModernUO's player-name check (over 16 characters with the space, a filtered word), is a real player character's, or repeats another bot's (the lowest serial keeps it). See "Bot names". Off: names are left as they are. |
 | `devCommands` | `false` | Registers test-only GM commands (`[GoBot`, `[BotChatTest`). |
 | `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to Felucca and Trammel only, if listed here. The first one is also the fallback facet wherever a bot, spawn point or profile has none of its own. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
@@ -371,10 +372,33 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `dangerDeaths` | `3` | This many bot deaths at one waypoint within `dangerWindowMinutes` mark it dangerous for every bot for that long. 0 = off. |
 | `dangerWindowMinutes` | `60` | The window for `dangerDeaths`, and how long the mark lasts. |
 
+### Bot names
+
+Every new bot gets a first and a last name, unique among bots and real player characters
+(case-insensitive), with no digits. The last name is descriptive (Ironhand, Fleetfoot), never a
+job or trade: a job, speciality or trade word, or one ending in smith, maker or monger, is
+refused. Fletcher, Cooper and Wainwright are allowed. Every name passes ModernUO's own
+character-creation check (`NameVerification.ValidatePlayerName`: at most 16 characters with the
+space, letters only, its word filter). Names come from 110 first names per gender and
+112 last names (about 23,800 combinations within 16 characters); past those, one-word compound last names (Iron +
+hand). When every name is taken, `[BotPopulate` stops and logs a warning instead of numbering
+names.
+
+At start-up (`fixBotNames`, on by default) bots whose name breaks these rules are renamed:
+digits, a job as last name, a name ModernUO would refuse, a player character's name, or a name
+another bot with a lower serial already has. A renamed bot keeps its first name where it is a real
+one ("Freya Fleetfoot" becomes "Freya Holt", "Nolan27" becomes "Nolan Vale"). The maker's
+mark on its own goods in pack and bank follows the new name, and memory notes that named it by an
+old name of its own are updated. The log says `Shardfolk: renamed N bots (digits X, job surnames
+Y, duplicates Z, ...)` and the renames are appended to `Data/Shardfolk/renames-<yyyy-MM-dd>.txt`
+(serial, old name, new name, reason). A second start renames nothing. Existing one-word names
+that break no rule stay. Not touched: memory notes about another bot under a duplicate name
+(ambiguous), and goods a bot already sold, which keep the old maker's mark.
+
 ### Jobs
 
 A new bot gets a job at random, weighted as below (jobs in `disabledJobs` are skipped);
-existing bots keep theirs. `[BotCreate <name> <job>` picks one.
+existing bots keep theirs. `[BotCreate "First Last" <job>` picks one.
 
 | Job | Weight | Main skills (±10) | What it does |
 |---|---|---|---|
@@ -452,7 +476,7 @@ trades whose tool an NPC within `maxWorkDistance` of its home, and reachable fro
 sells, where the facet has a road graph (a crafter could never work at the others; fletcher's
 tools, for one, are sold only by Bowyers). Blacksmith is always open,
 and takes the whole weight where nothing else is. The job is still `crafter`; `[BotList` and the `[Bots` panel show it as "crafter (tailor)", and
-`[BotCreate <name> crafter <speciality>` or the panel's "Crafter as" picker choose one.
+`[BotCreate "First Last" crafter <speciality>` or the panel's "Crafter as" picker choose one.
 
 | Speciality | Main skill | Side skills (about 15 lower, at least 30) | Str | Dex | Int | Materials | Tool | Works at | Short of materials |
 |---|---|---|---|---|---|---|---|---|---|
@@ -1089,7 +1113,7 @@ levels", Upgrades).
 | `[BotLootTest <bot name> [creature type]` | GameMaster | Spawns a creature (an orc unless a type is given) carrying 100 gold next to the bot, sets it on the bot and starts `[BotWatch` on it, to watch the bot fight, win and loot (or flee). Only with `devCommands`. |
 | `[GoBot [name]` | GameMaster | Teleports you to the named bot (the nearest one if several share the name), or with no name to the nearest active bot. Only with `devCommands`. |
 | `[BotChatTest` | GameMaster | Checks which chat lines name which bot (see "Chat") against fixed cases and prints pass/fail for each. Only with `devCommands`. |
-| `[BotCreate <name> [job] [speciality]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. A crafter takes a speciality (blacksmith, tailor, carpenter, tinker, bowyer); without one it is rolled by `crafterMix`. Names are one word; an unknown job or speciality is refused, with the list. |
+| `[BotCreate ["First Last" \| random] [job] [speciality]` | GameMaster | Creates a bot at your feet. No job = the first job not in `disabledJobs`. A crafter takes a speciality (blacksmith, tailor, carpenter, tinker, bowyer); without one it is rolled by `crafterMix`. The name is a first and a last name in quotes (`[BotCreate "Hank Ironhand" crafter`), following "Bot names": a name in use by a bot or player character, with digits, with a job as last name, or one word is refused. No name, `random`, or a job first makes one up. An unknown job or speciality is refused, with the list. |
 | `[BotPopulate <count> [here [radius]]` | GameMaster | Creates many bots over the spawn points (by facet target if `autoPopulateFacets` is set), or around you. |
 | `[BotDelete <name>` | GameMaster | Deletes a bot and its body. A running bot whose body is deleted another way (`[remove`, `[Delete`) is removed the same way at its next think, and the log says so. |
 | `[BotUnstick [range]` | GameMaster | Sends bots near you home. |
@@ -1138,9 +1162,10 @@ type or pick on one tab is kept while you look at the other.
 
 **Create**
 
-- **Job** and **Crafter role** + **New bot** + **Create at my feet**: `[BotCreate <name> <job>
+- **Job** and **Crafter role** + **New bot** + **Create at my feet**: `[BotCreate "First Last" <job>
   [speciality]`. The role is used only for crafters; "rolled" leaves the speciality to
-  `crafterMix`. The name is one word.
+  `crafterMix`. The name is a first and a last name, checked as `[BotCreate` checks it; blank
+  makes one up.
 - **Count, here, radius + Populate**: `[BotPopulate <count> [here [radius]]`.
 - **Fix-ups**: **Range + Unstick** (`[BotUnstick [range]`), and **Re-dress all bots** (GameMaster):
   `[BotOutfit all` (asks first, with the count): each bot when no player can see it, free, for its

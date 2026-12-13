@@ -39,7 +39,7 @@ public static class BotChat
 
     // First names that are also ordinary English words ("I will go" must not call Will). Such a
     // name only counts when the line is addressed to it (see IsAddressed). Includes the common
-    // words among BotPopulator's MaleNames/FemaleNames; a shard's own bots may have others.
+    // words among BotNames' MaleFirst/FemaleFirst; a shard's own bots may have others.
     // Read-only after construction, so lookups are safe from any thread.
     private static readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> PlainWordNames =
         new HashSet<string>(
@@ -50,10 +50,14 @@ public static class BotChat
                 "rowan", "sable", "finn", "brant", "amber", "angel", "autumn", "summer", "bell",
                 "brook", "cliff", "crystal", "daisy", "dean", "drew", "earl", "gale", "glen",
                 "heather", "iris", "jade", "lily", "max", "miles", "nick", "olive", "pearl",
-                "penny", "sage", "sandy", "skip", "sky", "stone", "violet", "wade", "warren"
+                "penny", "sage", "sandy", "skip", "sky", "stone", "violet", "wade", "warren", "briar",
+                "fern", "hazel", "merle", "zinnia", "bryony", "piers"
             ],
             StringComparer.OrdinalIgnoreCase
         ).GetAlternateLookup<ReadOnlySpan<char>>();
+
+    /// <summary>True if <paramref name="firstName"/> is also an ordinary word, so it names a bot only when addressed.</summary>
+    internal static bool IsPlainWordName(string firstName) => PlainWordNames.Contains(firstName);
 
     /// <summary>
     /// True if <paramref name="botName"/>, or its first name (up to the first space), is in

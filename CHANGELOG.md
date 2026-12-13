@@ -6,6 +6,24 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Unique bot names. Every new bot gets a first and a last name, unique among bots and real
+  player characters, never numbered (no more Hank2): 110 first names per gender and 112
+  descriptive last names, then one-word compounds (Iron + hand). A last name is never a job or
+  trade (a job or trade word, or one ending in smith, maker or monger); Fletcher, Cooper and
+  Wainwright are kept. Every name passes ModernUO's own player-name check (at most 16
+  characters with the space). At start-up, bots with a digit, a job last name, a name ModernUO
+  would refuse, a player character's name, or another bot's name (the lowest serial keeps it)
+  are renamed, keeping a real first name; their maker's marks and memory notes follow. The log
+  says "Shardfolk: renamed N bots (...)" and the renames go to
+  `Data/Shardfolk/renames-<date>.txt`. New setting `fixBotNames` (default `true`) turns the
+  clean-up off: a new setting in a patch release, as in v1.4.1, because it only switches off a fix.
+- `[BotCreate` takes a quoted first and last name (`[BotCreate "Hank Ironhand" crafter`) and
+  refuses a one-word name, a name in use by a bot or player character, digits, or a job last
+  name; no name, `random`, or a job first makes one up. The `[Bots` panel's New bot box takes a
+  first and last name, or blank for a made-up one. Existing unique one-word bots stay.
+- Fix: a party order naming a companion by full name goes to that companion, even when an
+  earlier companion shares its first name. `[GoBot "First Last"` accepts quotes.
+
 ## v2.4.4 (2026-12-09)
 
 - Fix: a bot that finds its hangout and the next one full now always strolls to a free tile of

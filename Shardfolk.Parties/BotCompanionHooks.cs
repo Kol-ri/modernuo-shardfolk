@@ -216,27 +216,48 @@ public static class BotCompanionHooks
         return false;
     }
 
+    // Full names across all companions first: with "Hank Holt" and "Hank Ironhand", "Hank Ironhand
+    // attack" is for Hank Ironhand, not the first Hank in the list.
     private static bool FindNamed(List<BotCompanion> companions, string text, out BotCompanion named, out string rest)
     {
-        foreach (var c in companions)
+        var names = new string[companions.Count];
+
+        for (var i = 0; i < names.Length; i++)
         {
-            var bot = c.Body;
+            names[i] = companions[i].Body?.Name;
+        }
 
-            if (bot == null)
-            {
-                continue;
-            }
+        var index = MatchName(names, text, out rest);
+        named = index >= 0 ? companions[index] : null;
+        return named != null;
+    }
 
-            if (StartsWithWord(text, bot.Name, out rest) || StartsWithWord(text, BotCompanion.FirstName(bot), out rest))
+    /// <summary>Which of <paramref name="names"/> starts the order (full names first, then first names), or -1; <paramref name="rest"/> is the order after it.</summary>
+    internal static int MatchName(string[] names, string text, out string rest)
+    {
+        for (var pass = 0; pass < 2; pass++)
+        {
+            for (var i = 0; i < names.Length; i++)
             {
-                named = c;
-                return true;
+                var name = names[i];
+
+                if (string.IsNullOrEmpty(name))
+                {
+                    continue;
+                }
+
+                var space = name.IndexOf(' ');
+                var word = pass == 0 ? name : space > 0 ? name[..space] : name;
+
+                if (StartsWithWord(text, word, out rest))
+                {
+                    return i;
+                }
             }
         }
 
-        named = null;
         rest = null;
-        return false;
+        return -1;
     }
 }
 

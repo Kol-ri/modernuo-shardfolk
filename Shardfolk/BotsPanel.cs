@@ -605,8 +605,8 @@ public sealed class BotsPanel : DynamicGump
         var yRow = ySpec + (BotCrafting.Specs.Length + PickColumns) / PickColumns * 20 + 7;
 
         Label(ref b, X0, yRow, "New bot");
-        TextField(ref b, X0 + 55, yRow, 100, NameEntry, _state.Name);
-        Button(ref b, X0 + 165, yRow - 2, Create, "Create at my feet");
+        TextField(ref b, X0 + 55, yRow, 140, NameEntry, _state.Name);
+        Button(ref b, X0 + 205, yRow - 2, Create, "Create at my feet");
         yRow += 30;
 
         Label(ref b, X0, yRow, "Count");
@@ -1442,10 +1442,10 @@ public sealed class BotsPanel : DynamicGump
                 }
             case Create:
                 {
-                    if (TryWord(s.Name, "bot name", out var name))
+                    if (TryBotName(s.Name, out var name))
                     {
                         var spec = s.Job.Equals("crafter", StringComparison.OrdinalIgnoreCase) && s.Speciality.Length > 0 ? " " + s.Speciality : "";
-                        Run(from, $"BotCreate {name} {s.Job}{spec}");
+                        Run(from, $"BotCreate \"{name}\" {s.Job}{spec}");
                         ClearBotBoxes();
                     }
 
@@ -1755,6 +1755,37 @@ public sealed class BotsPanel : DynamicGump
     {
         _state.Name = _state.Count = _state.Radius = _state.Range = "";
         _state.Here = false;
+    }
+
+    /// <summary>
+    /// The New bot box: blank means a made-up name ("random"); otherwise a first and a last name,
+    /// checked as [BotCreate checks it (in use by a bot or player character, digits, job last name).
+    /// </summary>
+    private bool TryBotName(string text, out string name)
+    {
+        name = text.Trim();
+
+        if (name.Length == 0)
+        {
+            name = "random";
+            return true;
+        }
+
+        if (name.Contains('"'))
+        {
+            _state.Say(RedHue, "The bot name must be without quotes.");
+            return false;
+        }
+
+        var problem = BotNames.CheckNewName(name, BotNames.PlayerCharacterNames());
+
+        if (problem != BotNames.NameProblem.None)
+        {
+            _state.Say(RedHue, BotNames.Explain(problem, name));
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>A one-word argument, as the commands read one: no spaces (they would split it) and no quotes.</summary>
