@@ -16,7 +16,8 @@ internal static class BotsPanelHelp
 
     private const string Overview =
         "<B>Overview</B><BR>" +
-        "Bots active and dormant (over maxActive), and the maxBots and maxActive settings. Bots per home facet " +
+        "Bots active and dormant (over maxActive), and the maxBots and maxActive settings. Daily rhythm on or off, " +
+        "bots online and offline, and the online share it aims for now. Bots per home facet " +
         "against the autoPopulateFacets target. Players online, and Paused: yes when pauseWhenEmpty is on and no " +
         "one is online. LLM chat state and any back-off. Think time over the last minute. The last bots.json write " +
         "at a world save, and changes still waiting for the next save. A red line means bots.json is read-only." +
@@ -44,13 +45,13 @@ internal static class BotsPanelHelp
         "<B>Target a bot</B>: click a bot to open its page.<BR>" +
         "<B>Rows</B>: Open (the bot's page), Go (to the bot), Watch (record its decisions; one bot at a time), " +
         "Del (deletes it; asks first). Job shows a crafter's speciality. Doing is Walking, Working, Travelling, " +
-        "Chatting, Fighting, Waiting or Dead.<BR>" +
+        "Chatting, Fighting, Waiting, Dead or Offline (logged out by the daily rhythm; Facet is where it logged out).<BR>" +
         "The arrows at the bottom page through the list; the green line counts the bots shown by the filter " +
         "against all running bots." + Common;
 
     private const string Bot =
         "<B>One bot</B><BR>" +
-        "Where it is, its home, what it is doing, add-on state, persona, and its outfit (level, rolled level and " +
+        "Where it is (or, offline, where it logged out), its home, what it is doing, add-on state, persona, and its outfit (level, rolled level and " +
         "main skill, pieces it still wants to buy). Go, Watch, Watch off, Log to journal [BotWatch], Delete (asks " +
         "first). <B>Re-dress</B> [BotOutfit name]: dresses it now for its job and its current skills and Str, " +
         "free: any upgrade pieces it was saving for are given too and its wanted list is cleared; lowered skills " +
@@ -103,6 +104,15 @@ internal static class BotsPanelHelp
     private const string Admin =
         "<B>Admin</B> (Administrators only)<BR>" +
         "<B>LLM</B> [BotLlm on|off]: turns LLM chat on or off until restart. Turning it on also ends a back-off.<BR>" +
+        "<B>LLM settings</B>: the LLM connection (enabled, base URL, model, API key, max tokens, timeout, max " +
+        "concurrent). Owners edit them; Administrators see them read-only, the key hidden. <B>Save</B> checks them " +
+        "(an http or https URL with no spaces, numbers in range), copies modernuo.json to Backups/Shardfolk (the last " +
+        "5 are kept), writes the changed settings to modernuo.json and uses them at once: requests already running " +
+        "finish on the old ones, and a back-off ends. Saving rewrites modernuo.json: hand edits made while the server " +
+        "runs are lost. API key: empty keeps it, - clears it; it is stored in plain text. Every change is logged " +
+        "(who, old and new values, never the key). <B>Test</B>: one tiny request on the values typed in the form, before " +
+        "saving (a throw-away client; nothing is saved or applied); OK with the reply time, or the error, shows at " +
+        "the top. Administrators test the saved settings. <B>Save</B> shows the backup's full path.<BR>" +
         "<B>Delete every bot on my facet</B> [BotDeleteFacet confirm]: active and dormant (asks first, with the " +
         "count; nothing happens if you change facet meanwhile).<BR>" +
         "<B>Facet + Retire</B> [BotRetireFacet]: deletes the facet's bots, waypoints and spawn points (asks first, " +

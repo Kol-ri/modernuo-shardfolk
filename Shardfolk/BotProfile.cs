@@ -115,6 +115,23 @@ public class BotProfile
     /// ticks). Expired entries are dropped when next read; older profiles load with none.</summary>
     public List<string> Dangers { get; set; } = new();
 
+    // ---- Daily rhythm (BotRhythm) -----------------------------------------------------
+
+    /// <summary>When this bot plays (BotRhythm: "early", "evening", "night"); null until first assigned.</summary>
+    public string PlayStyle { get; set; }
+
+    /// <summary>False while logged out by the daily rhythm: the body waits on the internal map.</summary>
+    public bool Online { get; set; } = true;
+
+    /// <summary>Where it logged out (the body's LogoutLocation and LogoutMap, also kept here).</summary>
+    public int LogoutX { get; set; }
+
+    public int LogoutY { get; set; }
+
+    public int LogoutZ { get; set; }
+
+    public string LogoutMap { get; set; }
+
     public void Remember(string note)
     {
         Memory.Add(note);
@@ -164,6 +181,12 @@ public class BotProfile
         Refill(copy.OutfitWanted ??= new List<string>(), OutfitWanted);
         Refill(copy.WantList ??= new List<string>(), WantList);
         Refill(copy.Memory ??= new List<string>(), Memory);
+        copy.PlayStyle = PlayStyle;
+        copy.Online = Online;
+        copy.LogoutX = LogoutX;
+        copy.LogoutY = LogoutY;
+        copy.LogoutZ = LogoutZ;
+        copy.LogoutMap = LogoutMap;
         Refill(copy.Dangers ??= new List<string>(), Dangers);
     }
 

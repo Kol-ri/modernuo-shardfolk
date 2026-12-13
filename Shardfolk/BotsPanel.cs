@@ -86,6 +86,16 @@ public sealed class BotsPanelState
     public string WpFilterKind = "";
     public string WpFilterFacet = "";
 
+    // Admin page, LLM settings view (Owner edits; the key box always starts empty).
+    public bool LlmSettings;
+    public bool LlmOn;
+    public string LlmUrl = "";
+    public string LlmModel = "";
+    public string LlmKey = "";
+    public string LlmTokens = "";
+    public string LlmTimeout = "";
+    public string LlmConcurrent = "";
+
     public List<(int Hue, string Text)> Result = new();
     public int ResultTotal;
 
@@ -208,6 +218,10 @@ public sealed class BotsPanel : DynamicGump
     private const int FacetResetPreview = 74;
     private const int FacetReset = 75;
     private const int RedressAll = 76;
+    private const int LlmSettingsOpen = 77;
+    private const int LlmBack = 78;
+    private const int LlmSave = 79;
+    private const int LlmTest = 80;
     private const int BotRowBase = 100; // + row * 4 + (0 open, 1 go, 2 watch, 3 delete)
     private const int WpRowBase = 200;  // + row
     private const int WpGoBase = 220;   // + row
@@ -221,6 +235,7 @@ public sealed class BotsPanel : DynamicGump
     private const int FacetRadio = 1200;
     private const int HereBox = 1300;
     private const int ThisFacetBox = 1301;
+    private const int LlmEnabledBox = 1302;
     private const int SpecRadio = 1400; // + 1 + index in BotCrafting.Specs; + 0 = rolled
 
     // Text entries
@@ -236,6 +251,7 @@ public sealed class BotsPanel : DynamicGump
     private const int TownRadiusEntry = 10;
     private const int WpFilterKindEntry = 11;
     private const int WpFilterFacetEntry = 12;
+    private const int LlmUrlEntry = 13; // + row: url, model, key, tokens, timeout, concurrent
 
     private readonly Mobile _owner;
     private readonly BotsPanelState _state;
@@ -249,6 +265,7 @@ public sealed class BotsPanel : DynamicGump
     // was not drawn reads as off. The shared state may have changed since this gump was drawn.
     private BotsPanelPage _drawnPage;
     private bool _drawnHelp;
+    private bool _drawnLlmEdit;
     private BotsPanelTab _drawnBotsTab;
     private bool _drawnSpawns;
 
@@ -392,10 +409,10 @@ public sealed class BotsPanel : DynamicGump
         b.AddLabel(x + 33, y + 2, LabelHue, text);
     }
 
-    private static void TextField(ref DynamicGumpBuilder b, int x, int y, int width, int entryId, string text)
+    private static void TextField(ref DynamicGumpBuilder b, int x, int y, int width, int entryId, string text, int limit = 40)
     {
         b.AddBackground(x - 2, y - 2, width + 4, 24, 0x2486);
-        b.AddTextEntryLimited(x + 2, y + 1, width - 4, 20, 0, entryId, text, 40);
+        b.AddTextEntryLimited(x + 2, y + 1, width - 4, 20, 0, entryId, text, limit);
     }
 
     private static void Label(ref DynamicGumpBuilder b, int x, int y, ReadOnlySpan<char> text) =>
@@ -410,6 +427,13 @@ public sealed class BotsPanel : DynamicGump
         b.AddLabelCropped(
             X0, y, ContentWidth, 18, LabelHue,
             $"Bots: {BotManager.BotCount} active, {dormant} dormant; maxBots {BotConfig.MaxBots}, maxActive {BotConfig.MaxActiveBots}"
+        );
+        y += 22;
+
+        var (on, off) = BotRhythm.Totals();
+        b.AddLabelCropped(
+            X0, y, ContentWidth, 18, BotConfig.DailyRhythm ? GreenHue : LabelHue,
+            $"Daily rhythm: {(BotConfig.DailyRhythm ? "on" : "off")}; {on} online, {off} offline (share now {BotRhythm.SharePercentNow():F0}%)"
         );
         y += 22;
 
@@ -524,7 +548,7 @@ public sealed class BotsPanel : DynamicGump
         }
 
         return _state.FilterFacet.Length == 0 ||
-               body?.Map?.Name.StartsWith(_state.FilterFacet, StringComparison.OrdinalIgnoreCase) == true;
+               BotManager.EffectiveMap(body)?.Name.StartsWith(_state.FilterFacet, StringComparison.OrdinalIgnoreCase) == true;
     }
 
     /// <summary>One word for the list: paused bots and add-on control count as Waiting unless fighting.</summary>
@@ -534,6 +558,7 @@ public sealed class BotsPanel : DynamicGump
 
         return activity switch
         {
+            BotActivity.Offline                      => "Offline",
             BotActivity.Dead                         => "Dead",
             _ when body?.Combatant != null           => "Fighting",
             BotActivity.FastTravel                   => "Travelling",
@@ -667,7 +692,7 @@ public sealed class BotsPanel : DynamicGump
 
                 if (body != null)
                 {
-                    b.AddLabelCropped(X0 + ColFacet, y + 1, ColDoing - ColFacet - 5, 18, LabelHue, $"{body.Map}");
+                    b.AddLabelCropped(X0 + ColFacet, y + 1, ColDoing - ColFacet - 5, 18, LabelHue, $"{BotManager.EffectiveMap(body)}");
                 }
 
                 b.AddLabelCropped(X0 + ColDoing, y + 1, ContentWidth - ColDoing, 18, LabelHue, Doing(brain, body));
@@ -711,7 +736,15 @@ public sealed class BotsPanel : DynamicGump
 
         if (body != null)
         {
-            b.AddLabel(X0, y, LabelHue, $"At {body.Location} on {body.Map}; home {brain.Home} on {p.HomeMap}");
+            if (p.Online)
+            {
+                b.AddLabel(X0, y, LabelHue, $"At {body.Location} on {body.Map}; home {brain.Home} on {p.HomeMap}");
+            }
+            else
+            {
+                b.AddLabel(X0, y, RedHue, $"Offline, left at {body.LogoutLocation} on {body.LogoutMap}; home {brain.Home} on {p.HomeMap}");
+            }
+
             y += 20;
         }
 
@@ -1159,7 +1192,14 @@ public sealed class BotsPanel : DynamicGump
 
     private void BuildAdmin(ref DynamicGumpBuilder b)
     {
+        if (_state.LlmSettings)
+        {
+            BuildLlmSettings(ref b);
+            return;
+        }
+
         Button(ref b, X0, 160, LlmToggle, "LLM");
+        Button(ref b, X0, 184, LlmSettingsOpen, "LLM settings");
         var backoff = BotLlm.BackoffSecondsLeft;
 
         if (!BotConfig.LlmEnabled)
@@ -1186,6 +1226,80 @@ public sealed class BotsPanel : DynamicGump
         Button(ref b, X0 + 300, 360, FacetReset, "Reset");
         Label(ref b, X0, 392, "Retire: deletes the facet's bots, waypoints and spawn points.");
         Label(ref b, X0, 410, "Reset: rebuilds waypoints and spawn points of a replaced map; bots are kept.");
+    }
+
+    // The LLM connection settings: Owners edit them, Administrators only see them (key masked).
+    private void BuildLlmSettings(ref DynamicGumpBuilder b)
+    {
+        var s = _state;
+        var owner = _owner.AccessLevel >= AccessLevel.Owner;
+        _drawnLlmEdit = owner;
+
+        Button(ref b, X0, 160, LlmBack, "Back");
+        b.AddLabel(X0 + 100, 162, GreenHue, owner ? "LLM settings (you can edit them)" : "LLM settings (read-only: changing them needs Owner)");
+
+        var rows = new[] { "Base URL", "Model", "API key", "Max tokens", "Timeout (s)", "Max concurrent" };
+        var y = 195;
+
+        if (owner)
+        {
+            b.AddCheckbox(X0, y, 210, 211, s.LlmOn, LlmEnabledBox);
+            Label(ref b, X0 + 25, y, "LLM chat enabled");
+            y += 28;
+
+            var values = new[] { s.LlmUrl, s.LlmModel, "", s.LlmTokens, s.LlmTimeout, s.LlmConcurrent };
+            var widths = new[] { 360, 200, 300, 60, 60, 60 };
+            var limits = new[] { BotLlmSettings.MaxUrlLength, BotLlmSettings.MaxModelLength, BotLlmSettings.MaxKeyLength, 5, 4, 3 };
+
+            for (var i = 0; i < rows.Length; i++)
+            {
+                Label(ref b, X0, y + 1, rows[i]);
+                TextField(ref b, X0 + 115, y, widths[i], LlmUrlEntry + i, values[i], limits[i]);
+
+                if (i == 2)
+                {
+                    b.AddLabelCropped(
+                        X0 + 425, y + 1, ContentWidth - 425, 18, LabelHue,
+                        $"{BotLlmSettings.MaskKey(BotConfig.LlmApiKey)}"
+                    );
+                }
+
+                y += 28;
+            }
+
+            Label(ref b, X0, y, "Key: empty keeps it, - clears it; stored in plain text in modernuo.json.");
+            y += 26;
+            Button(ref b, X0, y, LlmSave, "Save");
+
+            // The warning sits next to Save on two lines: one is wider than the column.
+            var cut = BotLlmSettings.SaveWarning.IndexOf("; ", StringComparison.Ordinal);
+            b.AddLabel(X0 + 90, y - 6, RedHue, BotLlmSettings.SaveWarning.AsSpan(0, cut + 1));
+            b.AddLabel(X0 + 90, y + 12, RedHue, BotLlmSettings.SaveWarning.AsSpan(cut + 2));
+            y += 34;
+        }
+        else
+        {
+            var c = BotLlmSettings.Current;
+            var values = new[]
+            {
+                c.BaseUrl, c.Model, BotLlmSettings.MaskKey(c.ApiKey), $"{c.MaxTokens}", $"{c.TimeoutSeconds}", $"{c.MaxConcurrent}"
+            };
+
+            b.AddLabel(X0, y, LabelHue, $"LLM chat enabled: {(c.Enabled ? "yes" : "no")}");
+            y += 24;
+
+            for (var i = 0; i < rows.Length; i++)
+            {
+                Label(ref b, X0, y, rows[i]);
+                b.AddLabelCropped(X0 + 115, y, ContentWidth - 115, 18, LabelHue, values[i]);
+                y += 24;
+            }
+
+            y += 10;
+        }
+
+        Button(ref b, X0, y, LlmTest, "Test");
+        Label(ref b, X0 + 90, y + 2, BotLlm.Testing ? "Testing..." : "One tiny request on the values above, before saving; nothing is saved.");
     }
 
     // ---- Response -----------------------------------------------------------------
@@ -1285,6 +1399,21 @@ public sealed class BotsPanel : DynamicGump
                         {
                             s.Kind = kinds[i];
                         }
+                    }
+
+                    break;
+                }
+            case BotsPanelPage.Admin when s.LlmSettings:
+                {
+                    if (_drawnLlmEdit)
+                    {
+                        s.LlmOn = info.IsSwitched(LlmEnabledBox);
+                        s.LlmUrl = Entry(info, LlmUrlEntry, s.LlmUrl);
+                        s.LlmModel = Entry(info, LlmUrlEntry + 1, s.LlmModel);
+                        s.LlmKey = Entry(info, LlmUrlEntry + 2, "");
+                        s.LlmTokens = Entry(info, LlmUrlEntry + 3, s.LlmTokens);
+                        s.LlmTimeout = Entry(info, LlmUrlEntry + 4, s.LlmTimeout);
+                        s.LlmConcurrent = Entry(info, LlmUrlEntry + 5, s.LlmConcurrent);
                     }
 
                     break;
@@ -1680,6 +1809,109 @@ public sealed class BotsPanel : DynamicGump
             case ChatTest when BotConfig.DevCommands:
                 {
                     Run(from, "BotChatTest");
+                    return true;
+                }
+            case LlmSettingsOpen when admin:
+                {
+                    var c = BotLlmSettings.Current;
+                    s.LlmSettings = true;
+                    s.LlmOn = c.Enabled;
+                    s.LlmUrl = c.BaseUrl;
+                    s.LlmModel = c.Model;
+                    s.LlmKey = "";
+                    s.LlmTokens = $"{c.MaxTokens}";
+                    s.LlmTimeout = $"{c.TimeoutSeconds}";
+                    s.LlmConcurrent = $"{c.MaxConcurrent}";
+                    return true;
+                }
+            case LlmBack:
+                {
+                    s.LlmSettings = false;
+                    s.LlmKey = "";
+                    return true;
+                }
+            case LlmSave when admin:
+                {
+                    var key = s.LlmKey;
+                    s.LlmKey = "";
+
+                    if (from.AccessLevel < AccessLevel.Owner)
+                    {
+                        s.Say(RedHue, "Only an Owner can change the LLM settings.");
+                        return true;
+                    }
+
+                    var refused = BotLlmSettings.TryParse(
+                        s.LlmOn, s.LlmUrl, s.LlmModel, key, s.LlmTokens, s.LlmTimeout, s.LlmConcurrent,
+                        BotConfig.LlmApiKey, out var next
+                    );
+
+                    if (refused != null)
+                    {
+                        s.Say(RedHue, $"Not saved: {refused}");
+                        return true;
+                    }
+
+                    var (ok, message, backup) = BotLlmSettings.Save(from, next);
+                    s.Say(ok ? GreenHue : RedHue, message);
+                    from.SendMessage(ok ? 0x40 : 0x22, message);
+
+                    if (backup != null)
+                    {
+                        s.Result.Add((GreenHue, $"Backup: {backup}"));
+                        s.ResultTotal = s.Result.Count;
+                        from.SendMessage(0x40, $"Backup of modernuo.json: {backup}");
+                    }
+
+                    if (ok)
+                    {
+                        s.LlmUrl = BotConfig.LlmBaseUrl;
+                    }
+
+                    return true;
+                }
+            case LlmTest when admin:
+                {
+                    // An Owner tests what the form holds, before saving; others test the saved settings.
+                    LlmSettings form = null;
+                    var testKey = s.LlmKey;
+                    s.LlmKey = "";
+
+                    if (from.AccessLevel >= AccessLevel.Owner && s.LlmSettings)
+                    {
+                        var refused = BotLlmSettings.TryParse(
+                            s.LlmOn, s.LlmUrl, s.LlmModel, testKey, s.LlmTokens, s.LlmTimeout, s.LlmConcurrent,
+                            BotConfig.LlmApiKey, out form
+                        );
+
+                        if (refused != null)
+                        {
+                            s.Say(RedHue, $"Not tested: {refused}");
+                            return true;
+                        }
+                    }
+
+                    var testUrl = form?.BaseUrl ?? BotConfig.LlmBaseUrl;
+                    var started = BotLlm.Test(form, (ok, text) =>
+                    {
+                        s.Say(ok ? GreenHue : RedHue, $"LLM test of {testUrl}: {text} (nothing saved)");
+                        from.SendMessage(ok ? 0x40 : 0x22, $"LLM test of {testUrl}: {text} (nothing saved)");
+
+                        // Only redraw a panel still open on the LLM settings: never pop it up.
+                        if (s.Page == BotsPanelPage.Admin && s.LlmSettings && !s.Help && from.HasGump<BotsPanel>())
+                        {
+                            DisplayTo(from, s);
+                        }
+                    });
+
+                    if (started)
+                    {
+                        s.Say(LabelHue, $"LLM test: asking {testUrl} ...");
+                    }
+                    else
+                    {
+                        s.Say(LabelHue, "LLM test: one is already running.");
+                    }
                     return true;
                 }
             case LlmToggle when admin:

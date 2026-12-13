@@ -85,30 +85,67 @@ public static class BotConfig
     /// <summary>shardfolk.llmBaseUrl: KoboldCpp serves an OpenAI-compatible API under /v1.
     /// Point this at wherever it runs (from Docker, use the host's LAN IP or the container
     /// name, not 127.0.0.1).</summary>
-    public static readonly string LlmBaseUrl = String("llmBaseUrl", "http://127.0.0.1:5001/v1");
+    public static string LlmBaseUrl { get; internal set; } = String("llmBaseUrl", "http://127.0.0.1:5001/v1");
 
     /// <summary>shardfolk.llmModel: KoboldCpp ignores this (it serves whatever model is
     /// loaded) but the OpenAI request format requires the field.</summary>
-    public static readonly string LlmModel = String("llmModel", "koboldcpp");
+    public static string LlmModel { get; internal set; } = String("llmModel", "koboldcpp");
+
+    /// <summary>shardfolk.llmApiKey: sent as "Authorization: Bearer <key>" when set; empty sends
+    /// none (KoboldCpp needs none). Stored in plain text in modernuo.json.</summary>
+    public static string LlmApiKey { get; internal set; } = String("llmApiKey", "");
 
     /// <summary>shardfolk.llmMaxTokens: short replies feel like UO chat.</summary>
-    public static readonly int LlmMaxTokens = Int("llmMaxTokens", 60);
+    public static int LlmMaxTokens { get; internal set; } = Int("llmMaxTokens", 60);
 
     /// <summary>shardfolk.llmTemperature.</summary>
     public static readonly double LlmTemperature = Double("llmTemperature", 0.8);
 
     /// <summary>shardfolk.llmTimeoutSeconds.</summary>
-    public static readonly int LlmTimeoutSeconds = Int("llmTimeoutSeconds", 30);
+    public static int LlmTimeoutSeconds { get; internal set; } = Int("llmTimeoutSeconds", 30);
 
     /// <summary>shardfolk.llmMaxConcurrent: requests in flight across ALL bots. KoboldCpp
     /// answers one request at a time, so a second one would only wait behind the first; raise
     /// it only for a server that runs requests in parallel. Extra requests are dropped, not queued.</summary>
-    public static readonly int LlmMaxConcurrent = Int("llmMaxConcurrent", 1);
+    public static int LlmMaxConcurrent { get; internal set; } = Int("llmMaxConcurrent", 1);
 
     /// <summary>shardfolk.llmBackoffSeconds: after a failed request (no server, timeout, HTTP
     /// error, bad reply) no request is sent for this long and bots use canned lines; one
     /// warning is logged per back-off. 0 = retry on every message.</summary>
     public static readonly int LlmBackoffSeconds = Int("llmBackoffSeconds", 300);
+
+    /// <summary>shardfolk.llmWorldNote: a short note about the shard put first in every bot's
+    /// prompt (the same for all bots, so the LLM server can reuse it from its cache). "" = none.</summary>
+    public static readonly string LlmWorldNote = String("llmWorldNote", "");
+
+    /// <summary>shardfolk.llmHistoryLines: the last exchanges between a bot and one speaker sent
+    /// with each request (kept in memory only, dropped after 10 minutes of silence). 0 = none.</summary>
+    public static readonly int LlmHistoryLines = Math.Clamp(Int("llmHistoryLines", 3), 0, 10);
+
+    /// <summary>shardfolk.whereAnswers: "where is Minoc bank?" gets an instant answer with the
+    /// direction and rough distance, without the LLM.</summary>
+    public static readonly bool WhereAnswers = Bool("whereAnswers", true);
+
+    // ---- Daily rhythm (BotRhythm) -------------------------------------------------------
+    /// <summary>shardfolk.dailyRhythm: bots log out and in over the day, following the curve
+    /// below. Off: every bot that is logged out comes back, a few at a time.</summary>
+    public static readonly bool DailyRhythm = Bool("dailyRhythm", false);
+
+    /// <summary>shardfolk.rhythmPeakPercent: the share of each facet's bots online at rhythmPeakHour.</summary>
+    public static readonly int RhythmPeakPercent = Math.Clamp(Int("rhythmPeakPercent", 75), 0, 100);
+
+    /// <summary>shardfolk.rhythmPeakHour: the hour (0-23) with the most bots online.</summary>
+    public static readonly int RhythmPeakHour = Math.Clamp(Int("rhythmPeakHour", 20), 0, 23);
+
+    /// <summary>shardfolk.rhythmLowPercent: the share of each facet's bots online at rhythmLowHour.</summary>
+    public static readonly int RhythmLowPercent = Math.Clamp(Int("rhythmLowPercent", 25), 0, 100);
+
+    /// <summary>shardfolk.rhythmLowHour: the hour (0-23) with the fewest bots online.</summary>
+    public static readonly int RhythmLowHour = Math.Clamp(Int("rhythmLowHour", 5), 0, 23);
+
+    /// <summary>shardfolk.rhythmTimeZone: the clock the hours are read on, a TimeZoneInfo id such
+    /// as "Europe/London"; "" = the server's local time.</summary>
+    public static readonly string RhythmTimeZone = String("rhythmTimeZone", "");
 
     // ---- Chat behaviour -----------------------------------------------------------
     /// <summary>shardfolk.hearingRange: bots only "hear" speech within this many tiles.</summary>

@@ -11,8 +11,8 @@
 //  Mobile.Player flag that is not in bots.json. Every real player's character has an
 //  account and the Player flag (only character creation makes PlayerMobiles), so no real
 //  character can match. The scan uses a whole-map spatial query on each facet; the Internal
-//  map has no spatial index and is skipped (that is where logged-out players are kept, and
-//  bot bodies never go there).
+//  map has no spatial index and is skipped there (logged-out players wait on it, and so do
+//  bots the daily rhythm logged out); [BotOrphans alone also scans it (FindOnInternalMap).
 //
 //  Start-up logs them, and deletes them when shardfolk.removeOrphans is on (default off).
 //  [BotOrphans lists them; [BotOrphans delete (Administrator) deletes them. One that owns a
@@ -159,6 +159,27 @@ public static class BotOrphans
         return (deleted, kept);
     }
 
+    /// <summary>
+    /// Bot bodies on the internal map with no profile: logged out by the daily rhythm when their
+    /// profile was lost. The internal map has no spatial index, so this scans every mobile once:
+    /// for the [BotOrphans command only, never per tick.
+    /// </summary>
+    public static List<PlayerMobile> FindOnInternalMap()
+    {
+        var known = BotManager.ProfileSerials();
+        var found = new List<PlayerMobile>();
+
+        foreach (var m in World.Mobiles.Values)
+        {
+            if (m is PlayerMobile pm && pm.Map == Map.Internal && IsOrphan(pm, known))
+            {
+                found.Add(pm);
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>One line for a list or the log.</summary>
     public static string Describe(PlayerMobile m) =>
         $"{m.Name} ({m.Serial}) at {m.Location} on {m.Map}{(BaseHouse.HasHouse(m) ? ", owns a house" : "")}";
@@ -178,6 +199,18 @@ public static class BotOrphans
         foreach (var m in orphans)
         {
             BotReply.Send(from, $"  {Describe(m)}");
+        }
+
+        var waiting = FindOnInternalMap();
+
+        if (waiting.Count > 0)
+        {
+            BotReply.Send(from, 33, $"{waiting.Count} bot bodies with no profile wait on the internal map (logged out; listed only, never deleted here):");
+
+            foreach (var m in waiting)
+            {
+                BotReply.Send(from, $"  {m.Name} ({m.Serial}), logged out at {m.LogoutLocation} on {m.LogoutMap}");
+            }
         }
 
         if (unsafeReason != null)

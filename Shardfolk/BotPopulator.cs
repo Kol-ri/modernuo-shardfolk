@@ -405,7 +405,7 @@ public static class BotPopulator
         return false;
     }
 
-    private static Map ParseMap(string name)
+    internal static Map ParseMap(string name)
     {
         try
         {

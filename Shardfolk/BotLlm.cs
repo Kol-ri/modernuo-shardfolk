@@ -25,7 +25,10 @@
 // =====================================================================================
 
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -38,14 +41,197 @@ public static class BotLlm
 {
     private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotLlm));
 
-    private static readonly HttpClient Http = new()
+    /// <summary>
+    /// One set of connection settings with its own HttpClient and request limit. Built on the game
+    /// thread and never changed: a settings change builds a new one, and every request keeps the
+    /// one it started with, so requests in flight finish on the old settings. A replaced endpoint
+    /// is disposed once its last request is done (the counters are thread-boundary state, like
+    /// the semaphore, not game state).
+    /// </summary>
+    private sealed class Endpoint
     {
-        Timeout = TimeSpan.FromSeconds(BotConfig.LlmTimeoutSeconds)
-    };
+        public readonly HttpClient Http;
+        public readonly SemaphoreSlim Gate;
+        public readonly string BaseUrl;
+        public readonly string Model;
+        public readonly int MaxTokens;
 
-    // Limits how many requests are in flight. This is a thread-boundary primitive, which
-    // is the one place ModernUO's code standards allow it (it is not game state).
-    private static readonly SemaphoreSlim Gate = new(BotConfig.LlmMaxConcurrent, BotConfig.LlmMaxConcurrent);
+        private int _users;
+        private int _retired;
+        private int _disposed;
+
+        public Endpoint(string baseUrl, string model, string apiKey, int maxTokens, int timeoutSeconds, int maxConcurrent)
+        {
+            BaseUrl = baseUrl.TrimEnd('/');
+            Model = model;
+            MaxTokens = maxTokens;
+            Http = new HttpClient { Timeout = TimeSpan.FromSeconds(Math.Max(1, timeoutSeconds)) };
+
+            if (!string.IsNullOrEmpty(apiKey))
+            {
+                try
+                {
+                    Http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                }
+                catch (FormatException)
+                {
+                    logger.Warning("Shardfolk: shardfolk.llmApiKey is not a valid header value; requests are sent without it");
+                }
+            }
+
+            var slots = Math.Max(1, maxConcurrent);
+            Gate = new SemaphoreSlim(slots, slots);
+        }
+
+        /// <summary>Game thread, before the request's first await.</summary>
+        public void Acquire() => Interlocked.Increment(ref _users);
+
+        /// <summary>Any thread, when the request is done.</summary>
+        public void Release()
+        {
+            if (Interlocked.Decrement(ref _users) == 0 && Volatile.Read(ref _retired) == 1)
+            {
+                Dispose();
+            }
+        }
+
+        /// <summary>Game thread, after a newer endpoint replaced this one.</summary>
+        public void Retire()
+        {
+            Interlocked.Exchange(ref _retired, 1);
+
+            if (Volatile.Read(ref _users) == 0)
+            {
+                Dispose();
+            }
+        }
+
+        private void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                Http.Dispose();
+                Gate.Dispose();
+            }
+        }
+    }
+
+    private static Endpoint _endpoint = Build();
+
+    private static Endpoint Build() => new(
+        BotConfig.LlmBaseUrl, BotConfig.LlmModel, BotConfig.LlmApiKey,
+        BotConfig.LlmMaxTokens, BotConfig.LlmTimeoutSeconds, BotConfig.LlmMaxConcurrent
+    );
+
+    /// <summary>
+    /// Game thread. Starts using the current BotConfig LLM settings: a new HttpClient and limit
+    /// for new requests (those in flight finish on the old ones) and no back-off.
+    /// </summary>
+    internal static void Rebuild()
+    {
+        var old = _endpoint;
+        _endpoint = Build();
+        old.Retire();
+        _backingOff = false;
+        _failedSinceLastReply = false;
+    }
+
+    private static bool _testing;
+
+    internal static bool Testing => _testing;
+
+    /// <summary>
+    /// Game thread. Sends one tiny request, off the game thread, past the back-off and the request
+    /// limit (an admin asked for it), and calls <paramref name="onResult"/> back on the game thread
+    /// with "OK ..." or the error. With <paramref name="settings"/> it uses a throw-away client
+    /// built from them (nothing is saved or applied); without, the current settings.
+    /// False if a test is already running.
+    /// </summary>
+    internal static bool Test(LlmSettings settings, Action<bool, string> onResult)
+    {
+        if (_testing)
+        {
+            return false;
+        }
+
+        _testing = true;
+        Endpoint ep;
+
+        if (settings == null)
+        {
+            ep = _endpoint;
+            ep.Acquire();
+        }
+        else
+        {
+            ep = new Endpoint(settings.BaseUrl, settings.Model, settings.ApiKey, settings.MaxTokens, settings.TimeoutSeconds, settings.MaxConcurrent);
+            ep.Acquire();
+            ep.Retire(); // Disposed when this one request is done.
+        }
+
+        _ = TestAsync(ep, onResult);
+        return true;
+    }
+
+    private static async Task TestAsync(Endpoint ep, Action<bool, string> onResult)
+    {
+        var started = Stopwatch.GetTimestamp();
+        bool ok;
+        string text;
+
+        try
+        {
+            var body = JsonSerializer.Serialize(new
+            {
+                model = ep.Model,
+                max_tokens = 5,
+                temperature = 0,
+                messages = new object[] { new { role = "user", content = "Reply with the word OK." } }
+            });
+
+            using var content = new StringContent(body, Encoding.UTF8, "application/json");
+            using var response = await ep.Http.PostAsync($"{ep.BaseUrl}/chat/completions", content).ConfigureAwait(false);
+            var ms = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+            if (!response.IsSuccessStatusCode)
+            {
+                ok = false;
+                text = $"HTTP {(int)response.StatusCode} {response.ReasonPhrase} after {ms} ms";
+            }
+            else
+            {
+                var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                using var doc = JsonDocument.Parse(json);
+                var reply = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+                ok = true;
+                text = $"OK in {ms} ms, reply: {Clip(reply)}";
+            }
+        }
+        catch (Exception ex)
+        {
+            var ms = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            ok = false;
+            text = ex is TaskCanceledException or TimeoutException
+                ? $"timed out after {ms} ms"
+                : $"{ex.GetType().Name} after {ms} ms: {Clip(ex.Message)}";
+        }
+        finally
+        {
+            ep.Release();
+        }
+
+        Core.LoopContext.Post(() =>
+        {
+            _testing = false;
+            onResult(ok, text);
+        });
+    }
+
+    private static string Clip(string s)
+    {
+        s = (s ?? "").ReplaceLineEndings(" ").Trim();
+        return s.Length > 80 ? s[..80] : s;
+    }
 
     // Game thread only. _backoffUntil is a Core.TickCount deadline, meaningful only while
     // _backingOff is set (compare by subtraction: tick counts can wrap).
@@ -65,7 +251,11 @@ public static class BotLlm
     /// <paramref name="onReply"/> runs back on the game thread; it receives null if the
     /// request failed or timed out (so you can fall back to a canned line).
     /// </summary>
-    public static void RequestReply(string systemPrompt, string userLine, Action<string> onReply)
+    public static void RequestReply(string systemPrompt, string userLine, Action<string> onReply) =>
+        RequestReply(systemPrompt, Array.Empty<BotChatHistory.Exchange>(), userLine, onReply);
+
+    /// <summary>As above, with the earlier exchanges with this speaker sent first as user/assistant messages.</summary>
+    public static void RequestReply(string systemPrompt, BotChatHistory.Exchange[] history, string userLine, Action<string> onReply)
     {
         if (!BotConfig.LlmEnabled)
         {
@@ -86,19 +276,23 @@ public static class BotLlm
         }
 
         // Fire and forget. Exceptions are handled inside, so nothing is left unobserved.
-        _ = RunAsync(systemPrompt, userLine, onReply);
+        _ = RunAsync(systemPrompt, history ?? Array.Empty<BotChatHistory.Exchange>(), userLine, onReply);
     }
 
-    private static async Task RunAsync(string systemPrompt, string userLine, Action<string> onReply)
+    private static async Task RunAsync(string systemPrompt, BotChatHistory.Exchange[] history, string userLine, Action<string> onReply)
     {
+        var started = Stopwatch.GetTimestamp();
+        var ep = _endpoint;
+        ep.Acquire();
         string reply = null;
         string error = null;
         var timedOut = false;
 
         // If every slot is busy, drop the request instead of queueing stale chatter.
         // (Players expect an answer within seconds, not minutes.)
-        if (!await Gate.WaitAsync(0).ConfigureAwait(false))
+        if (!await ep.Gate.WaitAsync(0).ConfigureAwait(false))
         {
+            ep.Release();
             Core.LoopContext.Post(() =>
             {
                 BotStats.Add(BotStat.LlmBusy);
@@ -111,19 +305,15 @@ public static class BotLlm
         {
             var body = JsonSerializer.Serialize(new
             {
-                model = BotConfig.LlmModel,
-                max_tokens = BotConfig.LlmMaxTokens,
+                model = ep.Model,
+                max_tokens = ep.MaxTokens,
                 temperature = BotConfig.LlmTemperature,
                 stop = new[] { "\n" },
-                messages = new object[]
-                {
-                    new { role = "system", content = systemPrompt },
-                    new { role = "user", content = userLine }
-                }
+                messages = Messages(systemPrompt, history, userLine)
             });
 
             using var content = new StringContent(body, Encoding.UTF8, "application/json");
-            using var response = await Http.PostAsync($"{BotConfig.LlmBaseUrl}/chat/completions", content)
+            using var response = await ep.Http.PostAsync($"{ep.BaseUrl}/chat/completions", content)
                 .ConfigureAwait(false);
 
             response.EnsureSuccessStatusCode();
@@ -146,15 +336,21 @@ public static class BotLlm
         }
         finally
         {
-            Gate.Release();
+            ep.Gate.Release();
+            ep.Release();
         }
 
         var cleaned = Clean(reply);
 
         // Back to the game thread. The callback MUST re-validate everything (is the bot
         // still alive? still near the speaker?) because the world moved on while we waited.
+        var elapsedMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
         Core.LoopContext.Post(() =>
         {
+            BotStats.Add(BotStat.LlmRequests);
+            BotStats.Add(BotStat.LlmReplyMs, elapsedMs);
+            BotStats.Add(BotStat.LlmPromptChars, systemPrompt.Length);
             BotStats.Add(
                 error != null ? timedOut ? BotStat.LlmTimeout : BotStat.LlmFailed :
                 cleaned == null ? BotStat.LlmFiltered : BotStat.LlmOk
@@ -172,6 +368,21 @@ public static class BotLlm
 
             onReply(cleaned);
         });
+    }
+
+    /// <summary>system, then each earlier exchange as user and assistant, then the new line.</summary>
+    internal static List<object> Messages(string systemPrompt, BotChatHistory.Exchange[] history, string userLine)
+    {
+        var messages = new List<object>(2 + history.Length * 2) { new { role = "system", content = systemPrompt } };
+
+        foreach (var x in history)
+        {
+            messages.Add(new { role = "user", content = x.Heard });
+            messages.Add(new { role = "assistant", content = x.Said });
+        }
+
+        messages.Add(new { role = "user", content = userLine });
+        return messages;
     }
 
     /// <summary>Game thread. Starts a back-off, unless one is already running (requests that
