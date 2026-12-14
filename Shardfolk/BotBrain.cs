@@ -3304,12 +3304,17 @@ public sealed class BotBrain
     {
         BotStats.Add(BotStat.Greeting);
         Watch?.Add($"greets {player.Name}");
-        var greeting = GreetingReplies[Utility.Random(GreetingReplies.Length)];
-        var name = player.Name ?? "";
-        var space = name.IndexOf(' ');
-        var line = Utility.Random(100) < 40 && name.Length > 0
-            ? $"{greeting} {(space > 0 ? name[..space] : name)}"
-            : greeting;
+        var line = AddonGreeting(player);
+
+        if (line == null)
+        {
+            var greeting = GreetingReplies[Utility.Random(GreetingReplies.Length)];
+            var name = player.Name ?? "";
+            var space = name.IndexOf(' ');
+            line = Utility.Random(100) < 40 && name.Length > 0
+                ? $"{greeting} {(space > 0 ? name[..space] : name)}"
+                : greeting;
+        }
 
         FaceToward(bot, player);
         BotManager.NoteAnswer(player, bot);
@@ -3399,6 +3404,108 @@ public sealed class BotBrain
         _faceBackStep = null;
     }
 
+    private string AddonGreeting(PlayerMobile player)
+    {
+        foreach (var addon in BotAddons.All)
+        {
+            if (addon.Greeting(this, player) is { Length: > 0 } line)
+            {
+                return line;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// True if the bot is online and alive and just waiting: not walking, working, fighting,
+    /// fleeing, travelling, paused, under an add-on's control, or typing a reply.
+    /// </summary>
+    public bool IsIdle =>
+        _fight == null && !IsControlled && CurrentActivity == BotActivity.Waiting && Core.TickCount - _nextReplyAt >= 0 &&
+        Body is { Deleted: false, Alive: true } body && body.Map != null && body.Map != Map.Internal;
+
+    /// <summary>
+    /// Says <paramref name="line"/> after the normal typing delay, facing
+    /// <paramref name="face"/> if given, then back to its work facing; <paramref name="said"/>
+    /// runs once it is said (not if the bot died or was deleted meanwhile, or <paramref name="stillWanted"/>
+    /// says no when the typing is done). Unless <paramref name="holdReplies"/> is false, the bot answers
+    /// no player while it types. Returns the delay in ms. Game loop.
+    /// </summary>
+    public int SayTyped(string line, Mobile face = null, Action said = null, Func<bool> stillWanted = null, bool holdReplies = true)
+    {
+        var bot = Body;
+
+        if (bot == null || string.IsNullOrEmpty(line))
+        {
+            return 0;
+        }
+
+        if (face != null && !IsControlled)
+        {
+            FaceToward(bot, face);
+        }
+
+        var delayMs = Math.Min(line.Length * BotConfig.TypingMsPerChar, 6000);
+
+        if (holdReplies && Core.TickCount + delayMs - _nextReplyAt > 0)
+        {
+            _nextReplyAt = Core.TickCount + delayMs;
+        }
+
+        Timer.StartTimer(TimeSpan.FromMilliseconds(delayMs), () =>
+        {
+            if (!bot.Deleted && bot.Alive && stillWanted?.Invoke() != false)
+            {
+                bot.Say(line);
+                RestoreWorkFacing(bot);
+                said?.Invoke();
+            }
+        });
+
+        return delayMs;
+    }
+
+    // How far a bot looks for a waypoint marked dangerous to talk about.
+    private const int FactsDangerRange = 300;
+
+    /// <summary>What the bot knows right now, as plain strings (see <see cref="BotFacts"/>). Game loop.</summary>
+    public BotFacts Facts()
+    {
+        var bot = Body;
+        var map = bot?.Map;
+        var sellsType = SellsType();
+        var sells = sellsType == null ? null : sellsType == typeof(IronIngot) ? "iron ingots" : BotPrompt.Words(sellsType.Name);
+        var wants = Profile.WantList.Count > 0 ? Profile.WantList[Utility.Random(Profile.WantList.Count)] : null;
+        string priceItem = null;
+        var price = 0;
+
+        foreach (var type in new[] { sellsType, wants == null ? null : AssemblyHandler.FindTypeByName(wants) })
+        {
+            if (type != null && BotPrices.TryGetNpcPrice(type, out var p) && p > 0)
+            {
+                priceItem = type == typeof(IronIngot) ? "iron ingots" : BotPrompt.Words(type.Name);
+                price = p;
+                break;
+            }
+        }
+
+        return new BotFacts(
+            Profile.Name,
+            BotCrafting.JobLabel(Profile),
+            Activity,
+            BotRhythm.TimeOfDay(BotRhythm.HourNow()),
+            bot?.Region?.Name is { Length: > 0 } region ? region : null,
+            bot == null ? null : NearestWaypointLabel(bot),
+            sells,
+            wants == null ? null : BotPrompt.Words(wants),
+            priceItem,
+            price,
+            bot == null || map == null || map == Map.Internal ? null : BotDanger.NearestMarkedLabel(map, bot.Location, FactsDangerRange),
+            BotPrompt.LatestDeath(Profile.Memory)
+        );
+    }
+
     // ---- Chat ---------------------------------------------------------------------
 
     /// <summary>
@@ -3459,7 +3566,7 @@ public sealed class BotBrain
         }
 
         // Capture plain strings NOW, on the game thread. The LLM call must not read game state.
-        var system = BuildSystemPrompt(bot);
+        var system = BuildSystemPrompt(bot, speaker);
         var history = BotChatHistory.Get(botSerial.Value, speakerSerial.Value, Core.TickCount);
 
         BotLlm.RequestReply(system, history, user, reply => DeliverReply(botSerial, speakerSerial, text, reply));
@@ -3534,9 +3641,19 @@ public sealed class BotBrain
             }
         });
 
-        // Short memory note so later conversations can refer back to this one.
         var speaker = World.FindMobile(speakerSerial);
+
         if (speaker != null)
+        {
+            foreach (var addon in BotAddons.All)
+            {
+                addon.OnAnswered(this, speaker, heard, reply);
+            }
+        }
+
+        // Short memory note so later conversations can refer back to this one, unless an
+        // add-on keeps its own notes about players.
+        if (speaker != null && !BotAddons.PlayerNotesTaken)
         {
             Profile.Remember($"Talked with {speaker.Name}.");
         }
@@ -3551,8 +3668,18 @@ public sealed class BotBrain
     /// is doing, one thing it sells and one it wants, its latest death) and its memory notes.
     /// Game thread: everything is captured as plain strings here.
     /// </summary>
-    private string BuildSystemPrompt(PlayerMobile bot)
+    private string BuildSystemPrompt(PlayerMobile bot, Mobile speaker)
     {
+        List<string> extra = null;
+
+        foreach (var addon in BotAddons.All)
+        {
+            if (addon.PromptExtra(this, speaker) is { Length: > 0 } text)
+            {
+                (extra ??= new List<string>()).Add(text);
+            }
+        }
+
         var parts = new BotPrompt.Parts
         {
             WorldNote = BotConfig.LlmWorldNote,
@@ -3566,7 +3693,8 @@ public sealed class BotBrain
             Sells = SellsSomething(),
             Wants = Profile.WantList.Count > 0 ? BotPrompt.Words(Profile.WantList[Utility.Random(Profile.WantList.Count)]) : null,
             Lately = BotPrompt.LatestDeath(Profile.Memory),
-            Memory = Profile.Memory
+            Memory = Profile.Memory,
+            Extra = extra ?? (IReadOnlyList<string>)Array.Empty<string>()
         };
 
         return BotPrompt.Build(parts);
@@ -3597,14 +3725,17 @@ public sealed class BotBrain
     }
 
     /// <summary>One thing this bot makes to sell (a crafter's goods, a miner's ingots), or null.</summary>
-    private string SellsSomething()
+    private string SellsSomething() => SellsType() is { } type ? type == typeof(IronIngot) ? "iron ingots" : BotPrompt.Words(type.Name) : null;
+
+    /// <summary>The type of one thing this bot makes to sell, or null.</summary>
+    private Type SellsType()
     {
         if (BotCrafting.IsCrafter(Profile))
         {
             var catalogue = BotCrafting.Catalogue(BotCrafting.SpecOf(Profile));
-            return catalogue.Length > 0 ? BotPrompt.Words(catalogue[Utility.Random(catalogue.Length)].Type.Name) : null;
+            return catalogue.Length > 0 ? catalogue[Utility.Random(catalogue.Length)].Type : null;
         }
 
-        return Profile.Job?.Equals("miner", StringComparison.OrdinalIgnoreCase) == true ? "iron ingots" : null;
+        return Profile.Job?.Equals("miner", StringComparison.OrdinalIgnoreCase) == true ? typeof(IronIngot) : null;
     }
 }

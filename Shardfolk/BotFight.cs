@@ -344,6 +344,7 @@ public sealed class BotFight
                     if (attacker == null && now - _lastAttackedAt >= BotConfig.FleeGiveUpSeconds * 1000L)
                     {
                         _brain.Watch?.Add("fled: attacker gone");
+                        BotEvents.RaiseFightEnded(_brain, _foe, BotFightOutcome.Fled, false);
                         return FightTick.Done;
                     }
 
@@ -447,6 +448,11 @@ public sealed class BotFight
         var foe = _foe;
 
         BotCombat.Disengage(bot);
+
+        if (foe != null)
+        {
+            BotEvents.RaiseFightEnded(_brain, foe, Kind == BotFightKind.Hunt ? BotFightOutcome.Hunted : BotFightOutcome.Defended, foe.Deleted || !foe.Alive);
+        }
 
         if (foe is BaseCreature && (foe.Deleted || !foe.Alive))
         {

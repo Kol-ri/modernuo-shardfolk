@@ -35,6 +35,30 @@ public interface IBotAddon
 
     /// <summary>Extra text for [BotList, or null.</summary>
     string Describe(BotBrain brain) => null;
+
+    /// <summary>
+    /// Game loop, before an LLM request answering <paramref name="speaker"/>: text for the
+    /// changing end of the system prompt, or null. Counted inside BotPrompt.MaxChars and
+    /// trimmed before anything else (BotPrompt.Parts.Extra).
+    /// </summary>
+    string PromptExtra(BotBrain brain, Mobile speaker) => null;
+
+    /// <summary>Game loop: the bot answered <paramref name="speaker"/> (LLM, canned or where-answer); the line is about to be typed.</summary>
+    void OnAnswered(BotBrain brain, Mobile speaker, string heard, string said)
+    {
+    }
+
+    /// <summary>True if the add-on keeps its own notes about players: the core then stops writing
+    /// "Talked with X." into BotProfile.Memory.</summary>
+    bool KeepsPlayerNotes => false;
+
+    /// <summary>Game loop: a greeting for <paramref name="player"/> in place of the core's canned one, or null.</summary>
+    string Greeting(BotBrain brain, PlayerMobile player) => null;
+
+    /// <summary>Lines for [BotStats (keep each short enough for a client line).</summary>
+    void AddStatsLines(List<string> lines)
+    {
+    }
 }
 
 public static class BotAddons
@@ -42,6 +66,23 @@ public static class BotAddons
     private static readonly List<IBotAddon> _addons = new();
 
     internal static IReadOnlyList<IBotAddon> All => _addons;
+
+    /// <summary>True if an installed add-on keeps per-player notes (<see cref="IBotAddon.KeepsPlayerNotes"/>).</summary>
+    public static bool PlayerNotesTaken
+    {
+        get
+        {
+            foreach (var addon in _addons)
+            {
+                if (addon.KeepsPlayerNotes)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>Call from the add-on's Configure(); the core starts bots in Initialize().</summary>
     public static void Register(IBotAddon addon)

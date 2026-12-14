@@ -90,6 +90,14 @@ public static class BotManager
         }
     }
 
+    /// <summary>
+    /// Makes <paramref name="brain"/>'s bot say <paramref name="line"/> with the normal typing delay
+    /// (see <see cref="BotBrain.SayTyped"/>). Returns the delay in ms; 0 if nothing is said. Game loop.
+    /// </summary>
+    public static int Say(
+        BotBrain brain, string line, Mobile faceToward = null, Action said = null, Func<bool> stillWanted = null, bool holdReplies = true
+    ) => brain?.SayTyped(line, faceToward, said, stillWanted, holdReplies) ?? 0;
+
     /// <summary>True if this mobile is one of the bots.</summary>
     public static bool IsBot(Mobile m) => m != null && Brains.ContainsKey(m.Serial.Value);
 
@@ -140,7 +148,7 @@ public static class BotManager
     /// Players with a client, as of the last CountPlayers (every 2 s, and at every login and
     /// logout). An entry may have lost its client since: check NetState before use.
     /// </summary>
-    internal static ReadOnlySpan<PlayerMobile> OnlinePlayers => _players.AsSpan(0, _playerCount);
+    public static ReadOnlySpan<PlayerMobile> OnlinePlayers => _players.AsSpan(0, _playerCount);
 
     private static void CountPlayers()
     {
@@ -415,7 +423,8 @@ public static class BotManager
     /// <summary>Every brain, for a pass over the population (stats sampling). Game thread; do not start or stop brains while iterating.</summary>
     internal static Dictionary<uint, BotBrain>.ValueCollection AllBrains => Brains.Values;
 
-    internal static BotBrain FindBrainByName(string name)
+    /// <summary>The running or offline bot with this full name (case-insensitive), or null.</summary>
+    public static BotBrain FindBrainByName(string name)
     {
         foreach (var brain in Brains.Values)
         {
@@ -1357,6 +1366,8 @@ public static class BotManager
     /// <summary>True once bots.json was read at start-up. False while Shardfolk is disabled
     /// or if the file could not be read: then no body can be judged an orphan.</summary>
     internal static bool ProfilesLoaded { get; private set; }
+
+    internal static void SetProfilesLoadedForTests(bool loaded) => ProfilesLoaded = loaded;
 
     internal static int ProfileCount => Profiles.Count;
 

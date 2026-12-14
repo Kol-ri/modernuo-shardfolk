@@ -71,11 +71,38 @@ public static class BotDanger
         }
 
         brain.Watch?.Add($"killed by {killer} {place}");
+        BotEvents.RaiseDied(brain, bot.LastKiller, place);
         return $"Was killed by {killer} {place} and had to be resurrected.";
     }
 
     /// <summary>"an orc" for a creature, "a player" for a player or a player's pet, else "something".</summary>
     internal static string KillerName(Mobile killer) => BotCombat.Describe(killer);
+
+    /// <summary>The label of the nearest waypoint within <paramref name="range"/> tiles that is marked dangerous now, or null.</summary>
+    internal static string NearestMarkedLabel(Map map, Point3D from, int range)
+    {
+        string best = null;
+        var bestDist = range + 1;
+        var now = Core.TickCount;
+
+        foreach (var ((m, p), until) in _marked)
+        {
+            if (m != map || now - until >= 0)
+            {
+                continue;
+            }
+
+            var d = BotEconomy.Distance(from, p);
+
+            if (d < bestDist)
+            {
+                bestDist = d;
+                best = LabelAt(map, p);
+            }
+        }
+
+        return best;
+    }
 
     /// <summary>Is the waypoint at <paramref name="location"/> on <paramref name="map"/> marked dangerous now (for where-answers)?</summary>
     internal static bool IsMarked(Map map, Point3D location) =>

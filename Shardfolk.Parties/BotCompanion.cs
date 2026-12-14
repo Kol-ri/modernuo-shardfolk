@@ -68,6 +68,9 @@ public sealed class BotCompanion
     private bool _staying;
     private Point3D _stayPoint;
     private Mobile _orderedTarget;
+
+    // The foe of the last tick, to tell listeners when a fight with it ends (BotEvents.FightEnded).
+    private Mobile _lastFoe;
     private bool _healMasterRequested;
     private bool _regrouping;          // "come": ignore fights until back at the master's side
     private long _regroupUntil;
@@ -261,7 +264,13 @@ public sealed class BotCompanion
         Outfit(bot);
         c.TopUpSupplies(bot);
 
-        brain.Profile.Remember($"Joined {master.Name}'s party to go adventuring.");
+        // An add-on that keeps notes about players records the party itself (BotEvents.PartyChanged).
+        if (!BotAddons.PlayerNotesTaken)
+        {
+            brain.Profile.Remember($"Joined {master.Name}'s party to go adventuring.");
+        }
+
+        BotEvents.RaisePartyChanged(brain, master, true);
 
         Timer.StartTimer(
             TimeSpan.FromMilliseconds(PartyConfig.ThinkMs),
@@ -307,7 +316,12 @@ public sealed class BotCompanion
 
             if (Master != null)
             {
-                _brain.Profile.Remember($"Adventured with {Master.Name} for a while.");
+                if (!BotAddons.PlayerNotesTaken)
+                {
+                    _brain.Profile.Remember($"Adventured with {Master.Name} for a while.");
+                }
+
+                BotEvents.RaisePartyChanged(_brain, Master, false);
             }
 
             logger.Information("Shardfolk: {Name} is no longer a companion", bot.Name);
@@ -315,6 +329,7 @@ public sealed class BotCompanion
 
         Master = null;
         _orderedTarget = null;
+        _lastFoe = null;
         _caster.Clear();
         _warned.Clear();
         _path = null;
@@ -391,6 +406,13 @@ public sealed class BotCompanion
             }
 
             var target = _regrouping ? null : ChooseTarget(bot, master, party);
+
+            if (_lastFoe != null && _lastFoe != target)
+            {
+                BotEvents.RaiseFightEnded(_brain, _lastFoe, BotFightOutcome.Controlled, _lastFoe.Deleted || !_lastFoe.Alive);
+            }
+
+            _lastFoe = target;
 
             // Healing can happen mid-fight (bandages don't need free hands in this era).
             if (TryHeal(bot, master, party, target != null))

@@ -116,6 +116,7 @@ public static class BotEconomy
         BotStats.Add(BotStat.GoldPlayerVendors, price);
 
         profile.Remember($"Bought {chosen.Item.GetType().Name} for {price}gp from {vendor.Name}'s shop.");
+        BotEvents.RaiseVendorBought(BotManager.GetBrain(bot), vendor, vendor.Owner, BotPrompt.Words(chosen.Item.GetType().Name), chosen.Item.Amount, price);
         return true;
     }
 
@@ -827,6 +828,7 @@ public static class BotEconomy
             BotStats.Add(BotStat.GoldNpcBuys, (long)count * g.Price);
             GiveItem(bot, item);
             bot.PlaySound(0x37);
+            BotEvents.RaiseVendorBought(BotManager.GetBrain(bot), vendor, null, BotPrompt.Words(type.Name), count, count * g.Price);
 
             return count;
         }
@@ -896,6 +898,7 @@ public static class BotEconomy
             BotStats.Add(BotStat.GoldNpcBuys, price);
             bot.Backpack.DropItem(item);
             bot.PlaySound(0x37);
+            BotEvents.RaiseVendorBought(BotManager.GetBrain(bot), vendor, null, BotPrompt.Words(item.GetType().Name), 1, price);
             return item;
         }
 

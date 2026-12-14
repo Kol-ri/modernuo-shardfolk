@@ -360,36 +360,7 @@ public static class BotProfileStore
     /// Called on the world-save writer thread, or on the game thread at shutdown once Core has
     /// waited for that writer; touches files only. False if nothing was written.
     /// </summary>
-    public static bool WriteFile(string json)
-    {
-        if (ReadOnly)
-        {
-            return false;
-        }
-
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            WriteDurably(TmpPath, json);
-
-            if (File.Exists(FilePath))
-            {
-                File.Replace(TmpPath, FilePath, BakPath);
-            }
-            else
-            {
-                File.Move(TmpPath, FilePath);
-            }
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            logger.Error(ex, "Could not write {Path}", FilePath);
-            TryDelete(TmpPath);
-            return false;
-        }
-    }
+    public static bool WriteFile(string json) => !ReadOnly && BotSaveWriter.WriteAtomic(FilePath, json);
 
     /// <summary>bots.json text for <paramref name="profiles"/>. Reads only the profiles given: call it on copies off the loop.</summary>
     public static string Serialize(IReadOnlyList<BotProfile> profiles) => JsonSerializer.Serialize(profiles, Options);
@@ -408,7 +379,7 @@ public static class BotProfileStore
         {
             Directory.CreateDirectory(SnapshotDir);
             var path = Path.Combine(SnapshotDir, $"bots-{at:yyyy-MM-dd-HH-mm-ss}.json");
-            WriteDurably(path + ".tmp", json);
+            BotSaveWriter.WriteDurably(path + ".tmp", json);
             File.Move(path + ".tmp", path, true);
 
             var all = Directory.GetFiles(SnapshotDir, "bots-*.json");
@@ -463,24 +434,4 @@ public static class BotProfileStore
         }
     }
 
-    /// <summary>Writes and flushes to disk before the caller renames the file into place.</summary>
-    private static void WriteDurably(string path, string text)
-    {
-        using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
-        fs.Write(bytes, 0, bytes.Length);
-        fs.Flush(true);
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch
-        {
-            // Best effort: a stale .tmp is overwritten by the next save.
-        }
-    }
 }

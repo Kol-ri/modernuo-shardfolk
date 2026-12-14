@@ -254,7 +254,12 @@ public static class BotLlm
     public static void RequestReply(string systemPrompt, string userLine, Action<string> onReply) =>
         RequestReply(systemPrompt, Array.Empty<BotChatHistory.Exchange>(), userLine, onReply);
 
-    /// <summary>As above, with the earlier exchanges with this speaker sent first as user/assistant messages.</summary>
+    /// <summary>
+    /// As above, with the earlier exchanges with this speaker sent first as user/assistant
+    /// messages. A background request in flight (<see cref="RequestBackground"/>) is cancelled
+    /// for it: the LLM server is told to stop generating, and this request waits up to
+    /// <see cref="PreemptWaitMs"/> for the slot (then null, as when busy).
+    /// </summary>
     public static void RequestReply(string systemPrompt, BotChatHistory.Exchange[] history, string userLine, Action<string> onReply)
     {
         if (!BotConfig.LlmEnabled)
@@ -275,28 +280,142 @@ public static class BotLlm
             _backingOff = false;
         }
 
+        var preempted = PreemptBackground();
+
         // Fire and forget. Exceptions are handled inside, so nothing is left unobserved.
-        _ = RunAsync(systemPrompt, history ?? Array.Empty<BotChatHistory.Exchange>(), userLine, onReply);
+        _ = RunAsync(
+            new Request(systemPrompt, history ?? Array.Empty<BotChatHistory.Exchange>(), userLine, 0, true, default, preempted),
+            (reply, _) => onReply(reply)
+        );
     }
 
-    private static async Task RunAsync(string systemPrompt, BotChatHistory.Exchange[] history, string userLine, Action<string> onReply)
+    /// <summary>How long a player's request waits for a slot that a cancelled background request still holds.</summary>
+    public const int PreemptWaitMs = 3000;
+
+    /// <summary>Requests sent and not yet answered (game thread).</summary>
+    public static int InFlight { get; private set; }
+
+    // The background request in flight, if any (game thread).
+    private static CancellationTokenSource _background;
+
+    /// <summary>True while a background request is in flight.</summary>
+    public static bool BackgroundPending => _background != null;
+
+    /// <summary>
+    /// A request that must never hold up a player: sent only while no other request is in flight
+    /// (else false and nothing is sent), and cancelled when a player's request arrives. The reply
+    /// is the model's raw text, all lines (run each through <see cref="CleanLine"/>), null if it
+    /// failed; <c>cancelled</c> is true if a player's request (or <see cref="CancelBackground"/>)
+    /// cancelled it. <paramref name="onReply"/> runs on the game thread. Game thread.
+    /// </summary>
+    public static bool RequestBackground(string systemPrompt, string userLine, int maxTokens, Action<string, bool> onReply)
     {
+        if (!BotConfig.LlmEnabled || InFlight > 0 || _backingOff && Core.TickCount - _backoffUntil < 0)
+        {
+            return false;
+        }
+
+        var cts = new CancellationTokenSource();
+        _background = cts;
+
+        _ = RunAsync(
+            new Request(systemPrompt, Array.Empty<BotChatHistory.Exchange>(), userLine, maxTokens, false, cts.Token, null),
+            (reply, cancelled) =>
+            {
+                if (_background == cts)
+                {
+                    _background = null;
+                }
+
+                cts.Dispose();
+                onReply(cancelled ? null : reply, cancelled);
+            }
+        );
+
+        return true;
+    }
+
+    /// <summary>Cancels the background request in flight, if any, and tells the LLM server to stop. Game thread.</summary>
+    public static void CancelBackground() => _ = PreemptBackground();
+
+    /// <summary>Cancels the background request in flight; the abort call to the server, or null if there was none.</summary>
+    private static Task PreemptBackground()
+    {
+        var cts = _background;
+
+        if (cts == null)
+        {
+            return null;
+        }
+
+        _background = null;
+        cts.Cancel();
+        return AbortAsync(_endpoint);
+    }
+
+    /// <summary>
+    /// POST {base}/api/extra/abort: KoboldCpp stops the generation it is running. Other servers
+    /// may not have it; any error is ignored (closing the cancelled connection is all they get).
+    /// </summary>
+    private static async Task AbortAsync(Endpoint ep)
+    {
+        ep.Acquire();
+
+        try
+        {
+            var root = ep.BaseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase) ? ep.BaseUrl[..^3] : ep.BaseUrl;
+            using var content = new StringContent("{}", Encoding.UTF8, "application/json");
+            using var cts = new CancellationTokenSource(PreemptWaitMs);
+            using var response = await ep.Http.PostAsync($"{root}/api/extra/abort", content, cts.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Not every server has it.
+        }
+        finally
+        {
+            ep.Release();
+        }
+    }
+
+    private sealed record Request(
+        string SystemPrompt,
+        BotChatHistory.Exchange[] History,
+        string UserLine,
+        int MaxTokens,
+        bool Foreground,
+        CancellationToken Cancel,
+        Task Preempted
+    );
+
+    private static async Task RunAsync(Request req, Action<string, bool> onReply)
+    {
+        InFlight++;
         var started = Stopwatch.GetTimestamp();
         var ep = _endpoint;
         ep.Acquire();
         string reply = null;
         string error = null;
         var timedOut = false;
+        var cancelled = false;
+
+        // A player's request that cancelled a background one lets the server's abort land
+        // first (else it could stop this request's generation), then waits for the slot.
+        if (req.Preempted != null)
+        {
+            await req.Preempted.ConfigureAwait(false);
+        }
 
         // If every slot is busy, drop the request instead of queueing stale chatter.
         // (Players expect an answer within seconds, not minutes.)
-        if (!await ep.Gate.WaitAsync(0).ConfigureAwait(false))
+        if (!await ep.Gate.WaitAsync(req.Preempted != null ? PreemptWaitMs : 0).ConfigureAwait(false))
         {
             ep.Release();
             Core.LoopContext.Post(() =>
             {
+                InFlight--;
                 BotStats.Add(BotStat.LlmBusy);
-                onReply(null);
+                onReply(null, false);
             });
             return;
         }
@@ -306,19 +425,19 @@ public static class BotLlm
             var body = JsonSerializer.Serialize(new
             {
                 model = ep.Model,
-                max_tokens = ep.MaxTokens,
+                max_tokens = req.MaxTokens > 0 ? req.MaxTokens : ep.MaxTokens,
                 temperature = BotConfig.LlmTemperature,
-                stop = new[] { "\n" },
-                messages = Messages(systemPrompt, history, userLine)
+                stop = req.Foreground ? new[] { "\n" } : Array.Empty<string>(),
+                messages = Messages(req.SystemPrompt, req.History, req.UserLine)
             });
 
             using var content = new StringContent(body, Encoding.UTF8, "application/json");
-            using var response = await ep.Http.PostAsync($"{ep.BaseUrl}/chat/completions", content)
+            using var response = await ep.Http.PostAsync($"{ep.BaseUrl}/chat/completions", content, req.Cancel)
                 .ConfigureAwait(false);
 
             response.EnsureSuccessStatusCode();
 
-            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            var json = await response.Content.ReadAsStringAsync(req.Cancel).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
 
             reply = doc.RootElement
@@ -326,6 +445,10 @@ public static class BotLlm
                 .GetProperty("message")
                 .GetProperty("content")
                 .GetString();
+        }
+        catch (OperationCanceledException) when (req.Cancel.IsCancellationRequested)
+        {
+            cancelled = true;
         }
         catch (Exception ex)
         {
@@ -340,7 +463,7 @@ public static class BotLlm
             ep.Release();
         }
 
-        var cleaned = Clean(reply);
+        var cleaned = req.Foreground ? Clean(reply) : reply;
 
         // Back to the game thread. The callback MUST re-validate everything (is the bot
         // still alive? still near the speaker?) because the world moved on while we waited.
@@ -348,13 +471,25 @@ public static class BotLlm
 
         Core.LoopContext.Post(() =>
         {
-            BotStats.Add(BotStat.LlmRequests);
-            BotStats.Add(BotStat.LlmReplyMs, elapsedMs);
-            BotStats.Add(BotStat.LlmPromptChars, systemPrompt.Length);
-            BotStats.Add(
-                error != null ? timedOut ? BotStat.LlmTimeout : BotStat.LlmFailed :
-                cleaned == null ? BotStat.LlmFiltered : BotStat.LlmOk
-            );
+            InFlight--;
+
+            if (cancelled)
+            {
+                onReply(null, true);
+                return;
+            }
+
+            BotStats.Add(req.Foreground ? BotStat.LlmRequests : BotStat.LlmBackgroundRequests);
+            BotStats.Add(req.Foreground ? BotStat.LlmReplyMs : BotStat.LlmBackgroundReplyMs, elapsedMs);
+
+            if (req.Foreground)
+            {
+                BotStats.Add(BotStat.LlmPromptChars, req.SystemPrompt.Length);
+                BotStats.Add(
+                    error != null ? timedOut ? BotStat.LlmTimeout : BotStat.LlmFailed :
+                    cleaned == null ? BotStat.LlmFiltered : BotStat.LlmOk
+                );
+            }
 
             if (error != null)
             {
@@ -366,9 +501,10 @@ public static class BotLlm
                 logger.Information("LLM chat is answering again");
             }
 
-            onReply(cleaned);
+            onReply(error != null ? null : cleaned, false);
         });
     }
+
 
     /// <summary>system, then each earlier exchange as user and assistant, then the new line.</summary>
     internal static List<object> Messages(string systemPrompt, BotChatHistory.Exchange[] history, string userLine)
@@ -444,6 +580,9 @@ public static class BotLlm
     /// rejects AI talk, blocked words, links and code-like text; cuts long lines at a sentence
     /// end or a space. Pure string work: runs off the game thread.
     /// </summary>
+    /// <summary>One chat line from model text (see Clean), or null. Pure string work, any thread.</summary>
+    public static string CleanLine(string text) => Clean(text);
+
     internal static string Clean(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
