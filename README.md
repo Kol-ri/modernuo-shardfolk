@@ -591,11 +591,12 @@ deletes what it wears.
 
 **Levels.** Adventurers, mages, crafters, miners and builders roll a level when they are
 created (40% novice, 35% journeyman, 20% veteran, 5% master). It sets the main skill; no
-skill starts above 95.
+skill starts above 95. A novice's main skill starts at 40, the default `shardfolk.parties.minCombatSkill`,
+so every adventurer and mage can join a party.
 
 | Level | Main skill | Adventurer Str | Mage Int |
 |---|---|---|---|
-| novice | 35–54 | 50–65 | 55–70 |
+| novice | 40–54 | 50–65 | 55–70 |
 | journeyman | 55–69 | 60–75 | 65–80 |
 | veteran | 70–84 | 75–90 | 75–90 |
 | master | 85–95 | 95–100 | 85–95 |

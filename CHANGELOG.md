@@ -6,6 +6,9 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Novice level: a novice's main skill now starts at 40 (was 35), the default
+  `shardfolk.parties.minCombatSkill`, so every new adventurer and mage can join a party.
+
 ## v2.5.0 (2026-12-13)
 
 - Daily rhythm (`dailyRhythm`, off by default; `rhythmPeakPercent`, `rhythmPeakHour`,
