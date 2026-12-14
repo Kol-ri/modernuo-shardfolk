@@ -23,6 +23,11 @@ public static class ShardfolkPaths
     {
         get
         {
+            if (_rootForTests != null)
+            {
+                return Path.Combine(_rootForTests, "Data", "Shardfolk");
+            }
+
             if (!_migrationChecked)
             {
                 _migrationChecked = true;
@@ -34,5 +39,10 @@ public static class ShardfolkPaths
     }
 
     /// <summary>Where the per-world-save profile snapshots go (Distribution/Backups/Shardfolk).</summary>
-    public static string BackupDir { get; } = Path.Combine(AppContext.BaseDirectory, "Backups", "Shardfolk");
+    public static string BackupDir => Path.Combine(_rootForTests ?? AppContext.BaseDirectory, "Backups", "Shardfolk");
+
+    private static string _rootForTests;
+
+    /// <summary>Tests: Data/ and Backups/ go under <paramref name="root"/> instead (null = back to normal).</summary>
+    internal static void SetRootForTests(string root) => _rootForTests = root;
 }

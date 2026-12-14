@@ -111,6 +111,8 @@ public enum BotStat
     LlmReplyMs,
     LlmPromptChars,
     WhereAnswered,
+    LlmBackgroundRequests,
+    LlmBackgroundReplyMs,
 }
 
 /// <summary>What a brain is doing, for the activity samples.</summary>
@@ -416,7 +418,10 @@ public static class BotStats
         var hourChars = hourN > 0 ? LastHour(BotStat.LlmPromptChars) / hourN : 0;
         var allChars = allN > 0 ? SinceStart(BotStat.LlmPromptChars) / allN : 0;
 
-        return $"LLM requests {hourN}/{allN}: average reply {hourMs}/{allMs} ms, system prompt {hourChars}/{allChars} chars (about {hourChars / 4}/{allChars / 4} tokens); where-answers {Pair(BotStat.WhereAnswered)}";
+        var bgN = SinceStart(BotStat.LlmBackgroundRequests);
+        var bgMs = bgN > 0 ? SinceStart(BotStat.LlmBackgroundReplyMs) / bgN : 0;
+
+        return $"LLM requests {hourN}/{allN}: average reply {hourMs}/{allMs} ms, system prompt {hourChars}/{allChars} chars (about {hourChars / 4}/{allChars / 4} tokens); where-answers {Pair(BotStat.WhereAnswered)}; background (add-ons) {Pair(BotStat.LlmBackgroundRequests)}, average {bgMs} ms since start";
     }
 
     private static string FacetCounts()
@@ -520,6 +525,11 @@ public static class BotStats
         lines.Add($"Worn by bots: {worn} items on {bodies} bodies ({outfit} outfit items); items in the world {World.Items.Count}");
 
         AddCrafterLines(lines);
+
+        foreach (var addon in BotAddons.All)
+        {
+            addon.AddStatsLines(lines);
+        }
 
         BotManager.ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs, out var slowest);
         lines.Add(

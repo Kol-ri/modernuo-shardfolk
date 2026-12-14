@@ -1,0 +1,215 @@
+// =====================================================================================
+//  Shardfolk.Social / SocialModel.cs
+//
+//  What a bot remembers about one player: a pair (bot + player serial, both names, first
+//  met, last seen, how often they talked, a summary line of folded notes) and its fact
+//  notes. ISocialStore is the only way in: JsonSocialStore keeps it all in social.json,
+//  SqliteSocialStore in social.db with a hot cache. Game loop only, except where a store
+//  says otherwise.
+// =====================================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Server.Shardfolk;
+
+/// <summary>What a note is about. The number is its importance rank when notes compete for room.</summary>
+public enum SocialNoteKind
+{
+    Met,
+    Traded,
+    Partied,
+    FoughtBeside,
+    Helped,
+    AttackedBy,
+}
+
+public sealed class SocialNote
+{
+    public const int MaxText = 80;
+
+    public DateTime At { get; set; }
+    public SocialNoteKind Kind { get; set; }
+
+    /// <summary>The fact, from the bot's side ("bought a katana from your vendor"), at most 80 characters.</summary>
+    public string Text { get; set; }
+
+    /// <summary>Where it happened ("Minoc", "Covetous"), or null.</summary>
+    public string Place { get; set; }
+
+    /// <summary>How many times the same fact happened in a row (shown as "3 times").</summary>
+    public int Count { get; set; } = 1;
+
+    public SocialNote Copy() => new() { At = At, Kind = Kind, Text = Text, Place = Place, Count = Count };
+
+    /// <summary>1 met/talked, 2 traded, 3 partied or fought beside, 4 helped or attacked by.</summary>
+    public static int Importance(SocialNoteKind kind) =>
+        kind switch
+        {
+            SocialNoteKind.Met                                     => 1,
+            SocialNoteKind.Traded                                  => 2,
+            SocialNoteKind.Partied or SocialNoteKind.FoughtBeside  => 3,
+            _                                                      => 4
+        };
+}
+
+/// <summary>Counts of notes folded into a pair's summary line (SQLite storage).</summary>
+public sealed class SocialFolded
+{
+    public int Met { get; set; }
+    public int Traded { get; set; }
+    public int Partied { get; set; }
+    public int FoughtBeside { get; set; }
+    public int Helped { get; set; }
+    public int AttackedBy { get; set; }
+    public DateTime? Since { get; set; }
+
+    public bool IsEmpty => Met + Traded + Partied + FoughtBeside + Helped + AttackedBy == 0;
+
+    public void Add(SocialNoteKind kind, int count, DateTime at)
+    {
+        switch (kind)
+        {
+            case SocialNoteKind.Met:
+                {
+                    Met += count;
+                    break;
+                }
+            case SocialNoteKind.Traded:
+                {
+                    Traded += count;
+                    break;
+                }
+            case SocialNoteKind.Partied:
+                {
+                    Partied += count;
+                    break;
+                }
+            case SocialNoteKind.FoughtBeside:
+                {
+                    FoughtBeside += count;
+                    break;
+                }
+            case SocialNoteKind.Helped:
+                {
+                    Helped += count;
+                    break;
+                }
+            default:
+                {
+                    AttackedBy += count;
+                    break;
+                }
+        }
+
+        if (Since == null || at < Since)
+        {
+            Since = at;
+        }
+    }
+
+    public SocialFolded Copy() =>
+        new()
+        {
+            Met = Met, Traded = Traded, Partied = Partied, FoughtBeside = FoughtBeside, Helped = Helped,
+            AttackedBy = AttackedBy, Since = Since
+        };
+}
+
+public sealed class SocialPair
+{
+    public uint Bot { get; set; }
+    public uint Player { get; set; }
+    public string BotName { get; set; }
+    public string PlayerName { get; set; }
+    public DateTime FirstMet { get; set; }
+    public string FirstPlace { get; set; }
+    public DateTime LastSeen { get; set; }
+
+    /// <summary>How many times the bot answered this player.</summary>
+    public int Talks { get; set; }
+
+    /// <summary>Older notes folded into counts (SQLite storage); null when nothing was folded.</summary>
+    public SocialFolded Folded { get; set; }
+
+    /// <summary>Newest last.</summary>
+    public List<SocialNote> Notes { get; set; } = new();
+
+    public SocialPair Copy()
+    {
+        var copy = new SocialPair
+        {
+            Bot = Bot, Player = Player, BotName = BotName, PlayerName = PlayerName, FirstMet = FirstMet,
+            FirstPlace = FirstPlace, LastSeen = LastSeen, Talks = Talks, Folded = Folded?.Copy(),
+            Notes = new List<SocialNote>(Notes.Count)
+        };
+
+        foreach (var n in Notes)
+        {
+            copy.Notes.Add(n.Copy());
+        }
+
+        return copy;
+    }
+}
+
+/// <summary>Figures for [BotStats and [BotSocial.</summary>
+public readonly record struct SocialStoreStats(
+    string Mode,
+    string Fallback,
+    long FileBytes,
+    long Pairs,
+    long Notes,
+    int QueueLength,
+    DateTime? LastWrite,
+    double LastWriteMs,
+    string LastError
+);
+
+/// <summary>
+/// Every read and write of the social memory. Game loop only; a store that talks to a
+/// database does so on its own thread and never blocks the caller.
+/// </summary>
+public interface ISocialStore
+{
+    /// <summary>"json" or "sqlite".</summary>
+    string Mode { get; }
+
+    /// <summary>Start-up: loads or opens the store. False if it cannot be used (the caller falls back to json).</summary>
+    bool Start();
+
+    /// <summary>The pair if known now (never waits for a database), else null. Do not change it.</summary>
+    SocialPair Get(uint bot, uint player);
+
+    /// <summary>Every pair of <paramref name="bot"/> known now, most recently seen first.</summary>
+    List<SocialPair> PairsOf(uint bot);
+
+    /// <summary>
+    /// Records a meeting: creates the pair (with a Met note) if new, updates names and last
+    /// seen, and counts a talk if <paramref name="talked"/>.
+    /// </summary>
+    void Touch(uint bot, string botName, uint player, string playerName, string place, bool talked);
+
+    /// <summary>Adds a note (creates the pair if new). The text is cut to 80 characters.</summary>
+    void AddNote(uint bot, string botName, uint player, string playerName, SocialNoteKind kind, string text, string place);
+
+    /// <summary>Forgets one player (or every player when null) for this bot. Returns how many pairs went.</summary>
+    int Forget(uint bot, uint? player);
+
+    /// <summary>The bot is gone: every pair of it goes.</summary>
+    void DropBot(uint bot);
+
+    /// <summary>The player character is gone or renamed: every pair with it goes.</summary>
+    void DropPlayer(uint player);
+
+    /// <summary>A player logged in: a store with a cache loads their pairs (in the background).</summary>
+    void OnPlayerLogin(uint player);
+
+    /// <summary>Called on the game loop with the world save (data copied, written off the loop).</summary>
+    void OnWorldSave();
+
+    /// <summary>Shutdown, game loop: everything written and closed before it returns.</summary>
+    void Shutdown();
+
+    SocialStoreStats Stats();
+}

@@ -3,11 +3,13 @@
 // -------------------------------------------------------------------------------------
 //  The LLM system prompt. Stable parts first, so the LLM server (KoboldCpp) can reuse the
 //  cached prefix: the world note and the rules are the same for every bot, the persona and
-//  job the same for one bot; the place, activity and memory change and come last. The chat
-//  history goes as separate messages (BotChatHistory), not in here.
+//  job the same for one bot; the place, activity and memory change and come last, and the
+//  add-ons' text (IBotAddon.PromptExtra) last of all. The chat history goes as separate
+//  messages (BotChatHistory), not in here.
 //
-//  The whole prompt stays under MaxChars (about 350 tokens at 4 characters a token): memory
-//  notes go first, oldest first, then the extras of the context line.
+//  The whole prompt stays under MaxChars (about 350 tokens at 4 characters a token): add-on
+//  text goes first (each from its end, one "; "-separated piece at a time), then memory notes,
+//  oldest first, then the extras of the context line.
 // =====================================================================================
 
 using System;
@@ -41,6 +43,9 @@ public static class BotPrompt
         public string Wants;
         public string Lately;
         public IReadOnlyList<string> Memory = Array.Empty<string>();
+
+        /// <summary>Add-on text, one entry per add-on, each on its own line at the end.</summary>
+        public IReadOnlyList<string> Extra = Array.Empty<string>();
     }
 
     /// <summary>The system prompt for <paramref name="p"/>, at most <paramref name="maxChars"/> long where trimming allows.</summary>
@@ -51,17 +56,30 @@ public static class BotPrompt
         var wants = p.Wants;
         var near = p.NearWaypoint;
         var lately = p.Lately;
+        var extra = new List<string>();
+
+        foreach (var e in p.Extra ?? Array.Empty<string>())
+        {
+            if (!string.IsNullOrWhiteSpace(e))
+            {
+                extra.Add(e.Trim());
+            }
+        }
 
         while (true)
         {
-            var text = Compose(p, memory, near, sells, wants, lately);
+            var text = Compose(p, memory, near, sells, wants, lately, extra);
 
             if (text.Length <= maxChars)
             {
                 return text;
             }
 
-            if (memory.Count > 0)
+            if (extra.Count > 0)
+            {
+                TrimLastExtra(extra);
+            }
+            else if (memory.Count > 0)
             {
                 memory.RemoveAt(0);
             }
@@ -84,7 +102,23 @@ public static class BotPrompt
         }
     }
 
-    private static string Compose(Parts p, List<string> memory, string near, string sells, string wants, string lately)
+    /// <summary>Drops the last "; "-separated piece of the last extra, or the whole entry if it has one piece.</summary>
+    private static void TrimLastExtra(List<string> extra)
+    {
+        var last = extra[^1];
+        var cut = last.LastIndexOf("; ", StringComparison.Ordinal);
+
+        if (cut > 0)
+        {
+            extra[^1] = last[..cut].TrimEnd() + ".";
+        }
+        else
+        {
+            extra.RemoveAt(extra.Count - 1);
+        }
+    }
+
+    private static string Compose(Parts p, List<string> memory, string near, string sells, string wants, string lately, List<string> extra)
     {
         using var sb = ValueStringBuilder.Create(1024);
 
@@ -154,6 +188,12 @@ public static class BotPrompt
             }
 
             sb.Append('.');
+        }
+
+        foreach (var e in extra)
+        {
+            sb.Append('\n');
+            sb.Append(e);
         }
 
         return sb.ToString();

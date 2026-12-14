@@ -10,18 +10,10 @@
 //  20) is above 0, a copy goes to Backups/Shardfolk/bots-<save time>.json, the newest that
 //  many kept, so profiles and bodies can be restored from the same point in time.
 //
-//  Two halves, split by thread:
-//    - EventSink.WorldSave runs on the game loop right after the world is serialized: each
-//      profile is copied there (fields and lists, no JSON; game state is only read on the
-//      loop) and the copies are handed over.
-//    - EventSink.WorldSavePostSnapshot runs on ModernUO's world-save writer thread once the
-//      save files are written (where AutoArchive makes its backups): the copies are turned
-//      into JSON and bots.json and the snapshot are written there, off the loop. JSON for
-//      10,000 profiles takes about 90 ms and writes to a network or pooled-disk share
-//      100-300 ms, too long for the loop. Only the copies and files are touched there.
-//
-//  EventSink.Shutdown writes bots.json once more on the game loop, after Core has waited
-//  for any world-save write.
+//  A BotSaveJob (BotSaveWriter): each profile is copied on the game loop (fields and lists,
+//  no JSON), and the copies are turned into JSON and written on the world-save writer
+//  thread. JSON for 10,000 profiles takes about 90 ms and writes to a network or pooled-disk
+//  share 100-300 ms, too long for the loop.
 //
 //  Read-only mode (see BotProfileStore) writes nothing: an empty or partial list would
 //  replace the profiles that could not be read and push the good snapshots out of the set.
@@ -34,14 +26,16 @@ using Server.Logging;
 
 namespace Server.Shardfolk;
 
-public static class BotProfileSnapshots
+public sealed class BotProfileSnapshots : BotSaveJob
 {
     private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotProfileSnapshots));
+
+    internal static readonly BotProfileSnapshots Instance = new();
 
     // Copying the profiles on the loop should stay well under this; above it, a warning.
     private const double LoopWarnMs = 10;
 
-    private sealed class Pending
+    private sealed class Copy
     {
         public BotProfile[] Profiles;
         public int Count;
@@ -50,38 +44,28 @@ public static class BotProfileSnapshots
         public double LoopMs;
     }
 
-    // The only hand-off between the two threads: set on the loop, taken by the writer thread.
-    private static Pending _pending;
-
     // Profile copies reused from save to save, so once they exist a world save allocates
     // nothing on the loop. Only the loop touches _pool; _poolInUse is 1 from the copy until
     // the writer thread has written them (or the loop drops a write the writer never took).
     // A save that finds them in use copies into a new array instead.
-    private static BotProfile[] _pool;
-    private static int _poolInUse;
+    private BotProfile[] _pool;
+    private int _poolInUse;
 
     public static void Configure()
     {
         if (BotConfig.Enabled)
         {
-            EventSink.WorldSave += OnWorldSave;
-            EventSink.WorldSavePostSnapshot += OnWorldSavePostSnapshot;
-            EventSink.Shutdown += OnShutdown;
+            BotSaveWriter.Register(Instance);
         }
     }
 
-    // Game loop.
-    private static void OnWorldSave()
+    public override string Name => "bots.json";
+
+    public override object Capture()
     {
         if (BotProfileStore.ReadOnly || !BotManager.ProfilesLoaded)
         {
-            return;
-        }
-
-        // A write the writer thread never took is replaced by this one; its copies are free.
-        if (Interlocked.Exchange(ref _pending, null) is { Pooled: true })
-        {
-            Volatile.Write(ref _poolInUse, 0);
+            return null;
         }
 
         var pooled = Interlocked.CompareExchange(ref _poolInUse, 1, 0) == 0;
@@ -105,22 +89,20 @@ public static class BotProfileSnapshots
             );
         }
 
-        Volatile.Write(
-            ref _pending,
-            new Pending { Profiles = copies, Count = count, Pooled = pooled, At = DateTime.Now, LoopMs = loopMs }
-        );
+        return new Copy { Profiles = copies, Count = count, Pooled = pooled, At = DateTime.Now, LoopMs = loopMs };
     }
 
-    // World-save writer thread.
-    private static void OnWorldSavePostSnapshot(WorldSavePostSnapshotEventArgs args)
+    public override void Discard(object state)
     {
-        var pending = Interlocked.Exchange(ref _pending, null);
-
-        if (pending == null)
+        if (state is Copy { Pooled: true })
         {
-            return;
+            Volatile.Write(ref _poolInUse, 0);
         }
+    }
 
+    public override void Write(object state)
+    {
+        var pending = (Copy)state;
         var start = Stopwatch.GetTimestamp();
         var written = false;
 
@@ -159,18 +141,10 @@ public static class BotProfileSnapshots
         BotStats.RecordSave(new BotStats.SaveTime(pending.At, pending.Count, pending.LoopMs, writerMs, written));
     }
 
-    private static void OnShutdown()
+    public override void WriteAtShutdown()
     {
         if (BotProfileStore.ReadOnly || !BotManager.ProfilesLoaded)
         {
-            return;
-        }
-
-        // A shutdown that starts off the loop (an external process exit) may run while the
-        // loop still changes profiles; they are only read on the loop.
-        if (Thread.CurrentThread != Core.Thread)
-        {
-            logger.Warning("Shardfolk: shutdown off the game loop; bots.json not written (it holds the last world save)");
             return;
         }
 

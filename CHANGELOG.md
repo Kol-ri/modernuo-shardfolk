@@ -8,6 +8,13 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 - Novice level: a novice's main skill now starts at 40 (was 35), the default
   `shardfolk.parties.minCombatSkill`, so every new adventurer and mage can join a party.
+- Shardfolk.Social add-on (`shardfolk.social.*`): bots remember the players they meet (talks,
+  vendor buys, parties, fights) for LLM replies and greetings; idle bots chat with each other
+  where players can see them (canned, or one background LLM request that never delays a
+  player). Storage in `social.json`, or `social.db` with SQLite in the shard's build.
+  `[BotSocial`, `[BotStats` lines. Core: new `IBotAddon` hooks (PromptExtra, OnAnswered,
+  KeepsPlayerNotes, Greeting, AddStatsLines), `BotEvents`, `BotManager.Say`, background LLM
+  requests, and a shared world-save writer for `bots.json`.
 
 ## v2.5.0 (2026-12-13)
 
