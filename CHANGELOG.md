@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.6.0 (2026-12-14)
+
 - Novice level: a novice's main skill now starts at 40 (was 35), the default
   `shardfolk.parties.minCombatSkill`, so every new adventurer and mage can join a party.
 - Shardfolk.Social add-on (`shardfolk.social.*`): bots remember the players they meet (talks,
