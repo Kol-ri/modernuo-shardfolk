@@ -6,7 +6,7 @@
 //  sets its main skill, and for adventurers and mages its main stat:
 //
 //    level        main skill   adventurer Str   mage Int
-//    novice       35-54        50-65            55-70
+//    novice       40-54        50-65            55-70
 //    journeyman   55-69        60-75            65-80
 //    veteran      70-84        75-90            75-90
 //    master       85-95        95-100           85-95
@@ -47,7 +47,7 @@ public static class BotLevels
     /// <summary>Chance of each level, in percent: novice, journeyman, veteran, master.</summary>
     public static readonly int[] Weights = { 40, 35, 20, 5 };
 
-    public static readonly (int Min, int Max)[] SkillBands = { (35, 54), (55, 69), (70, 84), (85, 95) };
+    public static readonly (int Min, int Max)[] SkillBands = { (40, 54), (55, 69), (70, 84), (85, 95) };
     public static readonly (int Min, int Max)[] AdventurerStr = { (50, 65), (60, 75), (75, 90), (95, 100) };
     public static readonly (int Min, int Max)[] MageInt = { (55, 70), (65, 80), (75, 90), (85, 95) };
 
