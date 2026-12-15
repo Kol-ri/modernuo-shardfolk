@@ -70,8 +70,8 @@ Then, in game with an Owner account (the one ModernUO offers to create at first 
    - `[Decorate`;
    - `[ImportSpawners Data/Spawns/shared/**/*.json`, plus the spawner folder for your
      expansion: `Data/Spawns/post-uoml/**/*.json` or `Data/Spawns/uoml/**/*.json` (see
-     ModernUO's documentation for which one fits your era). ModernUO's own usage message
-     for this command still calls it `[GenerateSpawners`; type `[ImportSpawners`.
+     ModernUO's documentation for which one fits your era). `[GenerateSpawners` is another
+     name for the same command.
 2. `[BotAutoWaypoints`: waypoints on each facet in `shardfolk.facets` (default Felucca
    and Trammel), from that facet's own NPCs, mountains and dungeons.
 3. `[BotAddTownSpawns`: spawn points at every town on the facet you stand on. Run it once
@@ -1540,6 +1540,9 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
   writes the whole file from the settings loaded at start-up, so hand edits made to it while
   the server runs are lost. Edit the file only while the server is stopped, or restore the
   copy the panel leaves in `Backups/Shardfolk/` (see "Admin (Administrators only)").
+- **Bots can crowd into a square at busy hangouts.** On a shard with 1000+ bots, many can
+  gather in one tight square block at a busy hangout instead of spreading out. The cause is
+  not known yet; a fix is planned.
 
 ## Security
 
