@@ -4,8 +4,8 @@
 //  The upgrade path for shards set up before 2.0.0, when the module was called PlayerBots.
 //  This is the only code file that names it: the old setting prefix "playerBots." (read when
 //  the shardfolk.* key is missing) and the old data folder Data/PlayerBots (copied once to
-//  Data/Shardfolk). Remove it only in a MAJOR release, together with the README appendix
-//  "Upgrading from versions before 2.0.0".
+//  Data/Shardfolk). Remove it only in a MAJOR release, together with docs/upgrading-from-1.x.md
+//  ("Upgrading from versions before 2.0.0").
 // =====================================================================================
 
 using System;

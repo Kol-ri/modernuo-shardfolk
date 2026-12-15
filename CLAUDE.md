@@ -15,12 +15,14 @@ everything in it. A shard's `CLAUDE.md` may add its own rules on how it runs and
   registers from its own `Configure()`, and has a `shardfolk.<name>.enabled` setting.
 - No shard-specific values in code: every tunable is read from `modernuo.json`
   (`shardfolk.*`, `shardfolk.<addon>.*`) with a generic default, and is listed in
-  `README.md`. Read settings with `ServerConfiguration.GetSetting` (never
-  `GetOrUpdateSetting`, which writes defaults into the shard's config). Where a facet is
-  needed and none is known, use `BotConfig.DefaultFacet`, never a hard-coded map.
-- Changes to ModernUO's own files ship as `patches/*.patch`, with a README section saying
-  what each one changes and how to reverse it.
-- Keep `README.md` in step: new settings, commands and add-ons go in its tables.
+  `docs/settings.md` (add-on settings in the add-on's own `README.md`). Read settings
+  with `ServerConfiguration.GetSetting` (never `GetOrUpdateSetting`, which writes defaults
+  into the shard's config). Where a facet is needed and none is known, use
+  `BotConfig.DefaultFacet`, never a hard-coded map.
+- Changes to ModernUO's own files ship as `patches/*.patch`, with a section in
+  `patches/README.md` saying what each one changes and how to reverse it.
+- Keep the docs in step: new settings go in `docs/settings.md` or the add-on README,
+  commands in `docs/commands.md`, add-ons in `README.md`'s Parts table.
 
 ## Never commit runtime data
 
@@ -92,7 +94,7 @@ Shards set up before 2.0.0 used an older module name, setting prefix and data fo
 upgrade path that still reads them (old setting keys when the `shardfolk.*` key is missing,
 and a one-time copy of the old data folder to `Data/Shardfolk/`) lives only in
 `Shardfolk/ShardfolkLegacy.cs`; the old name otherwise appears only in `CHANGELOG.md` entries
-for v2.0.0 and earlier and in the README appendix "Upgrading from versions before 2.0.0".
+for v2.0.0 and earlier and in `docs/upgrading-from-1.x.md`.
 Keep all three until a MAJOR release drops the upgrade path, and test it
 (`ShardfolkLegacyTests` in the shard). New code, comments, log lines and CHANGELOG entries
 use the name Shardfolk only.

@@ -1,0 +1,198 @@
+# Bot names and jobs
+
+## Bot names
+
+Every new bot gets a first and a last name, unique among bots and real player characters
+(case-insensitive), with no digits. The last name is descriptive (Ironhand, Fleetfoot), never a
+job or trade: a job, speciality or trade word, or one ending in smith, maker or monger, is
+refused. Fletcher, Cooper and Wainwright are allowed. Every name passes ModernUO's own
+character-creation check (`NameVerification.ValidatePlayerName`: at most 16 characters with the
+space, letters only, its word filter). Names come from 110 first names per gender and
+112 last names (about 23,800 combinations within 16 characters); past those, one-word compound last names (Iron +
+hand). When every name is taken, `[BotPopulate` stops and logs a warning instead of numbering
+names.
+
+At start-up (`fixBotNames`, on by default) bots whose name breaks these rules are renamed:
+digits, a job as last name, a name ModernUO would refuse, a player character's name, or a name
+another bot with a lower serial already has. A renamed bot keeps its first name where it is a real
+one ("Freya Fleetfoot" becomes "Freya Holt", "Nolan27" becomes "Nolan Vale"). The maker's
+mark on its own goods in pack and bank follows the new name, and memory notes that named it by an
+old name of its own are updated. The log says `Shardfolk: renamed N bots (digits X, job surnames
+Y, duplicates Z, ...)` and the renames are appended to `Data/Shardfolk/renames-<yyyy-MM-dd>.txt`
+(serial, old name, new name, reason). A second start renames nothing. Existing one-word names
+that break no rule stay. Not touched: memory notes about another bot under a duplicate name
+(ambiguous), and goods a bot already sold, which keep the old maker's mark.
+
+## Jobs
+
+A new bot gets a job at random, weighted as below (jobs in `disabledJobs` are skipped);
+existing bots keep theirs. `[BotCreate "First Last" <job>` picks one.
+
+| Job | Weight | Main skills (±10) | What it does |
+|---|---|---|---|
+| crafter | 20 | By speciality (see [Crafters](#crafters)) | Buys materials and a tool from NPCs (or gathers its own), crafts with the real craft system, sells to NPCs |
+| adventurer | 20 | Swords 70, Tactics 70, Anatomy 60, Healing 60, Parry 50 | Travels to a dungeon waypoint, hunts for gold and gems, sells the gems |
+| merchant | 15 | Item ID 60, Arms Lore 55 | Browses player vendors and buys what it wants; sells leftovers to NPCs |
+| miner | 10 | Mining 75, Lumberjacking 50 | Mines ore, smelts it at a forge, sells the ingots |
+| mage | 10 | Magery 75, Eval Int 70, Meditation 65, Resisting Spells 50, Wrestling 40 | Hunts like an adventurer but casts, uses up reagents, and restocks them (`mageReagentsWanted` of each) at an NPC shop that sells them |
+| builder | 5 | Carpentry 65 | Saves up for a house deed and places it at a build site |
+| socialite | 3 | Musicianship 50, Peacemaking 40 | Hangs around town and window-shops; every job does this when it has nothing to do |
+
+## Job stats
+
+A new bot rolls Str, Dex and Int within its job's range, shaped by its skills the way a
+real player's stats would be, then starts with full hits, stamina and mana. The ranges are
+part of the job templates (`Shardfolk/BotPopulator.cs`), like skills and gold. Every
+stat is at most 100, each job's maximums sum to 225 or less, and the body's stat cap is
+enforced on top. `[BotCreate` refuses a job that has no template.
+A stat can end one point above its range straight away: setting stats starts ModernUO's
+regeneration timers, whose passive Focus and Meditation checks can gain a stat, as they
+do for any player.
+
+| Job | Str | Dex | Int | Why |
+|---|---|---|---|---|
+| socialite | 25–40 | 35–50 | 45–65 | Bard skills |
+| crafter | by speciality | | | See [Crafters](#crafters) |
+| merchant | 25–40 | 25–40 | 55–75 | Lore skills train Int |
+| adventurer | 50–100 | 50–70 | 25–40 | Warrior; Str is set by its level (see [Outfits and levels](outfits.md)) |
+| mage | 35–50 | 25–40 | 55–95 | Caster; Int is set by its level; full leather needs 25 Str at most |
+| miner | 70–90 | 30–45 | 20–35 | Mining and lumberjacking train Str |
+| builder | 50–70 | 35–50 | 35–50 | Carpentry trains Str, then Dex |
+
+## Full packs
+
+Before a bot plans gathering, work or shopping, and after each round of work, it checks its
+backpack. Over `packFullPercent` of the pack's item or weight limit, it drops the rest of the
+trip and unloads like a player would. A miner, smith or tinker carrying ore first smelts it at a
+forge (ore is heavy, ingots light). Otherwise it walks to an NPC vendor and sells its job's
+surplus (ore and ingots for a miner, its own goods for a crafter, gems for adventurers and
+mages, weapons and armor for a merchant), then banks the takings. If no vendor will buy, it
+walks to a banker and deposits the surplus and any gold above twice its reserve. With nothing
+to unload, or nowhere to take it, it hangs out instead of working, and its job's warning is
+logged once.
+
+Nothing is dropped on the ground. If an item still does not fit in the pack, it goes to the
+bot's bank box from wherever it stands, and if that is full too it is deleted; `[BotStats`
+counts both, and the log (and `[BotWatch`) names the bot, the item and the pack's load. Both
+should be rare.
+
+## Forges
+
+Bots smelt and smith under the player rule: a forge within 2 tiles to smelt, a forge and an
+anvil within 2 tiles to smith (ModernUO's own blacksmithing check, line of sight included).
+On top of that the forge must be on the bot's side of any wall: a walk of at most 3 steps
+reaches a tile next to it. Line of sight alone passes diagonally between two wall corners and
+over counters; the walk does not. Walls, closed doors and furniture block it, other mobiles
+do not. Forge waypoints, `[BotAutoWaypoints`, `[BotCheckWaypoints`, `[BotAddWaypoint Forge`
+and the smelt and smith steps all use this same rule.
+
+Forge waypoints therefore sit within 1 tile of a forge, and bots walk to within 1 tile of the
+waypoint itself (other kinds spread bots up to 2 tiles around theirs). Smiths only pick Forge
+waypoints with an anvil within 1 tile too; for them a Forge waypoint without one does not count
+at all, so it does not hold its town's place under `waypointSpreadTiles` and the town's
+smithy with an anvil is still chosen. Likewise, a bot going to smelt passes over Forge waypoints with no
+workable forge within 1 tile. A bot that reaches a Forge waypoint and finds no
+forge (or anvil) in reach drops the plan and avoids that waypoint for `walkBlockMinutes`, and
+the server log names the waypoint once: it then uses another forge, or banks or sells its ore,
+or goes on mining. It never smelts or smiths without a forge. `[BotStats` counts these as
+"no forge in range".
+
+## Crafters
+
+Each crafter has a speciality (`Speciality` in `bots.json`), rolled by `crafterMix` among the
+trades whose tool an NPC within `maxWorkDistance` of its home, and reachable from it by road,
+sells, where the facet has a road graph (a crafter could never work at the others; fletcher's
+tools, for one, are sold only by Bowyers). Blacksmith is always open,
+and takes the whole weight where nothing else is. The job is still `crafter`; `[BotList` and the `[Bots` panel show it as "crafter (tailor)", and
+`[BotCreate "First Last" crafter <speciality>` or the panel's "Crafter as" picker choose one.
+
+| Speciality | Main skill | Side skills (about 15 lower, at least 30) | Str | Dex | Int | Materials | Tool | Works at | Short of materials |
+|---|---|---|---|---|---|---|---|---|---|
+| blacksmith | Blacksmith | Mining, Arms Lore | 60–80 | 30–45 | 30–45 | iron ingots | tongs or smith's hammer | a Forge waypoint with an anvil in reach | mines and smelts |
+| tailor | Tailoring | Arms Lore | 35–50 | 55–75 | 40–55 | cloth, leather | sewing kit | next to a tailor or weaver | waits |
+| carpenter | Carpentry | Lumberjacking | 60–80 | 40–55 | 25–40 | boards or logs | dovetail saw, saw or hammer | next to a carpenter | chops logs |
+| tinker | Tinkering | Mining | 35–50 | 55–70 | 45–60 | iron ingots, boards or logs | tinker's tools | next to a tinker | mines and smelts |
+| bowyer | Fletching | Lumberjacking, Archery | 45–60 | 55–75 | 25–40 | boards or logs | fletcher's tools | next to a bowyer | chops logs |
+
+The other crafting skills are 0. No crafter starts above 95 in any skill; stats keep to the stat
+cap. Without a shop of its trade near home, a crafter works at a Hangout waypoint, else at its
+own house.
+
+**As a player crafts.** A crafter makes items from its craft system's own list with ModernUO's
+own craft code: the real success chance (a failure uses up materials, as for a player), the
+real exceptional chance, real skill and stat gains, and tool wear. It leaves out recipes, items
+that need heat, an oven or a mill, items of a later expansion, and items that need materials of
+another speciality. It picks what to make by expected NPC price against material cost, at
+random among the profitable items, else among the three least bad. Items no NPC buys, or that
+went unsold on its last trip, it makes only while it holds fewer than 3 of that item and fewer
+than 10 such goods in all (pack and bank), so they never pile up. A crafter with nothing that pays at its skill
+practises: it makes the cheapest item it can still gain skill on (one an NPC buys first), and buys
+materials for it only within `crafterPractiseGold` a day. If it can gain on nothing it has the
+materials for, it makes the item that loses least, one an NPC buys first. While something
+does pay, `crafterTrainPercent` of its choices (default 20%) go to the cheapest item it can still
+gain skill on with a raw success chance of 0.5 or more (an NPC buyer first): items far below its
+skill pay best but, as for a player, give no gain. Like a
+player using "make last", it makes the same item up to 5 times in a row while it still can,
+then chooses again.
+
+**Tools and materials are bought.** A crafter buys its tool from an NPC, and a new one when it
+wears out; with no NPC selling one within `vendorSearchRange` of home it goes up to four times
+as far, then as far as `maxWorkDistance` (fletcher's tools are sold only by Bowyers, which many
+towns lack), and if none sells one even there, or it cannot pay, it looks again ten minutes later.
+It uses its most worn tool first (as a player uses up the old one before the new), so tools in
+the pack are worn out before it buys another, and it keeps at most one spare: further tools of
+its trade go with its goods to an NPC or the bank. A tool breaks on the craft that uses its last
+use (ModernUO's own wear).
+Materials come from NPC shops at their real prices (the nearest shop with them in stock, as far as
+for a tool; twice that, if none nearer has them, only for a crafter that cannot gather its own,
+since near shops run out of ingots when many smiths and tinkers share them, and a town may have
+one shop of 20 boards). Only a shop
+with a road route from home counts (the road graph, where the facet has one): never one on an
+island such as Skara Brae. A shop refills
+for bots as it does for players: an hour after its last refill, and an item that sold out comes
+back doubled, up to 999 (ModernUO's own restock), so supply grows where bots buy most. Buying
+happens only while the bot has more gold than its reserve (pack and bank): gold paid to NPCs
+leaves the economy. Without the gold or a
+shop in stock, smiths and tinkers mine and smelt their own ingots, carpenters and bowyers chop
+logs at a Tree waypoint (with an axe they bought, held in hand as lumberjacking requires: only one
+by a guarded town, in its guarded area or within 15 tiles of it, that the road graph joins to
+home, since bots chop with no thought of monsters), and
+a tailor waits. Gathering is simulated as for miners: each chop or mining cycle makes one real
+skill check (Lumberjacking or Mining over 0-100, as for ordinary logs and iron ore, with the
+shard's anti-macro limits) for gain, and yields the same either way. They gather only when short of materials: with
+plenty but nothing they may make (see the caps above) more would only fill the pack. Only smiths
+and tinkers smelt or mine because they hold ore; a full pack of a crafter's own material, more
+than twice `crafterIngotsWanted`, goes to the bank.
+
+**Selling.** It sells its own work (items its speciality makes, made by a craft) to NPCs once it
+has 6 an NPC buys. Never sold: anything worn, its work tool, or a free outfit item (in hand or
+in the pack). A trip goes to the nearest NPC that buys any of them; what that one does not buy
+waits for a trip to another NPC in reach that does, and only goods no NPC in reach buys count as
+unsold (see the caps above). As NPCs buy only empty containers, it empties the boxes and crates
+it made first: the key a crafted box holds is thrown away with it, anything else goes in the pack
+and is sold too. `[BotStats` shows, per speciality, how many crafters there are, items made,
+exceptional, failed and refused, tools bought, and gold in and out over the last hour.
+
+**Upgrading crafters from before specialities.** Each crafter without a speciality gets one
+once, in the outfit pass (`crafterSpecialities` on): rolled from its serial by `crafterMix`, with
+the same tool-seller rule.
+Its level is kept: its Blacksmith value moves to the new main skill, side skills are set about
+15 lower, and the other crafting skills go to 0. Stats move into the speciality's ranges. Its
+persona, LLM job line and wants follow the speciality. `[BotOutfit preview` (and the start-up
+log) shows the mix and the main-skill spread before the pass runs.
+
+**Crafters with no tool seller.** A crafter that already has a speciality is checked once, in
+the outfit pass: if no NPC within `maxWorkDistance` of its home (and on its road network) sells its tool, it re-rolls by
+the rule above, its main skill value moves to the new trade (level kept, as in the upgrade), and
+it is dressed for it. The check is not repeated, so a vendor that dies or respawns later changes
+nothing. `SpecialityChecked` in `bots.json` records it; crafters rolled with the rule have it
+from the start, and so do crafters given a speciality with `[BotCreate`. `[BotOutfit preview`
+lists the changes before the pass runs, and the log counts them after.
+
+**Leftovers of an old trade.** After a trade change (the one-time upgrade, or the tool-seller
+check), and once for every crafter that has not had it yet, a crafter clears out what its old trade
+left in its pack: another trade's materials, ore (unless its trade mines) and goods it made or
+marked that its own trade does not make. On its next plan it takes them to the nearest NPC near
+home that buys any of them, and banks the rest on the same trip; its own goods, tools and outfit
+stay. `LeftoversCleared` in `bots.json` records it, and a trade change clears it. Old goods already
+in the bank stay there.

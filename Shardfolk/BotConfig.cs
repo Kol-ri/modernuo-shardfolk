@@ -5,7 +5,7 @@
 //  block of Distribution/Configuration/modernuo.json under the key shown in its comment
 //  (e.g. "shardfolk.maxBots": "500"). A missing key uses the default here. Keys are only
 //  read, never written back, so modernuo.json holds just what a shard overrides.
-//  Change a value, then restart; no rebuild needed. The README lists every key.
+//  Change a value, then restart; no rebuild needed. docs/settings.md lists every key.
 // =====================================================================================
 
 using System;
@@ -196,7 +196,7 @@ public static class BotConfig
     /// </summary>
     public static readonly bool SpotSpread = Bool("spotSpread", true);
 
-    /// <summary>shardfolk.spotRingTiles: the farthest (tiles) a spot may be from its bank, shop or waypoint; each kind has its own smaller limit too (README).</summary>
+    /// <summary>shardfolk.spotRingTiles: the farthest (tiles) a spot may be from its bank, shop or waypoint; each kind has its own smaller limit too (docs/daily-life.md, "Personal spots").</summary>
     public static readonly int SpotRingTiles = Math.Clamp(Int("spotRingTiles", 4), 0, 4);
 
     /// <summary>

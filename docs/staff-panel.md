@@ -1,0 +1,142 @@
+# Staff panel
+
+`[Bots` (GameMaster) opens a panel for all the [GM commands](commands.md), laid out like `[Admin`: pages
+down the left, the replies to the last button at the top, the page below. Every button runs the
+command named in brackets as if you had typed it, so the access check, the command log and the
+reply are the command's own. The reply shows at the top in yellow (red for a refusal), and the
+whole of it is in your journal; after a button the panel reopens on the same page. Each page has
+a **?** button (top right) with a short version of the text below.
+
+Buttons marked **Admin** here need Administrator access and are not shown to Game Masters; the
+`[BotChatTest` button is shown only with `devCommands`. Every button that deletes, removes,
+retires, resets, clears or fixes asks first, in a window that names how many things it affects;
+the action runs only if you answer Yes, and the panel checks your access again when you do.
+
+## Overview
+
+Bots active and dormant (over `maxActive`), with the `maxBots` and `maxActive` settings; bots per
+home facet against the `autoPopulateFacets` target; players online, and **Paused** (yes when
+`pauseWhenEmpty` is on and no one is online, so staff online count too); LLM chat state and any
+back-off; think time over the last minute; the last `bots.json` write at a world save and any
+changes still waiting for the next save. A red line means `bots.json` is read-only. **Refresh**
+redraws the page.
+
+## Bots
+
+Two tabs at the top of the page: **Create** and **Inspect** (the one the page opens on). What you
+type or pick on one tab is kept while you look at the other.
+
+**Create**
+
+- **Job** and **Crafter role** + **New bot** + **Create at my feet**: `[BotCreate "First Last" <job>
+  [speciality]`. The role is used only for crafters; "rolled" leaves the speciality to
+  `crafterMix`. The name is a first and a last name, checked as `[BotCreate` checks it; blank
+  makes one up.
+- **Count, here, radius + Populate**: `[BotPopulate <count> [here [radius]]`.
+- **Fix-ups**: **Range + Unstick** (`[BotUnstick [range]`), and **Re-dress all bots** (GameMaster):
+  `[BotOutfit all` (asks first, with the count): each bot when no player can see it, free, for its
+  current skills and Str.
+- The name, count, radius and range boxes and the "here" box empty after one of these runs, so a
+  second press does not repeat it by accident (a refused entry stays, to be corrected).
+
+**Inspect**
+
+- **Name / Job / Facet + Filter**: list only bots whose name contains, job or crafter speciality
+  starts with, or facet starts with the text; **X** clears the filter.
+- **Target a bot**: click a bot to open its page. Clicking anything else gets a polite refusal.
+- The list, 13 bots a page: each row has **Open** (the bot's page), **Go** (`[Go <serial>`, to
+  that exact bot), **Watch** (as `[BotWatch`, on that exact bot), **Del** (as `[BotDelete`, on that
+  exact bot; asks first). Names can repeat, which is why these act on the bot rather than its
+  name. **Job** shows a crafter's speciality. **Doing** is one of Walking, Working, Travelling
+  (fast travel), Chatting, Fighting, Waiting (also paused) or Dead.
+- The arrows at the bottom page through the list; between them, "N of M bots, page x of y" counts
+  the bots the filter shows against all running bots.
+
+**One bot** (from Open or Target a bot): where it is and its home, what it is doing, what an
+add-on reports, persona, chattiness and money limits, and its outfit (level, rolled level and
+main skill, pieces still to buy). **Go**, **Watch** / **Watch off**, **Log to journal**
+(`[BotWatch`), **Delete** (asks first), **Re-dress** (as `[BotOutfit name`, on that exact bot: free, for its current skills and Str, upgrade pieces included, no re-roll).
+While it is watched, its last decisions show on the page. **Back to the list** returns to Inspect.
+
+## Waypoints and spawns
+
+The page's nav button is **Waypoints**. Two tabs at the top: **Waypoints** and **Spawns**, each
+with its own list. The **Facet** filter is shared by both.
+
+**Waypoints**
+
+- **Kind buttons + Label + this facet only + Add waypoint here**: `[BotAddWaypoint <kind> [label]
+  [this]`. "This facet only" needs a label, since the command reads `this` as the third word.
+- **Clear kind**: `[BotClearWaypoints <kind>` for the kind picked (asks first, with the count).
+- **Check all**: `[BotCheckWaypoints`. **Check and fix**: `[BotCheckWaypoints fix` (asks first,
+  with the number that fail).
+- **Auto** (Admin): `[BotAutoWaypoints`.
+- **Kind** and **Facet + Filter** list only waypoints whose kind or facet starts with the text
+  ("Both" entries match Felucca and Trammel); **X** clears the filter. Columns: Del, Go, #, Kind,
+  Label, Location, Facet.
+
+**Spawns**
+
+- **Spawn radius + Add spawn here**: `[BotAddSpawn [radius]`. **Town radius + Add towns**:
+  `[BotAddTownSpawns [radius]`.
+- **Facet + Filter** as on the Waypoints tab. Columns: Del, Go, #, Label, Location, Facet, Radius.
+
+On both lists, # is the entry's number in the whole list (the one `[BotListWaypoints` shows).
+**Del** removes it (asks first; for waypoints this is `[BotRemoveWaypoint <n>`) and **Go** goes
+there. On your own facet Go is `[Go x y z`; for a place on another facet the panel moves you there
+(logged). "Both" means your facet if it is Felucca or Trammel, else the first listed one.
+
+## Roads
+
+- **Info**: `[BotRoads info`. **Route to a target**: `[BotRoads route` (target a spot).
+  **Tile under me**: `[BotRoads tile`.
+- **Build** (Admin): press **Build** next to a facet for `[BotRoads build <facet>`, or **Build all:
+  <facets>** for `[BotRoads build` (every facet in `facets`, which the button names; it builds them one
+  after the other). A build runs over a few minutes; while
+  it runs and the panel is open on this page, the progress shows at the top every 3 seconds. When
+  it ends, the page lists every facet of that build, one line each: done with its node count and
+  time (e.g. "Felucca: done, 34,840 nodes, 2.9 s"), or in red, failed or skipped with the reason (a
+  name in `facets` that is not a map, a failed file save, or a facet after one that failed). The
+  same lines go to your journal and the server log.
+
+## Stats and debug
+
+- The `[BotStats` report, in a scrolling box.
+- **Reset stats**: `[BotStats reset` (asks first).
+- **Chat name test**: `[BotChatTest` (only with `devCommands`).
+- **Find orphans**: lists bot bodies with no profile, paged. It scans every facet, so it runs only
+  when pressed.
+- **Delete orphans** (Admin): `[BotOrphans delete` (asks first, with the count; house owners are kept).
+
+## Admin (Administrators only)
+
+- **LLM** + **Status**: the button runs `[BotLlm off` when LLM chat is on and `[BotLlm on` when it
+  is off (until restart). The status shows any back-off; turning it on ends one.
+- **LLM settings**: the LLM connection: enabled, `llmBaseUrl`, `llmModel`, `llmApiKey`,
+  `llmMaxTokens`, `llmTimeoutSeconds`, `llmMaxConcurrent`. **Only an Owner can change them**
+  (the base URL decides where every bot's chat goes); Administrators see them read-only, with the
+  API key hidden. **Save** refuses anything but an absolute `http://` or `https://` URL with a
+  host and no spaces, user name, password, query or fragment, a model with no spaces, an API key
+  of printable ASCII with no spaces, max tokens 1-2000, timeout 1-300 seconds and max concurrent
+  1-16. It then copies `modernuo.json` to `Backups/Shardfolk/modernuo-<date>-<time>.json` (the
+  newest 5 are kept), writes each changed setting through ModernUO's
+  `ServerConfiguration.SetSetting`, and uses the new settings at once: new requests get a new HTTP
+  client, requests already running finish on the old one (it is disposed after the last), and a
+  back-off ends. Each change is logged with who made it and the old and new values; the API key
+  is never logged ("llmApiKey changed").
+  **Saving here rewrites modernuo.json; hand edits made while the server runs are lost.**
+  `SetSetting` rewrites the whole file from the settings the server loaded at start-up (it
+  deletes the file, then writes it), once per changed setting. Edit the file by hand only while
+  the server is stopped, or restore the backup if a save overwrote an edit.
+  In the API key box, an empty box keeps the current key and `-` clears it.
+  **Test** sends one tiny request on the values typed in the form, before saving: a throw-away
+  client built from them, past any back-off; nothing is saved or applied. It shows OK with the
+  reply time, or the error, at the top of the panel. An Administrator's Test uses the saved
+  settings. After a save, the panel and your journal show the backup's full path, and the
+  console logs it.
+- **Delete every bot on my facet**: `[BotDeleteFacet confirm` (asks first, with the count of
+  active and dormant bots; nothing is deleted if you change facet before answering).
+- **Facet buttons + Retire**: `[BotRetireFacet <facet>` (asks first, with the bot, waypoint and
+  spawn-point counts).
+- **Reset: preview**: `[BotResetFacet <facet>`. **Reset**: `[BotResetFacet <facet> confirm` (asks
+  first, with the number of bots that move).

@@ -1,0 +1,77 @@
+# Daily life
+
+## Daily rhythm
+
+With `dailyRhythm` on, the share of each home facet's bots that is online follows a smooth curve
+over the day: `rhythmLowPercent` at `rhythmLowHour`, rising to `rhythmPeakPercent` at
+`rhythmPeakHour` and falling back, on the `rhythmTimeZone` clock. Only bots with a brain follow it
+(dormant bots over `maxActive` stay as they are). Each bot has a play style saved in `bots.json`
+(`PlayStyle`: early 30%, evening 50%, night 20%, fixed by its serial), so the same bots are on at
+the same times. Every 15 seconds the least keen online bots are asked to log out, or the keenest
+offline bots to log in, at most 1 per 400 bots of a facet at a time, so changes and the catch-up
+after a `pauseWhenEmpty` pause are spread out.
+
+A bot asked to log out finishes its current step first, and never leaves while fighting, fleeing,
+hunting or looting, while an add-on controls it (a party companion), or inside a dungeon while a
+player can see it. Unwatched, it leaves on the spot. Watched, it first walks to its own house, else
+the nearest inn (ModernUO's regions with no logout delay, up to 1,600 tiles, within 100 tiles),
+else the nearest banker, else the nearest Hangout (the console logs the walk and the logout). It leaves like a logged-out player: its body
+waits on the internal map with its logout location, its personal spot is released, and
+`bots.json` keeps it offline across restarts. A logged-out bot does not think. It logs back in
+where it left, with the `resumeSpreadSeconds` spread, and never in a player's sight: while a
+player can see that spot it waits.
+
+Offline bots still count toward each facet's population (`autoPopulateFacets`, `maxBots`), keep
+their house, crafter state and danger memory, and are listed as offline by `[BotList`,
+`[GoBot <name>`, `[BotWatch` (with its play style and next planned change) and the `[Bots` panel.
+`[BotStats` and `[BotList` show online/offline per facet and logins/logouts in the last hour.
+`[BotRetireFacet` and `[BotDeleteFacet` find offline bots by the facet they logged out on.
+`[BotOrphans` also lists bot bodies with no profile that wait on the internal map (it does not
+delete those).
+
+## Idle life
+
+While a player can see it, a bot that is standing around (or waiting for a rescue or for a watched goal to clear) does one small thing every 6-20 s: turns, looks at a player within 6 tiles, shuffles one tile (never more than `idleWanderTiles` from where it started, and never while a rescue waits), bows or salutes, or rarely emotes (`idleEmotePercent`). A bot that is standing or working may greet a player who comes within `greetRange`: one bot per player per `greetCooldownSeconds`, the same bot at most once per `greetRepeatMinutes`, and only if its Chattiness roll passes. A reply to the greeting goes to the bot that greeted. A bot answering or greeting turns to the player; a working bot turns back to its work afterwards. Bots no player is near do none of this. Party companions are not affected.
+
+## Personal spots
+
+With `spotSpread` on, bots stand on their own tiles, as players do, instead of piling onto the
+first tile in range. A walk to a bank, shop, forge, mine, tree, dungeon, hangout or home names
+what the bot is going to use (its anchor: the waypoint, or the NPC where it stands when the walk
+starts). The bot picks a tile in rings around it, nearest ring first:
+
+| Going to | Rings (tiles from the anchor) | Tiles that count |
+|---|---|---|
+| Banker, vendor, healer, mage shop, player vendor, a crafter's trade NPC | 1-4 | in sight of the NPC |
+| Hangout | 1-6 (`spotHangoutRingTiles`) | in sight of the waypoint |
+| Dungeon entrance, a dungeon gate's landing tile | 1-6 (`spotDungeonRingTiles`) | in sight of the waypoint or landing tile |
+| Mine | 0-3 | in sight; tiles next to mineable rock first |
+| Tree | 0-2 | in sight; tiles with a tree in chopping reach first |
+| Home (a house sign or the bot's home spot) | 1-3 | in sight |
+| A stroll spot near home (no hangout) | 0-1 | in sight |
+| Forge (smelting) / forge and anvil (smithing) | 0-3 | only tiles from which the forge (and an anvil) is in reach, by the same rule the smelt and smith steps check |
+
+Every ring also leaves out tiles a mobile could not stand on (ignoring mobiles), tiles off the
+anchor's level, door tiles (shut or swung open), teleporters and moongates. Inside a ring the
+order depends on the bot and the anchor, so a bot tends to get the same tile each time. A tile
+another mobile stands on, or that another bot has claimed, is skipped; the picked tile is claimed
+until the bot walks somewhere else, its plan ends or is dropped (death, rescue, an add-on taking
+over), it stops, or `spotClaimSeconds` pass. A bot that arrives to find another mobile on its tile
+moves to a free one at most 2 steps away; it then faces what it came for (the NPC, the forge, the
+rock or tree). Idle shuffling (see [Idle life](#idle-life)) steps only onto free, unclaimed tiles of the
+bot's ring. A bot that fast-travels is put on its own spot. A bot that finds its hangout's ring
+full goes to the next Hangout waypoint in range with a free tile (the ones the planner chooses
+from, nearest first), else to a stroll spot near home. A bot whose dungeon ring is full (some
+landing tiles stand in corridors with a handful of tiles in sight) walks onto any free tile within
+`spotDungeonRingTiles` of it. With every tile of a ring taken (and for a hangout, nowhere else
+free), the bot walks as it did before spots (to within the step's range, crowd penalty and "goal crowded"
+included). Dungeon gates, build sites and running for safety never use spots; a bot that goes
+through a dungeon gate lands on the gate's one destination tile, then steps off it to a spot of its
+own (Dungeon rings around the landing tile).
+
+The rings are worked out once per anchor and kept for 30 minutes; `[BotCheckWaypoints fix` and a
+road build clear them. A walk that cannot reach its spot leaves that tile out until then.
+`[BotStats` shows the tiles where two or more bots stand (sampled each minute, and how many of
+them a player is near), the claims held, spots picked and, per kind, picks that found no free tile, the hangout
+fallbacks taken and the 5 Hangout waypoints whose ring was full most often (where another
+Hangout waypoint would help); `[BotWatch` shows the bot's spot and anchor.

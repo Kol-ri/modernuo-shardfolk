@@ -1,0 +1,82 @@
+# Data files
+
+Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
+
+| File | Holds | Written by |
+|---|---|---|
+| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, with every world save and at shutdown, in step with the bodies (safely, with `bots.json.bak`; see [Keeping bots.json safe](#keeping-botsjson-safe)) |
+| `spawnpoints.json` | Where new bots may appear | `[BotAddSpawn`, `[BotAddTownSpawns`, `[BotResetFacet`, `[BotRetireFacet` |
+| `waypoints.json` | Places bots go to work | `[BotAddWaypoint`, `[BotAutoWaypoints`, `[BotCheckWaypoints fix`, ... |
+| `roads-<facet>.bin` | A facet's road graph (see [Road graph](walking.md#road-graph)) | `[BotRoads build` |
+| `social.json` | What bots remember about players (`Shardfolk.Social`, json storage) | the server, with every world save and at shutdown, like `bots.json` (with `social.json.bak`) |
+| `social.db` (+ `-wal`, `-shm`) | The same, SQLite storage (`Shardfolk.Social`, optional) | the server's background writer, every few seconds |
+
+Each spawn point and waypoint names its facet, or is `"Both"`: Felucca and Trammel, whose
+towns, mines and forges share coordinates. A "Both" entry is used only on those two (and only
+on the ones in `shardfolk.facets`), never on Malas, Ilshenar, Tokuno, Ter Mur or a custom
+facet, which have maps of their own. `[BotAddWaypoint` stores "Both" when you stand on Felucca
+or Trammel (unless you add `this`), and the facet's name anywhere else; the other commands
+always store the facet's name.
+
+`bots.json` belongs to one shard and must match that shard's world save. Do not commit it
+or copy it between shards: a profile whose body is missing is dropped at start-up, and a
+body without a profile (an *orphan*) stands still forever.
+
+Never commit `bots.json` or any of its copies either: `bots.json.bak`, `bots.json.tmp`,
+`bots.json.broken-<date-time>` (see [Keeping bots.json safe](#keeping-botsjson-safe)) and the profile snapshots in
+`Distribution/Backups/Shardfolk/`. They hold the same shard-specific profiles. The same
+folder also holds the `modernuo-<date>-<time>.json` copies the staff panel makes before it
+saves LLM settings, which contain `llmApiKey` in plain text. A shard should gitignore all of
+them, for example:
+
+```gitignore
+/Distribution/Data/Shardfolk/bots.json
+/Distribution/Data/Shardfolk/bots.json.*
+/Distribution/Data/Shardfolk/roads-*.bin*
+/Distribution/Data/Shardfolk/social.json*
+/Distribution/Data/Shardfolk/social.db*
+/Distribution/Backups
+```
+
+`bots.json` is written with every world save (see [Keeping bots.json safe](#keeping-botsjson-safe)), so a stop
+without a save brings back bodies and profiles together. They still drift apart if one is
+restored without the other (a world save from one time with a `bots.json` from another), or
+if the server dies in the moment between writing the world save and writing `bots.json`.
+Start-up logs every orphan it finds, and
+deletes them if `shardfolk.removeOrphans` is on; `[BotOrphans` lists them and
+`[BotOrphans delete` removes them by hand. An orphan is a `PlayerMobile` with no account and
+no `Player` flag that is not in `bots.json`, so a real player's character can never be one.
+Nothing is deleted if `bots.json` was not loaded, has no profiles, or there are at least as
+many orphans as bots (that means a broken or replaced `bots.json`), and an orphan that owns
+a house is always kept (deleting it would leave the house without an owner). A deletion,
+like any change, only lasts once the world has been saved.
+
+## Keeping bots.json safe
+
+- **Safe writes.** `bots.json` is written to `bots.json.tmp`, flushed to disk and swapped in
+  with one rename, keeping the previous version as `bots.json.bak`. A crash, a kill or a
+  full disk during a write can no longer leave a half-written `bots.json`. This relies on
+  the file system's rename being atomic, as it is on local disks; on a network or union
+  file system (an NFS/SMB share, a FUSE or pooled-disk mount mapped into a container),
+  check that it is before trusting it.
+- **Saved with every world save, and only then.** Each world save writes the profiles as they
+  are at that moment to `bots.json` and, unless `shardfolk.profileBackups` is 0, to
+  `Distribution/Backups/Shardfolk/bots-<date-time>.json`, keeping the newest
+  `shardfolk.profileBackups` (default 20). On the game loop the profiles are only copied;
+  the JSON is made and both files are written after the save, off the loop. Creating,
+  deleting or moving bots does not write `bots.json` at once: it waits for the next world
+  save, like the bodies, so after a crash profiles and bodies still match. A normal
+  shutdown writes `bots.json` once more. `[BotStats` shows the last writes and their times.
+- **Falling back.** If `bots.json` cannot be read at start-up, it is copied to
+  `bots.json.broken-<date-time>`, `bots.json.bak` is loaded instead and put back as
+  `bots.json`, and a warning is logged.
+- **Read-only mode.** If neither can be read, or both are missing while bot bodies exist in
+  the world, Shardfolk starts read-only: no bots run, nothing creates bots (auto-populate
+  is skipped and `[BotCreate`, `[BotPopulate`, `[BotDelete`, `[BotDeleteFacet`,
+  `[BotRetireFacet` and `[BotResetFacet` are refused), no profile file or snapshot is
+  written, and the log says why. Nothing is overwritten. Otherwise new bots would be written
+  over the profiles that could not be read, and those would be lost.
+
+To recover: stop the server, copy the snapshot taken with the world save you are running
+(or the one you restore) to `Data/Shardfolk/bots.json`, and start it. Edit `bots.json` only
+while the server is stopped, and keep a copy: one JSON mistake makes the file unreadable.
