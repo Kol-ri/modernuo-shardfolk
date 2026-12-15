@@ -193,6 +193,12 @@ public sealed class BotBrain
     /// <summary>When the bot died (wall clock, as Item.Created), until it is seen alive again.</summary>
     private DateTime _diedAt;
 
+    // Death robe (BotDeathRobe): when the outfit goes back on, and whether this brain has
+    // looked for a store left from before a restart.
+    private bool _dressBack;
+    private long _dressBackAt;
+    private bool _robeChecked;
+
     private bool _playersNear = true;
     private int _skipTicks;
 
@@ -663,6 +669,12 @@ public sealed class BotBrain
             Stop();
             BotManager.ForgetDeletedBot(this);
             return;
+        }
+
+        // Before the control check: a party companion revived in its robe dresses on time too.
+        if (bot.Alive)
+        {
+            CheckDressBack(bot);
         }
 
         if (IsControlled)
@@ -1412,12 +1424,67 @@ public sealed class BotBrain
         PlanCorpseReturn(bot);
     }
 
+    /// <summary>The outfit goes back on (BotDeathRobe.Dress) this many seconds from now, if the bot is still in its death robe.</summary>
+    internal void DressBackIn(int seconds)
+    {
+        _dressBack = true;
+        _dressBackAt = Core.TickCount + Math.Max(0, seconds) * 1000L;
+    }
+
+    private void CheckDressBack(PlayerMobile bot)
+    {
+        // The first think of this brain: a bot left robed by a restart dresses at once (the trip
+        // it was on is not planned again).
+        if (!_robeChecked)
+        {
+            _robeChecked = true;
+
+            if (!_dressBack && BotDeathRobe.IsRobed(bot))
+            {
+                BotDeathRobe.Dress(bot, Profile);
+                Watch?.Add("put its outfit back on (it was in its death robe at start-up)");
+                return;
+            }
+        }
+
+        if (!_dressBack)
+        {
+            // Robed by a revive that planned no trip (an add-on's): dressed soon.
+            if (BotDeathRobe.WasRobed(bot.Serial))
+            {
+                DressBackIn(BotConfig.DeathRobeSeconds);
+            }
+
+            return;
+        }
+
+        if (Core.TickCount - _dressBackAt >= 0)
+        {
+            _dressBack = false;
+
+            if (BotDeathRobe.WasRobed(bot.Serial) || BotDeathRobe.IsRobed(bot))
+            {
+                BotDeathRobe.Dress(bot, Profile);
+                Watch?.Add("put its outfit back on");
+            }
+        }
+    }
+
     /// <summary>Back on its feet: its belongings are on its corpse, and it goes back for them if it may (BotCorpse).</summary>
     private void PlanCorpseReturn(PlayerMobile bot)
     {
-        if (_current == null && BotCorpse.TryPlan(this, bot, _plan))
+        var trip = _current == null && BotCorpse.TryPlan(this, bot, _plan);
+
+        if (trip)
         {
             Activity = _plan.Peek().Description;
+        }
+
+        // In its death robe: dressed at the corpse, or soon when it is not going there, and at
+        // the latest when the corpse would be gone anyway.
+        if (BotDeathRobe.WasRobed(bot.Serial))
+        {
+            DressBackIn(trip ? BotDeathRobe.MaxRobeMinutes * 60 : BotConfig.DeathRobeSeconds);
         }
     }
 

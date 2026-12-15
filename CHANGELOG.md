@@ -6,6 +6,14 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- A revived bot comes back in its death robe, as a player does, with bandages to have
+  `reviveBandages` (5). Its outfit (clothes, armour, weapon, tools) waits out of reach in a bag
+  in its bank box and goes back on when it reaches its corpse, `deathRobeSeconds` (30) after the
+  resurrection when it is not going back or gave up on the way, and at the latest after 15
+  minutes. The bag is saved with the world: a bot robed when the shard stops dresses at its
+  first think after the restart. New settings `deathRobe` (on), `deathRobeSeconds`,
+  `reviveBandages`.
+
 ## v2.6.2 (2026-12-15)
 
 - Fix: a revived bot goes back for its corpse and takes its belongings (what it wore goes back
