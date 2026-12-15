@@ -1,5 +1,3 @@
-| `retry: ...` | A new search after a failed one, the bot having moved 8 tiles. |
-| `direct path`, `direct path failed` | The pathfinder reaches the goal: walked straight to, no route; it stalled, so the route and legs take over. |
 # Shardfolk
 
 Simulated players for a [ModernUO](https://github.com/modernuo/ModernUO) shard. Bots are
@@ -31,7 +29,7 @@ each other. Deleting an add-on's folder removes it completely.
 
 - A ModernUO source checkout and the .NET SDK it targets. Tested with:
   - ModernUO 0.15.6 (tag `0.15.6.292`, 2026-11-21);
-  - ModernUO upstream `main` at commit `bc2c0544797d` (2026-12-01);
+  - ModernUO upstream `main` at commit `3cfadc18b6f1` (2026-12-14);
   - .NET SDK 11.0.100 (ModernUO targets `net11.0`).
 
   It runs wherever ModernUO runs (Windows, macOS, Linux): it is plain C# with no
@@ -61,16 +59,19 @@ dotnet build Projects/Application/Application.csproj -c Release
 cd Distribution && dotnet ModernUO.dll
 ```
 
-The log shows `Shardfolk X.Y.Z loaded` and `Shardfolk: add-on Shardfolk.Parties loaded`.
+The log shows `Shardfolk X.Y.Z loaded`, `Shardfolk: add-on Shardfolk.Parties loaded` and
+`Shardfolk: add-on Shardfolk.Social loaded`.
 Then, in game with an Owner account (the one ModernUO offers to create at first start):
 
 1. **A new ModernUO world is empty**: no NPCs, no forges. Bots find their towns, vendors,
    forges and mines from what is in the world, so on a new shard generate it first (skip
-   this on a shard that already has its world):
+   this on a shard that already has its world). Both commands are ModernUO's own and need
+   Developer access or higher:
    - `[Decorate`;
-   - `[GenerateSpawners Data/Spawns/shared/**/*.json`, plus the spawner folder for your
+   - `[ImportSpawners Data/Spawns/shared/**/*.json`, plus the spawner folder for your
      expansion: `Data/Spawns/post-uoml/**/*.json` or `Data/Spawns/uoml/**/*.json` (see
-     ModernUO's documentation for which one fits your era).
+     ModernUO's documentation for which one fits your era). `[GenerateSpawners` is another
+     name for the same command.
 2. `[BotAutoWaypoints`: waypoints on each facet in `shardfolk.facets` (default Felucca
    and Trammel), from that facet's own NPCs, mountains and dungeons.
 3. `[BotAddTownSpawns`: spawn points at every town on the facet you stand on. Run it once
@@ -98,9 +99,12 @@ git submodule add -b main https://github.com/Kol-ri/modernuo-shardfolk Projects/
 # or copy the repository there, keeping only the Shardfolk/ folder
 ```
 
-Delete or leave out any `Shardfolk.*` add-on folders you do not want: a folder that is
-not there is not compiled. Apply the bot death patch (see "Bot death patch"; without it a
-bot that dies is deleted), then build and start the server. From the ModernUO root:
+An add-on folder that is not there is not compiled. With a copy, leave out the
+`Shardfolk.*` add-on folders you do not want. With a submodule, keep the folders and switch
+the add-ons off instead (`shardfolk.parties.enabled` and `shardfolk.social.enabled` set to
+`false`): deleting files inside a submodule leaves it modified in every `git status`.
+Apply the bot death patch (see "Bot death patch"; without it a bot that dies is deleted),
+then build and start the server. From the ModernUO root:
 
 ```sh
 git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-death.patch
@@ -135,8 +139,10 @@ needs one package in the shard's own project file (see "Shardfolk.Social", "Stor
 
 ### First run
 
-1. Log in with a GameMaster (or higher) account. On a new shard, generate the world first
-   (see "Quick start", step 1): `[BotAutoWaypoints` builds from the NPCs and forges in it.
+1. Log in with an Administrator (or higher) account: `[BotAutoWaypoints` needs it, the
+   other commands here need GameMaster. On a new shard, generate the world first (see
+   "Quick start", step 1; Developer access): `[BotAutoWaypoints` builds from the NPCs and
+   forges in it.
 2. `[BotAutoWaypoints` (Administrator) creates Hangout, Forge, Mine, Tree and Dungeon waypoints
    on each facet in `shardfolk.facets`, from that facet's own world. A shard set up before
    Tree waypoints existed runs `[BotAutoWaypoints trees` once to add only those.
@@ -173,8 +179,10 @@ body without a profile (an *orphan*) stands still forever.
 
 Never commit `bots.json` or any of its copies either: `bots.json.bak`, `bots.json.tmp`,
 `bots.json.broken-<date-time>` (see "Keeping bots.json safe") and the profile snapshots in
-`Distribution/Backups/Shardfolk/`. They hold the same shard-specific profiles. A shard
-should gitignore them, for example:
+`Distribution/Backups/Shardfolk/`. They hold the same shard-specific profiles. The same
+folder also holds the `modernuo-<date>-<time>.json` copies the staff panel makes before it
+saves LLM settings, which contain `llmApiKey` in plain text. A shard should gitignore all of
+them, for example:
 
 ```gitignore
 /Distribution/Data/Shardfolk/bots.json
@@ -185,10 +193,11 @@ should gitignore them, for example:
 /Distribution/Backups
 ```
 
-The two can drift apart on their own: `bots.json` is written the moment bots are created or
-deleted, bodies only at the next world save. A stop without a save (a crash, or stopping
-the server without `[save`) after `[BotDelete`, `[BotDeleteFacet` or `[BotRetireFacet`
-brings the bodies back without their profiles. Start-up logs every orphan it finds, and
+`bots.json` is written with every world save (see "Keeping bots.json safe"), so a stop
+without a save brings back bodies and profiles together. They still drift apart if one is
+restored without the other (a world save from one time with a `bots.json` from another), or
+if the server dies in the moment between writing the world save and writing `bots.json`.
+Start-up logs every orphan it finds, and
 deletes them if `shardfolk.removeOrphans` is on; `[BotOrphans` lists them and
 `[BotOrphans delete` removes them by hand. An orphan is a `PlayerMobile` with no account and
 no `Player` flag that is not in `bots.json`, so a real player's character can never be one.
@@ -269,9 +278,11 @@ module back (with its `bots.json`), do step 1, and uninstall again.
 
 Every setting is optional. Add the ones you want to change to the `"settings"` block of
 `Distribution/Configuration/modernuo.json` (values are strings, like every ModernUO
-setting) and restart. The code only reads these keys, never writes them, so the file only
-holds what you override. Old setting names from before 2.0.0 are still read; see
-the appendix, "Upgrading from versions before 2.0.0".
+setting) and restart. The code only reads these keys, so the file only holds what you
+override. The one exception is the LLM connection, which an Owner can change in the staff
+panel: saving there rewrites `modernuo.json` (see "Admin (Administrators only)"). Old
+setting names from before 2.0.0 are still read; see the appendix, "Upgrading from versions
+before 2.0.0".
 
 ```json
 "shardfolk.facets": "Trammel",
@@ -289,7 +300,7 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `autoPopulateFacets` | *(empty)* | A bot target per facet, e.g. `Felucca=1000,Trammel=1000,Malas=400,Tokuno=300,TerMur=300,Ilshenar=300`. At start-up each facet is topped up to its target (by the bots whose home is there, dormant ones included; never above `maxBots` or `maxActive`), and each bot `[BotPopulate` makes (without `here`) goes to the facet furthest below its target. A facet must be in `facets` and have spawn points; others are skipped with a warning. Empty = `autoPopulateTarget`, with bots spread over all spawn points. |
 | `maxActive` | `0` | Only this many bots get a brain; the rest stay hidden and idle until the cap is raised. For a test shard. 0 = no cap. |
 | `fixBotNames` | `true` | At start-up, renames bots whose name has a digit, has a job or trade as last name, fails ModernUO's player-name check (over 16 characters with the space, a filtered word), is a real player character's, or repeats another bot's (the lowest serial keeps it). See "Bot names". Off: names are left as they are. |
-| `devCommands` | `false` | Registers test-only commands (`[GoBot`, `[BotChatTest`, `[BotDeleteBody`). |
+| `devCommands` | `false` | Registers test-only commands (`[GoBot`, `[BotChatTest`, `[BotLootTest`, `[BotDeleteBody`). |
 | `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to Felucca and Trammel only, if listed here. The first one is also the fallback facet wherever a bot, spawn point or profile has none of its own. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see "Job stats") up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
@@ -1085,6 +1096,9 @@ route (from inside a building with its doors shut, say) is made again after the 
 | `replan: ...`, `route leg failed, replanning`, `off route, replanning` | A new route from where the bot stands. |
 | `route dropped` | Second failed route leg in this walk: legs only from now on. |
 | `no route (different pieces)`, `no route (<reason>, <e> expanded)` | No route for this walk: legs only. |
+| `retry: ...` | A new route search after one that found nothing, once the bot has moved 8 tiles (at most twice per walk). |
+| `direct path` | The goal is within 36 tiles and the pathfinder reaches it: the bot walks straight there, with no road graph route. |
+| `direct path failed` | That straight walk stalled (a door shut, someone in the way): the route and legs take over. |
 
 ## Shardfolk.Parties (add-on)
 
@@ -1522,6 +1536,13 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
   brain, so `KeepsBodyOnDeath` is false for them: one that dies is deleted, and one saved as
   a ghost loads as a living, ghost-bodied mobile until it gets a brain again (then it is
   resurrected normally).
+- **Saving LLM settings in the panel rewrites `modernuo.json`.** ModernUO's `SetSetting`
+  writes the whole file from the settings loaded at start-up, so hand edits made to it while
+  the server runs are lost. Edit the file only while the server is stopped, or restore the
+  copy the panel leaves in `Backups/Shardfolk/` (see "Admin (Administrators only)").
+- **Bots can crowd into a square at busy hangouts.** On a shard with 1000+ bots, many can
+  gather in one tight square block at a busy hangout instead of spreading out. The cause is
+  not known yet; a fix is planned.
 
 ## Security
 
