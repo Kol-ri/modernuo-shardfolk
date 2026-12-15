@@ -1,7 +1,7 @@
 // =====================================================================================
 //  Shardfolk / BotsPanelHelp.cs
 //
-//  The '?' text of each [Bots panel page. README.md, "Staff panel ([Bots)", says the same at
+//  The '?' text of each [Bots panel page. docs/staff-panel.md says the same at
 //  more length: change both together.
 // =====================================================================================
 

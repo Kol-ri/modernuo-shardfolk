@@ -381,7 +381,7 @@ public static class BotEconomy
         return false;
     }
 
-    // Rare by design (README, "Full packs"): name the bot and the item, so a [BotStats count
+    // Rare by design (docs/jobs.md, "Full packs"): name the bot and the item, so a [BotStats count
     // can be traced to its cause.
     private static void PackRefused(PlayerMobile bot, string item, int amount, bool banked)
     {

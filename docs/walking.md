@@ -1,0 +1,153 @@
+# Walking and travel
+
+Bots never appear, vanish or get moved where a player could see it (the exceptions are GM
+commands such as `[BotUnstick`, and party companions recalling to their master). A player within
+`playerSightRange` (24) of a bot or a spot sees it; `playerNearbyRange` (40) only decides how
+often bots think.
+
+## Walking
+
+A bot walks with ModernUO's own NPC pathfinder. Walks longer than `walkLegTiles`
+go in legs, each checked with the pathfinder first. A walk that gets no closer for
+`walkStuckSeconds` gives up: the first time the bot sidesteps 3–6 tiles and tries again; the
+second time the goal is blocked for that bot for `walkBlockMinutes` and it plans something
+else. Three blocked walks in a row and it is rescued: moved home (or to a spawn point), once nobody
+can see it.
+A walk that gives up within a few tiles of its goal counts as arrived, but only if it got
+closer on the way; a bot that never moved is stuck. A bot at a goal's X/Y but more than 10 Z
+above or below it (another floor, a roof) has not arrived.
+
+Walks to an NPC (vendor, banker, player vendor) aim at where the NPC stands. A walk that gives
+up blocks the NPC itself, wherever it wanders, and the bot picks another one; if every
+suitable NPC is blocked, it does something else for now.
+
+## Fast travel
+
+A trip longer than `farTravelTiles` (more than 6 tiles, when no player is within
+`playerNearbyRange`) is fast travel if nobody sees the bot: it stands still for about as long
+as walking would take (`farTravelMsPerTile`), then appears at the goal. Nobody may see either
+end:
+
+- A bot standing in for a fast trip checks every 2 s. When a player sees it, it starts walking.
+- A bot that walks because it is seen fast-travels again as soon as nobody sees it.
+- A seen bot on its way to a far goal that is stuck, or no closer to the goal after 3 legs,
+  stops heading for the goal: its legs lead away from the nearest player until it is out of
+  sight, and then it fast-travels.
+- If players are near the goal, the bot fast-travels to an approach spot instead: about
+  `playerSightRange` + 3 tiles from the goal on its side, out of everyone's sight, standable,
+  and with a path to the goal that the pathfinder can find (for a shop behind closed doors, a
+  path to the outside of one of its doors, which the bot opens on the way). From there it walks in. The
+  pathfinder only searches 38 tiles, so with `playerSightRange` above about 35 there are no
+  approach spots. With no approach spot, the bot stands still and tries again every 15 s; a
+  goal still watched after `walkTimeoutSeconds` is blocked.
+
+## Where bots are put
+
+Every place a bot is put (spawning, `[BotCreate`, homes, rescues,
+fast travel, approach spots, revival at a healer, a companion catching up with its master) must be a
+spot the bot can stand on and walk away from: the movement rules real steps use must reach a
+tile 12 tiles away from it, through doors the bot may open (see [Doors](#doors)). A tile inside a
+building's wall, a sealed nook, or a room whose only ways out are locked doors fails, even
+though a mobile fits there. Spots on a roof above the place asked for are not used.
+
+- A bot that stays put where it can't walk away from is rescued (checked every 30 s; two
+  failed checks in a row).
+- At start-up, a bot whose home can't be walked away from gets a new home at a spawn point,
+  and the log says so.
+- `[BotPopulate` and `[BotCreate` look up to 8 tiles further for a usable spot, and create no
+  bot if there is none.
+- `[BotCheckWaypoints` reports waypoints a bot can't walk away from, and `fix` removes them.
+
+## Doors
+
+ModernUO's pathfinder treats a closed door as a wall for anyone who can't open it, so
+bots open doors like players (`openDoors`): a step blocked by a closed door opens it and goes
+through, and a bot that finds no path (also to a shop or house a few steps away) walks to
+the closed door on its way that it may open (least walk to the door plus the door to the
+goal, within 12 tiles of it or of either end), stands on the near side, opens it and goes on;
+an upstairs shop gets its street door first, then its own. Bots never open a locked door, and
+open a house door only in a house they own or co-own. Doors close again on their own.
+
+## Road graph
+
+Legs alone head roughly at the goal, so they can't plan a way round a lake or
+out of a walled town. With a road graph (`roadGraph`, built by `[BotRoads build`), a bot a player
+sees, walking to a goal more than `walkLegTiles` away, gets a route once per walk: a chain of
+graph nodes about `roadGridTiles` apart. Its legs then head for the route's next node instead of
+the goal, by the same rules (legs, stuck check, sidestep, doors); leaving sight still comes first.
+After the last node the goal's own legs take over. Bots nobody sees fast-travel as before.
+A goal within 36 tiles (the pathfinder's reach) that the pathfinder can walk to gets no route:
+the bot walks that path, as the graph's way round can be many times longer through a town's
+streets. If that walk stalls, the route and the leg rules take over. A search that finds no
+route (from inside a building with its doors shut, say) is made again after the bot has moved
+8 tiles, at most twice a walk.
+
+- **The graph.** One node per `roadGridTiles` cell, at the first standable spot (no water, not
+  inside a house or boat) on a spiral of radius 4 round the cell's centre, plus one node per
+  waypoint. Two neighbouring nodes are joined only when ModernUO's pathfinder walks between them
+  both ways. Each waypoint is joined to each of its 8 nearest nodes within 30 tiles that it can
+  walk to and back from, through closed doors a bot may open (`openDoors`; never a locked or a
+  house door), since smithies and banks are often behind one. An edge costs its
+  path's steps, a step on a road tile costing `roadCostFactor`. Road tiles are the built-in list
+  (dirt road 0x071-0x07C, 0x082-0x083 and its edges 0x085-0x0A7; cobblestones 0x3E9-0x3EC,
+  0x685-0x688, 0x68D-0x694, 0x69D-0x6A0; flagstone 0x201-0x204, 0x4EB-0x4EE; stone paver
+  0x563) plus `roadTileIds`. Nodes joined to each other form a *piece* (an island, a dungeon
+  level); there is no route between pieces.
+- **Routes.** The start node is the first of the 3 nodes nearest the bot that it can walk to, and
+  the end node the first of the 3 nearest the goal from which the goal can be walked to; nodes in
+  the other end's piece are tried first. Ends in different pieces: no route, legs only. The search
+  stops after `roadMaxExpand` nodes, and at most `roadSearchesPerTick` searches run per tick.
+- **Following.** A bot that reaches a node heads for the next; it skips one when the node after
+  it is within a leg and the pathfinder reaches it. A bot more than two legs from its route
+  replans. A walk with a route may take longer than `walkTimeoutSeconds`: its timeout is the time
+  walked so far plus 30 s plus 0.6 s per route step, if that is more; the stuck check still ends
+  a walk that gets nowhere.
+- **Failures.** A give-up on a route leg makes that edge cost 4 times as much for every bot for
+  `roadPenaltyMinutes` (doubling while it keeps failing), and the bot replans from where it
+  stands. A second give-up in the same walk drops the route; the walk goes on with legs alone
+  (sidestep, then blocked).
+- **Building.** `[BotRoads build [facet]` (all facets in `facets` without one) runs on the world
+  thread in slices of about 20 ms, so the shard keeps running, and reports progress and, at the
+  end, nodes, edges, pieces, unlinked waypoints and time; the log lists each unlinked waypoint
+  (one no node could be walked to, so walks there get no route). It writes `Data/Shardfolk/roads-<facet>.bin`, used at
+  once; start-up loads the files of the facets in `facets`. Rebuild after changing the map,
+  `roadGridTiles`, `roadCostFactor` or `roadTileIds`, or after adding many waypoints. A file built
+  for another map size or grid, or by another file version, is not loaded (the log says why). The file describes one shard's
+  map: like `waypoints.json`, don't commit it.
+- `[BotRoads route` draws the route from you to a target with markers that disappear after 60 s
+  (and at the next start-up), `[BotRoads info` shows what is loaded, `[BotRoads tile` the land
+  tile under you. `[BotRoads info` also counts each facet's unlinked waypoints.
+
+## Walk log
+
+With `walkLog` on, each event is one line, with the step in brackets:
+`Shardfolk walk: <name> <event> (<step>): <from> -> <goal>, <legs> legs, <seconds>s, now at <location>`.
+
+| Event | Meaning |
+|---|---|
+| `arrived`, `arrived (fast travel)` | At the goal. |
+| `arrived (close enough)` | Gave up within a few tiles of the goal, having got closer. |
+| `no reachable leg, walking to the door at (x, y, z)` | No leg passed the pathfinder, but a closed door the bot may open is near: it walks up to the door. |
+| `no reachable leg, walking straight` | No leg passed the pathfinder; the straight leg it is. |
+| `opened a door` | The bot opened a closed door in its way (a step into it, or the end of a door leg). |
+| `door leg: could not open the door` | The door leg ended, but the door could not be opened (it was locked meanwhile, or is out of reach). |
+| `sidestep` | First give-up: stepping aside to try again. |
+| `blocked` | Second give-up: the goal (or NPC) is skipped for `walkBlockMinutes`. |
+| `arrived (fast travel, goal crowded)` | Other mobiles filled every tile in range of the goal: the bot stands up to 3 tiles further out. |
+| `blocked (goal crowded)` | Not even that was free (but the goal is standable): the goal is skipped for `walkBlockMinutes`, with no "outdated waypoint" warning. |
+| `blocked (goal recently unreachable)` | The plan went to a blocked goal; dropped. |
+| `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. |
+| `fast-travel cancelled (bot watched)` | A player saw the bot standing in for a fast trip. |
+| `out of sight, fast travelling` | A bot that walked because it was seen is now unseen. |
+| `no headway while watched, leaving sight`, `stuck while watched, leaving sight` | Heading away from the nearest player instead of toward the goal. |
+| `goal watched, travelling to <spot> to walk in` | Fast travel to an approach spot. |
+| `out of sight of the goal, walking in`, `goal watched, walking in` | Walking the rest to a watched goal. |
+| `waiting (goal watched)`, `goal clear, fast travelling`, `blocked (goal watched too long)` | No approach spot: waiting for the goal to be unwatched. |
+| `rescue deferred (...)`, `rescue done (...)` | Moving a stuck bot, once nobody sees it. |
+| `route: <n> nodes, <s> steps (cost <c>), <e> expanded, timeout <t> s` | The walk got a road graph route, and its walk timeout. |
+| `replan: ...`, `route leg failed, replanning`, `off route, replanning` | A new route from where the bot stands. |
+| `route dropped` | Second failed route leg in this walk: legs only from now on. |
+| `no route (different pieces)`, `no route (<reason>, <e> expanded)` | No route for this walk: legs only. |
+| `retry: ...` | A new route search after one that found nothing, once the bot has moved 8 tiles (at most twice per walk). |
+| `direct path` | The goal is within 36 tiles and the pathfinder reaches it: the bot walks straight there, with no road graph route. |
+| `direct path failed` | That straight walk stalled (a door shut, someone in the way): the route and legs take over. |

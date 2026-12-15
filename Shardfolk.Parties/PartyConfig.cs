@@ -3,7 +3,7 @@
 //
 //  Settings for the party companion add-on, read once at start-up from modernuo.json
 //  under "shardfolk.parties.*" (e.g. "shardfolk.parties.maxPerPlayer": "2"). A missing
-//  key uses the default here; keys are never written back. The README lists every key.
+//  key uses the default here; keys are never written back. Shardfolk.Parties/README.md lists every key.
 // =====================================================================================
 
 namespace Server.Shardfolk;

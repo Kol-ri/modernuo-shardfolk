@@ -3,7 +3,7 @@
 //
 //  Optional store: Data/Shardfolk/social.db (SQLite, WAL, synchronous=NORMAL), for shards
 //  that want bots to remember many players for a long time. Compiled only when the shard
-//  defines SHARDFOLK_SQLITE and references Microsoft.Data.Sqlite (see README); the module
+//  defines SHARDFOLK_SQLITE and references Microsoft.Data.Sqlite (see Shardfolk.Social/README.md, "Storage"); the module
 //  itself ships neither.
 //
 //  THREADING. The game loop never touches the database:
