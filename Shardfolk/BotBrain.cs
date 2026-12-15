@@ -4,7 +4,7 @@
 //  One BotBrain per bot. It owns:
 //    - a queue of STEPS (see BotPlan.cs) that make up what the bot is doing
 //    - a repeating timer that "thinks" every BotConfig.ThinkIntervalMs
-//    - death handling (ghost for a while, then revived at a healer)
+//    - death handling (ghost for a while, then revived at a healer, then back for its corpse)
 //    - the chat logic (hear speech -> ask the LLM -> say the reply)
 //
 //  The brain does NOT decide what to do - BotJobs.PlanNext() does that, whenever the step
@@ -120,6 +120,11 @@ public sealed class BotBrain
     private int _routeGiveUps;             // Route legs given up on this walk: 1 = replanned, 2 = dropped
     private bool _legOnRoute;              // The current leg heads for a route node
     private string _routeWhy = "route";    // walkLog word for the next search: route or replan
+    private bool _routeFailed;             // The last search found no route, from _routeFailedAt
+    private Point3D _routeFailedAt;
+    private int _routeRetries;             // Searches after a failed one: the bot had moved RouteRetryTiles since
+    private bool _direct;                  // The pathfinder reaches the goal: its legs head straight for it, no route
+    private bool _directTried;             // This walk has looked for a direct path
 
     // Goals this bot recently could not reach; its planners skip them until they expire.
     private readonly List<BlockedGoal> _blocked = new();
@@ -680,6 +685,7 @@ public sealed class BotBrain
             var diedAt = _diedAt;
             _diedAt = default;
             BotManager.AfterResurrected(bot, Profile, diedAt);
+            PlanCorpseReturn(bot);
         }
 
         // Before the idle/pause checks: whatever an add-on reacts to (a party invite, say)
@@ -1110,6 +1116,18 @@ public sealed class BotBrain
             Watch?.Add($"dropped: '{_current.Description}'{(_plan.Count > 0 ? $" and {_plan.Count} more steps" : "")}");
         }
 
+        var onDropped = _current?.OnDropped;
+
+        foreach (var step in _plan)
+        {
+            onDropped ??= step.OnDropped;
+        }
+
+        if (Body is { } body)
+        {
+            onDropped?.Invoke(body);
+        }
+
         _plan.Clear();
         _current = null;
         _travelDoneAt = 0;
@@ -1391,6 +1409,16 @@ public sealed class BotBrain
         Profile.Remember(_deathNote ?? "Was killed and had to be resurrected.");
         _deathNote = null;
         PauseFor(TimeSpan.FromSeconds(5));
+        PlanCorpseReturn(bot);
+    }
+
+    /// <summary>Back on its feet: its belongings are on its corpse, and it goes back for them if it may (BotCorpse).</summary>
+    private void PlanCorpseReturn(PlayerMobile bot)
+    {
+        if (_current == null && BotCorpse.TryPlan(this, bot, _plan))
+        {
+            Activity = _plan.Peek().Description;
+        }
     }
 
     // ---- Movement -----------------------------------------------------------------
@@ -1925,6 +1953,10 @@ public sealed class BotBrain
         ClearRoute();
         _routeTried = false;
         _routeGiveUps = 0;
+        _routeFailed = false;
+        _routeRetries = 0;
+        _direct = false;
+        _directTried = false;
     }
 
     private void ClearRoute()
@@ -2370,6 +2402,16 @@ public sealed class BotBrain
             return WalkResult.CloseEnough;
         }
 
+        // A direct path that stalls (a door shut on it, someone in the way) hands over to the
+        // route and the leg rules, once.
+        if (_direct)
+        {
+            _direct = false;
+            _routeTried = false;
+            LogWalk(bot, "direct path failed");
+            return WalkResult.Walking;
+        }
+
         BotStats.Add(BotStat.WalkGiveUp);
 
         // A watched bot stuck on the way to a far goal doesn't need the direct route, only a
@@ -2606,6 +2648,12 @@ public sealed class BotBrain
             return away;
         }
 
+        // The pathfinder found a way to the goal: the leg is the goal, and the path follower walks that way.
+        if (_direct)
+        {
+            return goal;
+        }
+
         // On a route, legs head for its next node instead of the goal, by the same rules.
         if (_route != null)
         {
@@ -2726,6 +2774,14 @@ public sealed class BotBrain
     private const int RouteSlackMs = 30000;
     private const int RouteMsPerStep = 600;
 
+    // Goals this near are checked with the pathfinder before a route is planned (its search
+    // area is 38 tiles across, BitmapAStarAlgorithm).
+    private const int DirectPathTiles = 36;
+
+    // A walk whose route search failed searches again after moving this far, at most MaxRouteRetries times.
+    private const int RouteRetryTiles = 8;
+    private const int MaxRouteRetries = 2;
+
     /// <summary>
     /// Before a leg is chosen: moves along the current route, or plans one. A walk plans once,
     /// when its goal is more than WalkLegTiles away and the facet has a road graph, and again
@@ -2740,6 +2796,33 @@ public sealed class BotBrain
         if (_route != null)
         {
             AdvanceRoute(bot, goal, legTiles, dist);
+        }
+
+        // A goal the pathfinder reaches needs no route: the graph's way round can be many times
+        // longer than the streets between. Checked once a walk, when the goal first comes in reach.
+        if (!_directTried && !_escapingSight && legTiles > 0 && dist > legTiles && dist <= DirectPathTiles)
+        {
+            _directTried = true;
+
+            if (new MovementPath(bot, goal).Success)
+            {
+                ClearRoute();
+                _routeTried = true;
+                _direct = true;
+                LogWalk(bot, "direct path");
+                return true;
+            }
+        }
+
+        // A search from inside a building (doors shut: no road node in reach) can find no route
+        // that a search from the street finds: search again once the bot has moved off.
+        if (_route == null && _routeFailed && _routeRetries < MaxRouteRetries && !_direct &&
+            BotEconomy.Distance(bot.Location, _routeFailedAt) >= RouteRetryTiles)
+        {
+            _routeFailed = false;
+            _routeRetries++;
+            _routeTried = false;
+            _routeWhy = "retry";
         }
 
         if (_route != null || _routeTried || _escapingSight || legTiles <= 0 || dist <= legTiles ||
@@ -2782,12 +2865,16 @@ public sealed class BotBrain
             case RouteOutcome.DifferentPieces:
                 {
                     BotStats.Add(BotStat.RouteFailed);
+                    _routeFailed = true;
+                    _routeFailedAt = bot.Location;
                     LogWalk(bot, "no route (different pieces)");
                     break;
                 }
             default:
                 {
                     BotStats.Add(BotStat.RouteFailed);
+                    _routeFailed = true;
+                    _routeFailedAt = bot.Location;
                     LogWalk(bot, $"no route ({plan.Outcome}, {plan.Expanded} expanded)");
                     break;
                 }

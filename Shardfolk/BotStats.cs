@@ -55,6 +55,11 @@ public enum BotStat
 
     Death,
     Revive,
+    CorpseTrip,
+    CorpseRecovered,
+    CorpseGone,
+    CorpseLeft,
+    CorpseUnreached,
 
     FightBack,
     DefendKill,
@@ -509,6 +514,9 @@ public static class BotStats
         );
         lines.Add(LlmTimingLine());
         lines.Add($"Deaths {Pair(BotStat.Death)}, revives {Pair(BotStat.Revive)}");
+        lines.Add(
+            $"Corpses: trips back {Pair(BotStat.CorpseTrip)}, belongings taken {Pair(BotStat.CorpseRecovered)}, gone on arrival {Pair(BotStat.CorpseGone)}, left (danger, distance, shut in) {Pair(BotStat.CorpseLeft)}, gave up on the way {Pair(BotStat.CorpseUnreached)}"
+        );
         AddFightLines(lines);
         lines.Add(
             $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)} (outfit pieces {Pair(BotStat.GoldOutfits)}), player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}"

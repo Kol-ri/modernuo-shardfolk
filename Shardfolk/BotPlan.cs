@@ -74,6 +74,10 @@ public sealed class BotStep
     // The run for safety of a flee (BotBrain.PlanFlee): dropped as soon as the flee ends.
     internal bool Flee;
 
+    // Runs if the plan is dropped (BotBrain.AbortPlan) before this step is done: the first
+    // such step of the dropped plan, current or queued, runs it.
+    internal Action<PlayerMobile> OnDropped;
+
     /// <summary>If above 0, the walk happens only when the bot already stands within this many tiles of <see cref="Target"/> on <see cref="Map"/>; otherwise the step is skipped.</summary>
     public int OnlyWithin;
 

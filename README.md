@@ -1,3 +1,5 @@
+| `retry: ...` | A new search after a failed one, the bot having moved 8 tiles. |
+| `direct path`, `direct path failed` | The pathfinder reaches the goal: walked straight to, no route; it stalled, so the route and legs take over. |
 # Shardfolk
 
 Simulated players for a [ModernUO](https://github.com/modernuo/ModernUO) shard. Bots are
@@ -713,10 +715,23 @@ chat (LLM or canned), refuses party invites and takes no party orders. After
 `reviveDelaySeconds` it is resurrected at the healer nearest its home (or at home if there
 is none), given any missing outfit pieces (the death robe ModernUO gives on resurrection is removed, never
 dropped; a death robe it already owned is kept), with `reviveGoldLossPercent` of its pack gold taken (usually
-none: the gold is on the corpse). It does not go back for its corpse; its bank is untouched,
-so its job carries on. Resurrected any other way (staff `[res`, a player healer, an ankh, a
-spell), it gets the same at its next think: the new death robe goes and missing outfit pieces
-come back.
+none: the gold is on the corpse). Its bank is untouched, so its job carries on. Resurrected
+any other way (staff `[res`, a player healer, an ankh, a spell), it gets the same at its next
+think: the new death robe goes and missing outfit pieces come back.
+
+Then it goes back for its corpse and takes its belongings, as a player would: what it wore goes
+back on where the layer is free, the rest into its pack; what does not fit stays. It leaves the
+corpse to decay when the corpse is gone or empty, on another facet, or more than
+`maxWorkDistance` away; when it lies in or by a
+dungeon rated at or above `huntMaxDanger` for the bot, or at a waypoint marked dangerous (see
+"Fights and danger"); or when what killed it, a player, a player's pet or a creature rated at
+or above `huntMaxDanger`, is still within 15 tiles of it. Its own avoidance of the waypoint it
+died at does not keep it away: every death sets that. A corpse that decayed or was emptied
+before it got there is given up, and so is a corpse it cannot get out to (shut in where it
+stands; doors it may open count as open). The walk back is an ordinary walk (legs, road graph,
+doors, stuck checks): if it gives up on the way, so does the trip, once, and the bot goes back
+to its job. `[BotStats` counts the trips and how they ended; `[BotWatch` shows why a bot left
+its corpse or gave up on the way.
 
 A bot remembers who killed it and where ("Was killed by an orc at Covetous"): a creature by its
 name, "a player" for a player or a player's pet (never a name), "something" when there is no
@@ -988,6 +1003,11 @@ sees, walking to a goal more than `walkLegTiles` away, gets a route once per wal
 graph nodes about `roadGridTiles` apart. Its legs then head for the route's next node instead of
 the goal, by the same rules (legs, stuck check, sidestep, doors); leaving sight still comes first.
 After the last node the goal's own legs take over. Bots nobody sees fast-travel as before.
+A goal within 36 tiles (the pathfinder's reach) that the pathfinder can walk to gets no route:
+the bot walks that path, as the graph's way round can be many times longer through a town's
+streets. If that walk stalls, the route and the leg rules take over. A search that finds no
+route (from inside a building with its doors shut, say) is made again after the bot has moved
+8 tiles, at most twice a walk.
 
 - **The graph.** One node per `roadGridTiles` cell, at the first standable spot (no water, not
   inside a house or boat) on a spiral of radius 4 round the cell's centre, plus one node per
@@ -1305,7 +1325,7 @@ background, then renames `social.json` to `social.json.migrated`. It refuses unl
 | `[BotList` | GameMaster | Shows the Shardfolk version and lists active bots: job, location, facet. |
 | `[BotStats [fights \| reset]` | GameMaster | What the bots did in the last 60 minutes and since start-up: bots per facet, activity shares (sampled each minute), walks, rescues, fast travel, road routes, chat and LLM results, deaths, fights (fought back, won, fled and fled from the too strong, guards called, bandages), dungeon ratings, hunts and loot from kills, the waypoints marked dangerous, deaths per dungeon and by killer, dungeon exits (left by the gate first, gate-timed trips, walks out with no known gate), gold in and out, full-pack trips, outfits (dressed, re-rolled, pieces given and bought, upgrade gold), items worn by bots, crafters (per speciality: how many, made, exceptional, failed, refused, tools bought, gold in and out over the last hour), items in the world, full-pack trips, tiles where two or more bots stand (and how many a player is near), spots claimed and picked (with the hangout fallbacks and the hangouts full most often), think time (with the slowest bot of the last minute), the last `bots.json` writes, LLM requests made for add-ons, and any add-on's own lines (`Shardfolk.Social`: memory storage and bot chatter). `fights` shows only the fight, hunt, loot and danger lines. `reset` clears the counters. |
 | `[BotWatch <name>` / `[BotWatch` / `[BotWatch off` | GameMaster | Records the last 20 decisions of one bot (plans, steps, walk legs and results, chat, fights); `[BotWatch` shows them. Both also show its memory notes (with a death note still waiting for the revive), the waypoints it avoids after dying there, its power against the dungeon it last chose, and its spot and anchor. One bot at a time; nothing is recorded for other bots. |
-| `[BotLootTest <bot name> [creature type]` | GameMaster | Spawns a creature (an orc unless a type is given) carrying 100 gold next to the bot, sets it on the bot and starts `[BotWatch` on it, to watch the bot fight, win and loot (or flee). Only with `devCommands`. |
+| `[BotLootTest <bot name> [creature type]` | GameMaster | Spawns a creature (an orc unless a type is given) carrying 100 gold next to the bot, sets it on the bot and starts `[BotWatch` on it, to watch the bot fight, win and loot (or flee). The name may be quoted: `[BotLootTest "Willow Ironhand" OgreLord`. Only with `devCommands`. |
 | `[GoBot [name]` | GameMaster | Teleports you to the named bot (the nearest one if several share the name), or with no name to the nearest active bot. Only with `devCommands`. |
 | `[BotChatTest` | GameMaster | Checks which chat lines name which bot (see "Chat") against fixed cases and prints pass/fail for each. Only with `devCommands`. |
 | `[BotDeleteBody <name>` | Administrator | Deletes the named bot's body as `[remove` would, bypassing `[BotDelete`, to test that the bot and its profile are forgotten (an online bot at its next think, an offline one at the next rhythm tick, within 15 seconds; the console logs "body deleted outside [BotDelete"). Only with `devCommands`. |
@@ -1490,8 +1510,6 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
   brain, so `KeepsBodyOnDeath` is false for them: one that dies is deleted, and one saved as
   a ghost loads as a living, ghost-bodied mobile until it gets a brain again (then it is
   resurrected normally).
-- **A revived bot does not go back for its corpse.** What was in its pack (gold, ore,
-  crafted goods) stays on the corpse for anyone to loot until the corpse decays.
 
 ## Security
 

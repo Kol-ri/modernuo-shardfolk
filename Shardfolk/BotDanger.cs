@@ -108,6 +108,10 @@ public static class BotDanger
     internal static bool IsMarked(Map map, Point3D location) =>
         _marked.TryGetValue((map, location), out var until) && Core.TickCount - until < 0;
 
+    /// <summary>Is the waypoint a death at <paramref name="p"/> counts against (PlaceOfDeath) marked dangerous now?</summary>
+    internal static bool IsPlaceMarked(Map map, Point3D p) =>
+        PlaceOfDeath(ref map, p, out _) is { } wp && IsMarked(map, wp.Location);
+
     private static string RegionName(Map map, Point3D p)
     {
         var name = map == null ? null : Region.Find(p, map)?.Name;
