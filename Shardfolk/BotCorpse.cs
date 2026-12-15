@@ -130,6 +130,7 @@ public static class BotCorpse
         {
             BotStats.Add(BotStat.CorpseUnreached);
             brain.Watch?.Add("gave up going back for its corpse");
+            brain.DressBackIn(BotConfig.DeathRobeSeconds);
         };
 
         if (BotDungeons.SiteInside(map, p) is { } site && !BotDungeons.IsInside(site, bot.Map, bot.Location))
@@ -155,6 +156,13 @@ public static class BotCorpse
     /// </summary>
     internal static bool Recover(BotBrain brain, PlayerMobile bot, Corpse corpse)
     {
+        // At the corpse, however the trip ended: the outfit goes back on before anything is taken,
+        // so a piece the bot bought finds its layer taken and goes into the pack.
+        if (bot.Alive)
+        {
+            BotDeathRobe.Dress(bot, brain?.Profile);
+        }
+
         if (corpse.Deleted || corpse.Owner != bot || corpse.Map != bot.Map || !bot.Alive || bot.Backpack is not { } pack)
         {
             BotStats.Add(BotStat.CorpseGone);

@@ -383,6 +383,9 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `vendorSpendPerHour` | `2000` | The most gold one bot spends at player vendors in an hour; a listing over it is never bought. `0` = no limit. |
 | `reviveDelaySeconds` | `30` | Time spent as a ghost before resurrection (see "Death"). |
 | `reviveGoldLossPercent` | `10` | Fee taken from pack gold on resurrection. |
+| `deathRobe` | `true` | A revived bot wears its death robe until it reaches its corpse; its outfit waits in a bag in its bank box (see "Death"). Off: dressed at once, as before. |
+| `deathRobeSeconds` | `30` | How soon a robed bot dresses when it is not going back for its corpse, or gave up on the way. |
+| `reviveBandages` | `5` | A revived bot with fewer bandages is given enough to have this many. `0` = none. |
 | `selfDefence` | `true` | Attacked fighters (adventurers, mages, anyone holding a real weapon) fight back; everyone flees when low, non-fighters at once (see "Fights and danger"). Off: an attacked bot stands, as before. |
 | `fleeHealthPercent` | `35` | A bot flees at or below this share of its max hits. |
 | `fleeDanger` | `1.5` | A fighter flees at once from an attacker whose threat/power ratio is at or above this, instead of fighting it (as a player runs from a troll). 0 = never. |
@@ -713,11 +716,20 @@ everything in its pack (gold, ore, crafted goods); the backpack itself, its outf
 immovable, so it stays worn) and other blessed items stay with the bot. While a ghost it does no job, trades nothing, does not
 chat (LLM or canned), refuses party invites and takes no party orders. After
 `reviveDelaySeconds` it is resurrected at the healer nearest its home (or at home if there
-is none), given any missing outfit pieces (the death robe ModernUO gives on resurrection is removed, never
-dropped; a death robe it already owned is kept), with `reviveGoldLossPercent` of its pack gold taken (usually
-none: the gold is on the corpse). Its bank is untouched, so its job carries on. Resurrected
-any other way (staff `[res`, a player healer, an ankh, a spell), it gets the same at its next
-think: the new death robe goes and missing outfit pieces come back.
+is none), with `reviveGoldLossPercent` of its pack gold taken (usually none: the gold is on the
+corpse), and given bandages to have `reviveBandages`. Its bank is untouched, so its job carries
+on. Resurrected any other way (staff `[res`, a player healer, an ankh, a spell), it gets the
+same at its next think.
+
+It comes back in its death robe, as a player does (`deathRobe`). Its outfit (clothes, armour,
+weapon, tools) is put away in a fixed bag in its bank box, out of everyone's reach and saved
+with the world, and goes back on, with any missing pieces, when it reaches its corpse (before it
+takes its belongings); `deathRobeSeconds` after the resurrection when it is not going back for
+its corpse or gave up on the way; and at the latest 15 minutes after it, when the corpse would
+have decayed anyway. A bot still robed when the shard stops dresses at its first think after the
+restart. It can die again in the robe: its outfit stays put away. With `deathRobe` off, the
+robe is removed at once (never dropped) and missing outfit pieces given back; a death robe the
+bot already owned is kept either way.
 
 Then it goes back for its corpse and takes its belongings, as a player would: what it wore goes
 back on where the layer is free, the rest into its pack; what does not fit stays. It leaves the

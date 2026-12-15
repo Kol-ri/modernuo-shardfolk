@@ -2248,8 +2248,10 @@ public static class BotManager
     // ---- Body creation ------------------------------------------------------------
 
     /// <summary>
-    /// Brings a dead bot back to life with its pack and clothes. PlayerMobile.Resurrect puts a
-    /// DeathRobe on it; that robe is deleted (never dropped) and missing outfit pieces given back.
+    /// Brings a dead bot back to life. With deathRobe (BotDeathRobe) it keeps the DeathRobe
+    /// PlayerMobile.Resurrect puts on it and its outfit waits in a store until it reaches its
+    /// corpse; otherwise that robe is deleted (never dropped) and missing outfit pieces given back.
+    /// Either way it is topped up to reviveBandages bandages.
     /// Only robes the resurrection created go: a DeathRobe the bot already had, worn or in its
     /// pack (bought, say), is left alone. Every revive path (core and add-ons) uses this.
     /// </summary>
@@ -2276,6 +2278,14 @@ public static class BotManager
         if (bot.Backpack == null)
         {
             bot.AddItem(new Backpack { Movable = false });
+        }
+
+        BotDeathRobe.TopUpBandages(bot);
+
+        // In its death robe until it reaches its corpse: the outfit waits in the store (BotDeathRobe).
+        if (BotDeathRobe.TryRobe(bot))
+        {
+            return;
         }
 
         // The robes go first, so the one on OuterTorso does not keep a robe or dress from going back on.
@@ -2317,6 +2327,13 @@ public static class BotManager
         if (bot.Backpack == null)
         {
             bot.AddItem(new Backpack { Movable = false });
+        }
+
+        BotDeathRobe.TopUpBandages(bot);
+
+        if (BotDeathRobe.TryRobe(bot))
+        {
+            return;
         }
 
         var robes = new List<Item>();

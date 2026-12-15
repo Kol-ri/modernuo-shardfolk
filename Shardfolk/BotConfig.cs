@@ -516,6 +516,18 @@ public static class BotConfig
     /// <summary>shardfolk.reviveGoldLossPercent: fee taken from pack gold when revived.</summary>
     public static readonly int ReviveGoldLossPercent = Int("reviveGoldLossPercent", 10);
 
+    /// <summary>
+    /// shardfolk.deathRobe: a revived bot wears its death robe, its outfit (clothes, armour,
+    /// weapon) held out of reach until it reaches its corpse (BotDeathRobe).
+    /// </summary>
+    public static readonly bool DeathRobe = Bool("deathRobe", true);
+
+    /// <summary>shardfolk.deathRobeSeconds: how soon the outfit goes back on when the bot is not going back for its corpse, or gave up on the way.</summary>
+    public static readonly int DeathRobeSeconds = Int("deathRobeSeconds", 30);
+
+    /// <summary>shardfolk.reviveBandages: a revived bot with fewer bandages than this is given enough to have this many (0 = none).</summary>
+    public static readonly int ReviveBandages = Int("reviveBandages", 5);
+
     // ---- Combat and danger (BotFight, BotDanger) ------------------------------------
     /// <summary>shardfolk.selfDefence: attacked fighters fight back and everyone flees when low.
     /// Off: an attacked bot stands, as before.</summary>
