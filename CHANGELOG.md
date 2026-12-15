@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.6.1 (2026-12-15)
+
 - Fix: `BotCrafting.RollNew` no longer calls `Utility.RandomMinMax(0, int.MaxValue)` (overflows on ModernUO 0.15.6.292), so `[BotPopulate` creates crafter bots again.
 - Fix: a fleeing bot stops running when the flee ends instead of carrying on to the guarded
   town (or dungeon entrance) it ran for, and goes on from where it stands. The flee ends at
