@@ -13,6 +13,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
   bots crowding into a square at busy hangouts on large shards.
 - Docs: the README is split into short pages under docs/, with add-on and patch docs in their
   own folders.
+- Docs: docs/writing-addons.md is now a guide to writing an add-on, with a reference for each
+  IBotAddon member and BotEvents event and a minimal example.
 
 ## v2.6.3 (2026-12-15)
 

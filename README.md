@@ -93,7 +93,7 @@ covers each step in more detail.
 | [GM commands](docs/commands.md) | Every command and its access level |
 | [Staff panel](docs/staff-panel.md) | The `[Bots` panel, page by page |
 | [Upgrading from 1.x](docs/upgrading-from-1.x.md) | Moving a shard from PlayerBots (before 2.0.0) to Shardfolk |
-| [Writing add-ons](docs/writing-addons.md) | `IBotAddon` and `BotEvents` |
+| [Writing add-ons](docs/writing-addons.md) | Rules for an add-on, the `IBotAddon` and `BotEvents` reference, a minimal example |
 | [ModernUO patches](patches/README.md) | The bot death patch and the party invite patch |
 | [Shardfolk.Parties](Shardfolk.Parties/README.md) | Bot companions in player parties, orders, danger, growth, settings |
 | [Shardfolk.Social](Shardfolk.Social/README.md) | Bot memory of players, bot chatter, storage, settings |
