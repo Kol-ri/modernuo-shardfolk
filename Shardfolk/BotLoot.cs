@@ -56,8 +56,19 @@ public static class BotLoot
             type = named;
         }
 
+        // A two-word name may be quoted, as for [GoBot.
+        name = name.Trim().Trim('"').Trim();
+
         if (BotManager.FindBrainByName(name) is not { } brain || brain.Body is not { } bot)
         {
+            // A misspelt type reads as part of the name: say so when the rest names a bot.
+            if (type == typeof(Orc) && space > 0 &&
+                BotManager.FindBrainByName(args[..space].Trim().Trim('"').Trim()) is { } meant)
+            {
+                BotReply.Send(from, $"'{args[(space + 1)..]}' is not a creature type (check the spelling, e.g. OgreLord); bot '{meant.Profile.Name}' found.");
+                return;
+            }
+
             BotReply.Send(from, $"No bot named '{name}'.");
             return;
         }

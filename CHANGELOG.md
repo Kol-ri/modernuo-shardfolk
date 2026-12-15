@@ -6,6 +6,20 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix: a revived bot goes back for its corpse and takes its belongings (what it wore goes back
+  on, the rest into its pack). It leaves the corpse when it is gone, empty, on another facet or
+  beyond `maxWorkDistance`, when it lies in or by a dungeon rated at or above `huntMaxDanger`
+  for the bot or at a waypoint marked dangerous, or when what killed it (a player, or a
+  creature rated at or above `huntMaxDanger`) is still nearby; a corpse that decayed on the way
+  is given up, and so is one the bot cannot get out to (shut in where it stands). A walk back
+  that gives up drops the trip once (counted in `[BotStats`, reason in `[BotWatch`) and the bot
+  goes back to its job. `[BotStats` shows the trips. Reported by Couls (#4).
+- Bots walk straight to a goal within 36 tiles that the pathfinder reaches, instead of along
+  the road graph route, which in Britain was up to ten times longer. A route search that finds
+  nothing (from inside a building with shut doors) is made again once the bot has moved 8 tiles.
+- `[BotLootTest` accepts a quoted bot name, as `[GoBot` does (`[BotLootTest "Willow Ironhand" OgreLord`),
+  and says when the last word is a misspelt creature type instead of "No bot named …".
+
 ## v2.6.1 (2026-12-15)
 
 - Fix: `BotCrafting.RollNew` no longer calls `Utility.RandomMinMax(0, int.MaxValue)` (overflows on ModernUO 0.15.6.292), so `[BotPopulate` creates crafter bots again.

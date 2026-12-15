@@ -145,11 +145,11 @@ public static class BotDungeons
         return "";
     }
 
-    /// <summary>The rating of the Dungeon waypoint within 8 tiles of <paramref name="p"/> (a spot picked near it), or null.</summary>
-    internal static Rating SiteNear(Map map, Point3D p)
+    /// <summary>The rating of the nearest Dungeon waypoint within <paramref name="range"/> tiles of <paramref name="p"/> (by default: a spot picked near it), or null.</summary>
+    internal static Rating SiteNear(Map map, Point3D p, int range = 8)
     {
         Waypoint best = null;
-        var bestDist = 9;
+        var bestDist = range + 1;
 
         foreach (var wp in BotWaypoints.All)
         {
