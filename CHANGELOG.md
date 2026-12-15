@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix: `BotCrafting.RollNew` no longer calls `Utility.RandomMinMax(0, int.MaxValue)` (overflows on ModernUO 0.15.6.292), so `[BotPopulate` creates crafter bots again.
+
 ## v2.6.0 (2026-12-14)
 
 - Novice level: a novice's main skill now starts at 40 (was 35), the default

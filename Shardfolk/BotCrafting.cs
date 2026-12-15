@@ -323,7 +323,7 @@ public static class BotCrafting
     /// </summary>
     public static CraftSpec RollNew(Map map, Point3D home) =>
         BotConfig.CrafterSpecialities
-            ? Specs[BotLevels.PickWeighted(MixFor(map, home), (ulong)Utility.RandomMinMax(0, int.MaxValue))]
+            ? Specs[BotLevels.PickWeighted(MixFor(map, home), (ulong)Utility.Random(int.MaxValue))]
             : Specs[0];
 
     /// <summary>
