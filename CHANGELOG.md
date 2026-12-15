@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.6.2 (2026-12-15)
+
 - Fix: a revived bot goes back for its corpse and takes its belongings (what it wore goes back
   on, the rest into its pack). It leaves the corpse when it is gone, empty, on another facet or
   beyond `maxWorkDistance`, when it lies in or by a dungeon rated at or above `huntMaxDanger`
