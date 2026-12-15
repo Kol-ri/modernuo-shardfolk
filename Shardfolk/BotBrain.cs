@@ -1283,6 +1283,11 @@ public sealed class BotBrain
         _running = false;
         fight.End(bot);
 
+        if (fight.Kind == BotFightKind.Flee)
+        {
+            EndFlee();
+        }
+
         if (_current == null)
         {
             return;
@@ -1305,6 +1310,29 @@ public sealed class BotBrain
     }
 
     /// <summary>
+    /// The flee is over: the run for safety stops where the bot stands (an unwatched bot "on the
+    /// road" stays where it set off), and the plan goes on with the step after it: heading home if
+    /// it was running somewhere else, else its next job.
+    /// </summary>
+    internal void EndFlee()
+    {
+        if (_current?.Flee == true)
+        {
+            _current = null;
+            _travelDoneAt = 0;
+            ResetWalk();
+        }
+
+        if (_plan.Count > 0 && _plan.Peek().Flee)
+        {
+            _plan.Dequeue();
+        }
+
+        Activity = _current?.Description ?? (_plan.TryPeek(out var next) ? next.Description : "standing around");
+        Watch?.Add($"stopped running for safety; now '{Activity}'");
+    }
+
+    /// <summary>
     /// Fleeing (BotFight): drop the plan and run to <paramref name="goal"/>, then home. The walk is
     /// a normal one: real steps while a player sees the bot, its usual travel once nobody does.
     /// </summary>
@@ -1314,7 +1342,9 @@ public sealed class BotBrain
         _running = true;
         _pauseUntil = Core.TickCount;
 
-        _plan.Enqueue(BotStep.WalkTo("running for safety", map, goal, 3));
+        var run = BotStep.WalkTo("running for safety", map, goal, 3);
+        run.Flee = true;
+        _plan.Enqueue(run);
 
         var homeMap = Map.Parse(Profile.HomeMap);
 

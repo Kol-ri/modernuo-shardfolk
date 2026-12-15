@@ -341,9 +341,13 @@ public sealed class BotFight
         {
             case BotFightKind.Flee:
                 {
-                    if (attacker == null && now - _lastAttackedAt >= BotConfig.FleeGiveUpSeconds * 1000L)
+                    // A foe that is dead, deleted or on another facet cannot come back: over at
+                    // once. One that is only out of range may still be chasing: fleeGiveUpSeconds.
+                    var foeGone = _foe is not { Deleted: false, Alive: true } || _foe.Map != bot.Map;
+
+                    if (attacker == null && (foeGone || now - _lastAttackedAt >= BotConfig.FleeGiveUpSeconds * 1000L))
                     {
-                        _brain.Watch?.Add("fled: attacker gone");
+                        _brain.Watch?.Add(foeGone ? "fled: attacker dead or gone" : "fled: attacker gone");
                         BotEvents.RaiseFightEnded(_brain, _foe, BotFightOutcome.Fled, false);
                         return FightTick.Done;
                     }

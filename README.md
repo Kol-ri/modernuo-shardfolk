@@ -384,7 +384,7 @@ the appendix, "Upgrading from versions before 2.0.0".
 | `selfDefence` | `true` | Attacked fighters (adventurers, mages, anyone holding a real weapon) fight back; everyone flees when low, non-fighters at once (see "Fights and danger"). Off: an attacked bot stands, as before. |
 | `fleeHealthPercent` | `35` | A bot flees at or below this share of its max hits. |
 | `fleeDanger` | `1.5` | A fighter flees at once from an attacker whose threat/power ratio is at or above this, instead of fighting it (as a player runs from a troll). 0 = never. |
-| `fleeGiveUpSeconds` | `30` | A fleeing bot stops running once its attacker has been gone this long, and carries on home. |
+| `fleeGiveUpSeconds` | `30` | A fleeing bot stops running once its attacker has been out of reach this long (at once if it is dead, deleted or on another facet), and goes on from where it stands. |
 | `watchedHunting` | `true` | An adventurer or mage a player character (not staff) watches at a Dungeon waypoint fights real creatures nobody else is fighting, and loots gold and gems from the kills it has looting rights to. |
 | `huntRange` | `24` | Tiles from the Dungeon waypoint a watched bot looks for a creature to hunt. It walks out to it and back; a hunt is given up past this plus 4 tiles from the waypoint, or if the creature cannot be reached in 30 seconds. |
 | `huntLog` | `false` | Logs every dungeon cycle a player character watches: whether the bot found a creature to hunt, or how many creatures in range each rule passed over (not hostile, a player's fight, not attackable unflagged, too dangerous with the least dangerous one's rating, given up on lately), and whether the cycle paid simulated loot. For testing; `[BotWatch` shows the same lines for the watched bot. |
@@ -753,8 +753,10 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   `fleeDanger` (a novice from a troll), everyone at or below `fleeHealthPercent`: running,
   to home if it is guarded, else the nearest guarded town spawn point. When that is more than
   100 tiles away (Ilshenar, deep dungeons) it runs for the nearest Dungeon waypoint, which
-  stands at the entrance, instead. Once no player sees it, it travels on as usual; it stops
-  running once the attacker has been gone `fleeGiveUpSeconds`.
+  stands at the entrance, instead. Once no player sees it, it travels on as usual. It stops
+  running where it stands as soon as the attacker is dead, deleted or on another facet, or
+  once the attacker has been out of reach for `fleeGiveUpSeconds`; then it heads home if it
+  was running somewhere else, or else carries on with its job from there.
 - **Healing.** A bot with Healing bandages itself with real bandages; adventurers and mages
   with Healing buy `bandagesWanted` from an NPC. A mage without a bandage running heals or
   cures itself with spells.

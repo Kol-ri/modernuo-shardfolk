@@ -71,6 +71,9 @@ public sealed class BotStep
     // Set once the walk start has checked whether the bot must first leave a dungeon (BotBrain.ExitFirst).
     internal bool ExitChecked;
 
+    // The run for safety of a flee (BotBrain.PlanFlee): dropped as soon as the flee ends.
+    internal bool Flee;
+
     /// <summary>If above 0, the walk happens only when the bot already stands within this many tiles of <see cref="Target"/> on <see cref="Map"/>; otherwise the step is skipped.</summary>
     public int OnlyWithin;
 
