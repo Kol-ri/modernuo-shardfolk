@@ -6,6 +6,19 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Bots no longer fill a busy bank or hangout in a solid square. A hangout takes about one bot
+  per 7 tiles of its ring; the bots there stand in groups of 2-3 facing each other, with two
+  empty tiles between groups, and about a third of the tiles (fixed per hangout) is never used,
+  so the groups do not line up in a grid. Hangout rings leave out the tiles beside each door and
+  the shortest walk from each door to a banker, so the way in stays open. This fixes a busy
+  Yew bank being blocked from its south door: the crowd stood on the tiles inside it, so bots
+  and players coming from the street south could not reach the bankers. Bots that do not fit
+  go to the next hangout in range, stroll near home, or else go home, instead of standing at
+  the full hangout without a spot; bots at a hangout no longer shuffle out of their group.
+  `[BotWatch` shows the bot's spot (with how full its hangout is) under its current step,
+  starts its log with what the bot is doing, and says why a bot holds no spot. `[BotStats`
+  (and the `[Bots` Stats page) lists the 5 busiest 8x8-tile areas per facet with the nearest
+  waypoint, what the bots there are doing and which spots they hold.
 - Docs: the Quick start says what access each step needs and uses the spawner command's main
   name (`[ImportSpawners`); the README no longer starts with two stray table rows, and says
   `bots.json` is written with world saves, that the panel's LLM settings save rewrites

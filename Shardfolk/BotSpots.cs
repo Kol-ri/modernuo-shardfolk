@@ -9,13 +9,16 @@
 //  ring first; inside a ring, the order is a hash of the bot and the anchor, so a bot tends
 //  to get the same tile each time. The tile is CLAIMED for that bot until it walks somewhere
 //  else, its plan ends or is dropped, it stops, or spotClaimSeconds pass; other bots skip
-//  claimed tiles and tiles a mobile stands on. A ring with no free tile: the caller does
-//  what it did before spots existed.
+//  claimed tiles and tiles a mobile stands on. A hangout also has a cap and puts its bots in
+//  small groups with gaps between them (see "Hangouts" below). A ring with no free tile: the
+//  caller does what it did before spots existed (a full hangout sends the bot to the next one,
+//  on a stroll, or home).
 //
 //  Which tiles a ring holds (standable ignoring mobiles, on the anchor's level, no door,
-//  teleporter or moongate, in sight of the anchor, and for a forge the smith's own reach
-//  rule) is worked out once per anchor and cached; [BotCheckWaypoints fix, a road build and
-//  age (CacheMinutes) clear it. Nothing here runs per tick: a pick looks at the cached tiles
+//  teleporter or moongate, in sight of the anchor, for a hangout not on a doorstep or the
+//  walk from a door to a banker, and for a forge the smith's own reach rule) is worked out
+//  once per anchor and cached; [BotCheckWaypoints fix, a road build and age (CacheMinutes)
+//  clear it. Nothing here runs per tick: a pick looks at the cached tiles
 //  (289 at most, at MaxRingTiles) once per walk.
 // =====================================================================================
 
@@ -23,6 +26,7 @@ using System;
 using System.Collections.Generic;
 using Server.Engines.Harvest;
 using Server.Items;
+using Server.Mobiles;
 
 namespace Server.Shardfolk;
 
@@ -107,6 +111,9 @@ public static class BotSpots
         /// <summary>Per tile: what a bot standing there faces (the anchor, the nearest rock, tree or forge).</summary>
         public Point3D[] Face;
 
+        /// <summary>Hangouts only: the tiles that qualified before the hash skip (HangoutCap).</summary>
+        public int Usable;
+
         public long BuiltAt;
     }
 
@@ -168,10 +175,18 @@ public static class BotSpots
         ring.Face = face;
     }
 
+    private static int Key(int x, int y) => (x << 16) | (y & 0xFFFF);
+
     private static Ring Build(Map map, Point3D anchor, SpotKind kind)
     {
         var (min, max) = Rings(kind);
-        var blocked = BlockedTiles(map, anchor, max);
+        var blocked = BlockedTiles(map, anchor, max, out var doors);
+
+        if (kind == SpotKind.Hangout && doors != null)
+        {
+            AddWalkways(map, anchor, max, doors, blocked);
+        }
+
         var tiles = new List<(Point3D Tile, byte Group, Point3D Face)>((2 * max + 1) * (2 * max + 1));
         var anchorEye = new Point3D(anchor.X, anchor.Y, anchor.Z + 14);
         HarvestDefinition ore = kind == SpotKind.Mine ? Mining.System.OreAndStone : null;
@@ -236,11 +251,21 @@ public static class BotSpots
             }
         }
 
+        var usable = tiles.Count;
+
+        // A share of a hangout's tiles, fixed per anchor by hash, is never handed out, so its
+        // groups never line up in a lattice.
+        if (kind == SpotKind.Hangout)
+        {
+            tiles.RemoveAll(t => Hash(0, anchor, t.Tile) % 100 < HangoutSkipPercent);
+        }
+
         // Nearest ring first, preferred tiles before the rest; ties keep the scan order.
         tiles.Sort((a, b) => a.Group.CompareTo(b.Group));
 
         var ring = new Ring
         {
+            Usable = usable,
             Tiles = new Point3D[tiles.Count],
             Group = new byte[tiles.Count],
             Face = new Point3D[tiles.Count]
@@ -256,9 +281,11 @@ public static class BotSpots
 
     // Door tiles (shut and swung open), teleporters and moongates around the anchor: a bot
     // standing there blocks a doorway or is carried off.
-    private static HashSet<int> BlockedTiles(Map map, Point3D anchor, int max)
+    // Also hands back each door's shut position, for the hangout walkways.
+    private static HashSet<int> BlockedTiles(Map map, Point3D anchor, int max, out List<Point3D> doors)
     {
         HashSet<int> blocked = null;
+        doors = null;
 
         foreach (var item in map.GetItemsInRange(anchor, max + 2))
         {
@@ -267,21 +294,158 @@ public static class BotSpots
                 case BaseDoor door:
                     {
                         blocked ??= new HashSet<int>();
-                        blocked.Add((door.X << 16) | (door.Y & 0xFFFF));
-                        blocked.Add(((door.X + door.Offset.X) << 16) | ((door.Y + door.Offset.Y) & 0xFFFF));
-                        blocked.Add(((door.X - door.Offset.X) << 16) | ((door.Y - door.Offset.Y) & 0xFFFF));
+                        blocked.Add(Key(door.X, door.Y));
+                        blocked.Add(Key(door.X + door.Offset.X, door.Y + door.Offset.Y));
+                        blocked.Add(Key(door.X - door.Offset.X, door.Y - door.Offset.Y));
+                        var shut = door.Open
+                            ? new Point3D(door.X - door.Offset.X, door.Y - door.Offset.Y, door.Z - door.Offset.Z)
+                            : door.Location;
+                        (doors ??= new List<Point3D>()).Add(shut);
                         break;
                     }
                 case Teleporter or Moongate:
                     {
                         blocked ??= new HashSet<int>();
-                        blocked.Add((item.X << 16) | (item.Y & 0xFFFF));
+                        blocked.Add(Key(item.X, item.Y));
                         break;
                     }
             }
         }
 
         return blocked;
+    }
+
+    // How far past the ring the walkway search looks for doors' inner sides and bankers.
+    private const int WalkwayMargin = 4;
+
+    private static readonly int[] StepX = { 0, 1, 0, -1, 1, 1, -1, -1 };
+    private static readonly int[] StepY = { -1, 0, 1, 0, -1, 1, 1, -1 };
+
+    /// <summary>
+    /// Hangouts only (a bank is the usual one): adds to <paramref name="blocked"/> the tiles a
+    /// crowd must leave open: each door's doorstep (the four tiles beside its shut position) and
+    /// the shortest walk from each door to a banker in reach. A door with no banker it can reach
+    /// inside the search box adds only its doorstep.
+    /// </summary>
+    internal static void AddWalkways(Map map, Point3D anchor, int max, List<Point3D> doors, HashSet<int> blocked)
+    {
+        // Walls for the search: what was blocked before any walkway (one door's walkway may cross another's).
+        var walls = new HashSet<int>(blocked);
+        var reach = max + WalkwayMargin;
+        var side = 2 * reach + 1;
+        var x0 = anchor.X - reach;
+        var y0 = anchor.Y - reach;
+
+        // Per cell: 0 not looked at, 1 standable, 2 not.
+        var stand = new byte[side * side];
+        var isBanker = new bool[side * side];
+        var anyBanker = false;
+
+        foreach (var b in map.GetMobilesInRange<Banker>(anchor, reach))
+        {
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    var cx = b.X + dx - x0;
+                    var cy = b.Y + dy - y0;
+
+                    if (cx >= 0 && cy >= 0 && cx < side && cy < side)
+                    {
+                        isBanker[cy * side + cx] = true;
+                        anyBanker = true;
+                    }
+                }
+            }
+        }
+
+        bool Standable(int cx, int cy)
+        {
+            if (cx < 0 || cy < 0 || cx >= side || cy >= side)
+            {
+                return false;
+            }
+
+            ref var s = ref stand[cy * side + cx];
+
+            if (s == 0)
+            {
+                s = !walls.Contains(Key(x0 + cx, y0 + cy)) &&
+                    BotPopulator.StandableIgnoringMobiles(map, x0 + cx, y0 + cy, anchor.Z, LevelZ, out _)
+                    ? (byte)1
+                    : (byte)2;
+            }
+
+            return s == 1;
+        }
+
+        var prev = new int[side * side];
+        var queue = new Queue<int>();
+
+        foreach (var door in doors)
+        {
+            Array.Fill(prev, -2);
+            queue.Clear();
+
+            for (var d = 0; d < 4; d++)
+            {
+                var cx = door.X + StepX[d] - x0;
+                var cy = door.Y + StepY[d] - y0;
+
+                if (Standable(cx, cy))
+                {
+                    var c = cy * side + cx;
+                    prev[c] = -1;
+                    queue.Enqueue(c);
+                }
+            }
+
+            var found = -1;
+
+            while (anyBanker && queue.Count > 0)
+            {
+                var c = queue.Dequeue();
+
+                if (isBanker[c])
+                {
+                    found = c;
+                    break;
+                }
+
+                var cx = c % side;
+                var cy = c / side;
+
+                for (var d = 0; d < 8; d++)
+                {
+                    var nx = cx + StepX[d];
+                    var ny = cy + StepY[d];
+
+                    // No corner-cutting: a diagonal step needs both straight neighbours open.
+                    if (!Standable(nx, ny) || d >= 4 && (!Standable(cx + StepX[d], cy) || !Standable(cx, cy + StepY[d])))
+                    {
+                        continue;
+                    }
+
+                    var n = ny * side + nx;
+
+                    if (prev[n] == -2)
+                    {
+                        prev[n] = c;
+                        queue.Enqueue(n);
+                    }
+                }
+            }
+
+            for (var d = 0; d < 4; d++)
+            {
+                blocked.Add(Key(door.X + StepX[d], door.Y + StepY[d]));
+            }
+
+            for (var c = found; c >= 0; c = prev[c])
+            {
+                blocked.Add(Key(x0 + c % side, y0 + c / side));
+            }
+        }
     }
 
     private static Point3D NearestForge(Map map, Point3D p, Point3D fallback)
@@ -362,6 +526,12 @@ public static class BotSpots
         Release(serial);
         _claims[(map, tile)] = new ClaimEntry(serial, ClaimUntil());
         _held[serial] = new Held(map, tile, anchor, kind);
+        _dropped.Remove(serial);
+
+        if (kind == SpotKind.Hangout)
+        {
+            _hangoutClaims[(map, anchor)] = HangoutClaims(map, anchor) + 1;
+        }
     }
 
     /// <summary>Gives up the bot's claim, if it holds one.</summary>
@@ -370,6 +540,18 @@ public static class BotSpots
         if (!_held.Remove(serial, out var held))
         {
             return;
+        }
+
+        if (held.Kind == SpotKind.Hangout && _hangoutClaims.TryGetValue((held.Map, held.Anchor), out var n))
+        {
+            if (n <= 1)
+            {
+                _hangoutClaims.Remove((held.Map, held.Anchor));
+            }
+            else
+            {
+                _hangoutClaims[(held.Map, held.Anchor)] = n - 1;
+            }
         }
 
         if (_claims.TryGetValue((held.Map, held.Tile), out var c) && c.Serial == serial)
@@ -395,6 +577,9 @@ public static class BotSpots
         if (held.Map != map || BotEconomy.Distance(held.Tile, at) > RefreshTiles ||
             !_claims.TryGetValue((held.Map, held.Tile), out var c) || c.Serial != serial)
         {
+            _dropped[serial] = held.Map != map || BotEconomy.Distance(held.Tile, at) > RefreshTiles
+                ? $"left its {held.Kind} spot {held.Tile} at {DateTime.Now:HH:mm:ss}"
+                : $"lost its {held.Kind} spot {held.Tile} at {DateTime.Now:HH:mm:ss}";
             Release(serial);
             return;
         }
@@ -414,11 +599,13 @@ public static class BotSpots
 
         if (!_held.TryGetValue(serial, out var h))
         {
-            return "Spot: none held";
+            return _dropped.TryGetValue(serial, out var why) ? $"Spot: none held (last: {why})" : "Spot: none held";
         }
 
         var left = _claims.TryGetValue((h.Map, h.Tile), out var c) ? Math.Max(0, (c.Until - Core.TickCount) / 1000) : 0;
-        return $"Spot: {h.Tile} on {h.Map} ({h.Kind}, {BotEconomy.Distance(h.Tile, h.Anchor)} from anchor {h.Anchor}), claim {left}s left";
+        return h.Kind == SpotKind.Hangout
+            ? $"Spot: {h.Tile} on {h.Map} (Hangout, {BotEconomy.Distance(h.Tile, h.Anchor)} from anchor {h.Anchor}, {HangoutClaims(h.Map, h.Anchor)}/{HangoutCap(h.Map, h.Anchor)} there), claim {left}s left"
+            : $"Spot: {h.Tile} on {h.Map} ({h.Kind}, {BotEconomy.Distance(h.Tile, h.Anchor)} from anchor {h.Anchor}), claim {left}s left";
     }
 
     /// <summary>Whether another bot holds a live claim on the tile.</summary>
@@ -453,6 +640,11 @@ public static class BotSpots
 
         foreach (var serial in expired)
         {
+            if (_held.TryGetValue(serial, out var gone))
+            {
+                _dropped[serial] = $"{gone.Kind} spot {gone.Tile} ran out at {DateTime.Now:HH:mm:ss}";
+            }
+
             Release(serial);
         }
     }
@@ -462,6 +654,8 @@ public static class BotSpots
     {
         _claims.Clear();
         _held.Clear();
+        _hangoutClaims.Clear();
+        _dropped.Clear();
     }
 
     // ---- Picking ------------------------------------------------------------------
@@ -484,6 +678,222 @@ public static class BotSpots
     internal static bool IsFree(Map map, Point3D tile, uint serial, Mobile self) =>
         !ClaimedByOther(map, tile, serial) && !MobileOn(map, tile, self);
 
+    // ---- Hangouts: small groups, gaps between them, and a cap ------------------------
+    // Every tile of a hangout ring is standable and in sight, so packing it tile by tile fills a
+    // bank wall to wall, and even one free tile round each bot packs a square room into a
+    // lattice. Bots stand in groups of 2-3 facing each other instead, with empty tiles between
+    // groups, on the tiles the hash skip left, and at most one bot per TilesPerHangoutBot usable
+    // tiles.
+
+    // A hangout holds at most one claim per this many usable tiles, and never fewer than MinHangoutCap.
+    private const int TilesPerHangoutBot = 7;
+    private const int MinHangoutCap = 2;
+
+    // Percent of a hangout's tiles never handed out (by hash, per anchor).
+    private const int HangoutSkipPercent = 35;
+
+    // Empty tiles kept between two groups: a bot of another group within this many tiles (Chebyshev) rules a tile out.
+    private const int GroupGap = 2;
+
+    private static readonly Dictionary<(Map Map, Point3D Anchor), int> _hangoutClaims = new();
+
+    // Why a bot last lost its claim (ran out, left the spot), for [BotWatch; cleared by the next claim.
+    private static readonly Dictionary<uint, string> _dropped = new();
+
+    /// <summary>How many bots a hangout takes: one per TilesPerHangoutBot usable ring tiles.</summary>
+    internal static int HangoutCap(Map map, Point3D anchor) =>
+        Math.Max(MinHangoutCap, GetRing(map, anchor, SpotKind.Hangout).Usable / TilesPerHangoutBot);
+
+    /// <summary>Records why the bot got no spot for its walk ([BotWatch "Spot: none held (last: ...)").</summary>
+    internal static void NoteMiss(uint serial, string why) => _dropped[serial] = $"{why} at {DateTime.Now:HH:mm:ss}";
+
+    /// <summary>The live Hangout claims at <paramref name="anchor"/>.</summary>
+    internal static int HangoutClaims(Map map, Point3D anchor) =>
+        _hangoutClaims.TryGetValue((map, anchor), out var n) ? n : 0;
+
+    /// <summary>Who stands or has claimed a tile near a hangout: 0 nobody, 1 a bot, 2 a player.</summary>
+    private sealed class Crowd
+    {
+        private readonly int _x0;
+        private readonly int _y0;
+        private readonly int _side;
+        private readonly byte[] _cells;
+
+        public Crowd(Map map, Ring ring, Point3D anchor, int reach, uint serial, Mobile self)
+        {
+            _side = 2 * reach + 1;
+            _x0 = anchor.X - reach;
+            _y0 = anchor.Y - reach;
+            _cells = new byte[_side * _side];
+
+            foreach (var t in ring.Tiles)
+            {
+                if (ClaimedByOther(map, t, serial))
+                {
+                    Mark(t.X, t.Y, 1);
+                }
+            }
+
+            foreach (var m in map.GetMobilesInRange<PlayerMobile>(anchor, reach))
+            {
+                if (m != self && !m.Deleted && Math.Abs(m.Z - anchor.Z) <= LevelZ + SameTileZ)
+                {
+                    Mark(m.X, m.Y, BotManager.IsBot(m) ? (byte)1 : (byte)2);
+                }
+            }
+        }
+
+        private void Mark(int x, int y, byte what)
+        {
+            var cx = x - _x0;
+            var cy = y - _y0;
+
+            if (cx >= 0 && cy >= 0 && cx < _side && cy < _side)
+            {
+                ref var c = ref _cells[cy * _side + cx];
+                c = Math.Max(c, what);
+            }
+        }
+
+        public byte At(int x, int y)
+        {
+            var cx = x - _x0;
+            var cy = y - _y0;
+            return cx >= 0 && cy >= 0 && cx < _side && cy < _side ? _cells[cy * _side + cx] : (byte)0;
+        }
+    }
+
+    /// <summary>
+    /// Whether a bot may stand on <paramref name="t"/>: nobody within GroupGap (it starts a group),
+    /// or next to a bot group smaller than its size (2 or 3, by hash) with no other bot within
+    /// GroupGap (it joins, facing <paramref name="mate"/>). Never next to a player.
+    /// </summary>
+    private static bool GroupFits(Crowd crowd, Point3D anchor, Point3D t, out Point3D mate)
+    {
+        mate = anchor;
+
+        if (crowd.At(t.X, t.Y) != 0)
+        {
+            return false;
+        }
+
+        Span<int> members = stackalloc int[4];
+        var count = 0;
+        var near = false;
+
+        for (var dx = -GroupGap; dx <= GroupGap; dx++)
+        {
+            for (var dy = -GroupGap; dy <= GroupGap; dy++)
+            {
+                var c = crowd.At(t.X + dx, t.Y + dy);
+
+                if (c == 0)
+                {
+                    continue;
+                }
+
+                var adjacent = Math.Max(Math.Abs(dx), Math.Abs(dy)) == 1;
+
+                if (c == 2)
+                {
+                    // A player keeps elbow room only: bots neither crowd nor join them.
+                    if (adjacent)
+                    {
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                near = true;
+
+                if (adjacent && count == 0)
+                {
+                    members[count++] = Key(t.X + dx, t.Y + dy);
+                }
+            }
+        }
+
+        if (!near)
+        {
+            return true;
+        }
+
+        if (count == 0)
+        {
+            return false;
+        }
+
+        // The group: bots linked tile to tile from the one next to t (stops past 3, the largest group).
+        for (var i = 0; i < count; i++)
+        {
+            var mx = members[i] >> 16;
+            var my = members[i] & 0xFFFF;
+
+            for (var d = 0; d < 8; d++)
+            {
+                var nx = mx + StepX[d];
+                var ny = my + StepY[d];
+                var k = Key(nx, ny);
+
+                if (crowd.At(nx, ny) != 1 || members[..count].Contains(k))
+                {
+                    continue;
+                }
+
+                if (count == members.Length)
+                {
+                    return false;
+                }
+
+                members[count++] = k;
+            }
+        }
+
+        var lowest = int.MaxValue;
+
+        for (var i = 0; i < count; i++)
+        {
+            lowest = Math.Min(lowest, members[i]);
+        }
+
+        var size = 2 + (int)(Hash(1, anchor, new Point3D(lowest >> 16, lowest & 0xFFFF, 0)) & 1);
+
+        if (count >= size)
+        {
+            return false;
+        }
+
+        // No bot of another group within GroupGap of t.
+        for (var dx = -GroupGap; dx <= GroupGap; dx++)
+        {
+            for (var dy = -GroupGap; dy <= GroupGap; dy++)
+            {
+                if (crowd.At(t.X + dx, t.Y + dy) == 1 && !members[..count].Contains(Key(t.X + dx, t.Y + dy)))
+                {
+                    return false;
+                }
+            }
+        }
+
+        mate = new Point3D(members[0] >> 16, members[0] & 0xFFFF, t.Z);
+        return true;
+    }
+
+    /// <summary>A bot or player next to <paramref name="at"/> (a hangout group mate to face), or null.</summary>
+    internal static Mobile GroupMate(Map map, Point3D at, Mobile self)
+    {
+        foreach (var m in map.GetMobilesInRange<PlayerMobile>(at, 1))
+        {
+            if (m != self && !m.Deleted && m.Alive && (m.X != at.X || m.Y != at.Y) && Math.Abs(m.Z - at.Z) < SameTileZ)
+            {
+                return m;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Whether TryPick would find a tile around <paramref name="anchor"/>, without claiming it.</summary>
     internal static bool HasFreeTile(Map map, Point3D anchor, SpotKind kind, uint serial, Mobile self)
     {
@@ -492,15 +902,34 @@ public static class BotSpots
             return false;
         }
 
-        foreach (var t in GetRing(map, anchor, kind).Tiles)
+        var ring = GetRing(map, anchor, kind);
+        var crowd = HangoutCrowd(map, ring, anchor, kind, serial, self);
+
+        if (crowd == null && kind == SpotKind.Hangout)
         {
-            if (IsFree(map, t, serial, self))
+            return false;
+        }
+
+        foreach (var t in ring.Tiles)
+        {
+            if (IsFree(map, t, serial, self) && (crowd == null || GroupFits(crowd, anchor, t, out _)))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    // For a hangout with room under its cap: who is around it. Null for other kinds, and for a full hangout.
+    private static Crowd HangoutCrowd(Map map, Ring ring, Point3D anchor, SpotKind kind, uint serial, Mobile self)
+    {
+        if (kind != SpotKind.Hangout || HangoutClaims(map, anchor) >= HangoutCap(map, anchor))
+        {
+            return null;
+        }
+
+        return new Crowd(map, ring, anchor, Rings(kind).Max + GroupGap, serial, self);
     }
 
     /// <summary>Whether <paramref name="tile"/> is one of the anchor's ring tiles (TryShuffle stays inside the ring).</summary>
@@ -522,7 +951,9 @@ public static class BotSpots
     /// <summary>
     /// Picks and claims the bot's spot around <paramref name="anchor"/>: nearest ring first,
     /// inside a ring the tile ranked first by hash(bot, anchor, tile) that is free (no other
-    /// mobile, no other bot's claim) and that <paramref name="filter"/> (if given) accepts.
+    /// mobile, no other bot's claim) and that <paramref name="filter"/> (if given) accepts. At a
+    /// hangout, only under its cap and on a tile that starts or joins a small group (GroupFits);
+    /// the bot then faces the mate it joins.
     /// False if no tile is free: the caller falls back to the walk it made before spots.
     /// </summary>
     internal static bool TryPick(
@@ -540,30 +971,35 @@ public static class BotSpots
 
         var ring = GetRing(map, anchor, kind);
         var tiles = ring.Tiles;
-        var i = 0;
+        var crowd = HangoutCrowd(map, ring, anchor, kind, serial, self);
+        var i = kind == SpotKind.Hangout && crowd == null ? tiles.Length : 0;
 
         while (i < tiles.Length)
         {
             var group = ring.Group[i];
             var best = -1;
             var bestHash = uint.MaxValue;
+            var bestMate = anchor;
 
             for (; i < tiles.Length && ring.Group[i] == group; i++)
             {
                 var t = tiles[i];
                 var h = Hash(serial, anchor, t);
+                var mate = anchor;
 
-                if ((best < 0 || h < bestHash) && (filter == null || filter(t)) && IsFree(map, t, serial, self))
+                if ((best < 0 || h < bestHash) && (filter == null || filter(t)) && IsFree(map, t, serial, self) &&
+                    (crowd == null || GroupFits(crowd, anchor, t, out mate)))
                 {
                     best = i;
                     bestHash = h;
+                    bestMate = mate;
                 }
             }
 
             if (best >= 0)
             {
                 spot = tiles[best];
-                face = ring.Face[best];
+                face = crowd != null ? bestMate : ring.Face[best];
                 Claim(serial, map, spot, anchor, kind);
                 return true;
             }

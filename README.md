@@ -115,9 +115,6 @@ covers each step in more detail.
   writes the whole file from the settings loaded at start-up, so hand edits made to it while
   the server runs are lost. Edit the file only while the server is stopped, or restore the
   copy the panel leaves in `Backups/Shardfolk/` (see [Staff panel, Admin](docs/staff-panel.md#admin-administrators-only)).
-- **Bots can crowd into a square at busy hangouts.** On a shard with 1000+ bots, many can
-  gather in one tight square block at a busy hangout instead of spreading out. The cause is
-  not known yet; a fix is planned.
 
 ## Security
 

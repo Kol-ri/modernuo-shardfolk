@@ -162,7 +162,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `greetCooldownSeconds` | `60` | After any bot greets a player, no bot greets that player for this long. |
 | `spotSpread` | `true` | Bots at a bank, shop, healer, player vendor, forge, mine, tree, dungeon, hangout or home each pick their own tile around it and keep it while they use it. `false` = every bot stops on the first tile in range, as before. See [Personal spots](daily-life.md#personal-spots). |
 | `spotRingTiles` | `4` | The farthest (tiles, 0-4) a spot may be from what it is for; each kind has its own limit too (see [Personal spots](daily-life.md#personal-spots)). Hangouts and dungeons use the two settings below instead. |
-| `spotHangoutRingTiles` | `6` | The farthest (tiles, 0-8) a spot may be from a Hangout waypoint: the busiest places get the widest rings. |
+| `spotHangoutRingTiles` | `6` | The farthest (tiles, 0-8) a spot may be from a Hangout waypoint. A hangout takes about one bot per 7 usable tiles of its ring (at least 2), standing in groups of 2-3, so a wider ring also holds more bots; see [Personal spots](daily-life.md#personal-spots). |
 | `spotDungeonRingTiles` | `6` | The farthest (tiles, 0-8) a spot may be from a Dungeon waypoint or a dungeon gate's landing tile. |
 | `spotClaimSeconds` | `180` | A spot's claim lapses after this long if nothing renews or releases it (a backstop: each step renews it, and the bot gives it up when it walks on or its plan ends). At least 10. |
 
