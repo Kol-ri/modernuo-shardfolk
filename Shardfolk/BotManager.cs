@@ -107,7 +107,7 @@ public static class BotManager
     /// <summary>
     /// True if <paramref name="m"/> is a bot and an installed add-on answers party invites for
     /// bots. Bot bodies lack the Mobile.Player flag, so ModernUO's party "Add" checks must ask
-    /// this instead of rejecting them as creatures (see README, "Party invite patch").
+    /// this instead of rejecting them as creatures (see patches/README.md, "Party invite patch").
     /// </summary>
     public static bool AcceptsPartyInvites(Mobile m)
     {
@@ -131,7 +131,7 @@ public static class BotManager
     /// <summary>
     /// True if <paramref name="m"/> is a running bot, which becomes a ghost on death like a player
     /// instead of being deleted (bots lack the Mobile.Player flag). Called by ModernUO's
-    /// PlayerMobile.OnDeath and Alive (see README, "Bot death patch"); without that patch, or
+    /// PlayerMobile.OnDeath and Alive (see patches/README.md, "Bot death patch"); without that patch, or
     /// with shardfolk.enabled off, dying bots are deleted and saved ghosts load as living bodies.
     /// </summary>
     public static bool KeepsBodyOnDeath(Mobile m) => IsBot(m);

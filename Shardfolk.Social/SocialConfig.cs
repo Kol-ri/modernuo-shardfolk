@@ -3,7 +3,7 @@
 //
 //  Settings for the social add-on, read once at start-up from modernuo.json under
 //  "shardfolk.social.*" (e.g. "shardfolk.social.chatterMinutes": "5"). A missing key uses
-//  the default here; keys are never written back. The README lists every key.
+//  the default here; keys are never written back. Shardfolk.Social/README.md lists every key.
 // =====================================================================================
 
 using System;
@@ -36,7 +36,7 @@ public static class SocialConfig
     /// <summary>shardfolk.social.chatterMaxTokens: the most tokens one LLM-written chat may use.</summary>
     public static readonly int ChatterMaxTokens = Math.Clamp(Int("chatterMaxTokens", 100), 20, 1000);
 
-    /// <summary>shardfolk.social.storage: "json" (social.json) or "sqlite" (social.db; needs SHARDFOLK_SQLITE, see README).</summary>
+    /// <summary>shardfolk.social.storage: "json" (social.json) or "sqlite" (social.db; needs SHARDFOLK_SQLITE, see Shardfolk.Social/README.md).</summary>
     public static readonly string Storage = (Text("storage", "json") ?? "json").Trim().ToLowerInvariant();
 
     /// <summary>shardfolk.social.promptNotes: notes about the speaker put in the LLM prompt.</summary>

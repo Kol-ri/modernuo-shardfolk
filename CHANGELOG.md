@@ -11,6 +11,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
   `bots.json` is written with world saves, that the panel's LLM settings save rewrites
   `modernuo.json`, and that `devCommands` also registers `[BotLootTest`. Known issues lists
   bots crowding into a square at busy hangouts on large shards.
+- Docs: the README is split into short pages under docs/, with add-on and patch docs in their
+  own folders.
 
 ## v2.6.3 (2026-12-15)
 

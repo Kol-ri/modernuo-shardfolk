@@ -37,7 +37,7 @@ public static class BotLlmSettings
     public const int MaxKeyLength = 400;
     public const int BackupsKept = 5;
 
-    /// <summary>Shown next to the panel's Save button and in the README.</summary>
+    /// <summary>Shown next to the panel's Save button and in docs/staff-panel.md.</summary>
     public const string SaveWarning = "Saving here rewrites modernuo.json; hand edits made while the server runs are lost.";
 
     private const string BackupPrefix = "modernuo-";
