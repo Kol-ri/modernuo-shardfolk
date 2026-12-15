@@ -25,8 +25,8 @@ everything in it. A shard's `CLAUDE.md` may add its own rules on how it runs and
 ## Never commit runtime data
 
 Nothing a running shard writes belongs in this repository: `bots.json` and its copies
-(`bots.json.bak`, `bots.json.tmp`, `bots.json.broken-*`), profile snapshots
-(`Backups/Shardfolk/`), `spawnpoints.json`, `waypoints.json`, road graphs (`roads-<facet>.bin`), the social memory (`social.json`, `social.db` and their copies), world saves, logs and
+(`bots.json.bak`, `bots.json.tmp`, `bots.json.broken-*`), profile snapshots and the
+`modernuo.json` copies the panel makes (`Backups/Shardfolk/`), `spawnpoints.json`, `waypoints.json`, road graphs (`roads-<facet>.bin`), the social memory (`social.json`, `social.db` and their copies), world saves, logs and
 `modernuo.json`. They describe one shard's world, and the defaults in code must work without
 them.
 

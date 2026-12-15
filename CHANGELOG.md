@@ -6,6 +6,11 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Docs: the Quick start names ModernUO's spawner command correctly (`[ImportSpawners`) and
+  the access each step needs; the README no longer starts with two stray table rows, and
+  says `bots.json` is written with world saves, that the panel's LLM settings save rewrites
+  `modernuo.json`, and that `devCommands` also registers `[BotLootTest`.
+
 ## v2.6.3 (2026-12-15)
 
 - A revived bot comes back in its death robe, as a player does, with bandages to have
