@@ -1821,9 +1821,21 @@ public sealed class BotBrain
 
         BotStats.Add(BotStat.SpotRingFull);
 
-        if (step.SpotKind == SpotKind.Hangout && TryOtherHangout(bot, step, map))
+        if (step.SpotKind == SpotKind.Hangout)
         {
-            return;
+            if (TryOtherHangout(bot, step, map))
+            {
+                return;
+            }
+
+            // Standing at the full hangout without a spot would undo its cap: the bot goes home instead.
+            if (BotPopulator.TryFindNearestSpot(map, Home, 3, out var home, bot))
+            {
+                Watch?.Add($"hangout {step.Anchor} full, nowhere else free: home to {home}");
+                BotSpots.NoteMiss(Profile.Serial, $"hangout {step.Anchor} full, went home");
+                step.Target = home;
+                return;
+            }
         }
 
         // A dungeon's landing tile often stands in a corridor whose ring holds a handful of tiles,
@@ -1842,6 +1854,7 @@ public sealed class BotBrain
         }
 
         Watch?.Add($"no free spot around {step.Anchor} ({step.SpotKind}): to {step.Target}, range {step.Range}");
+        BotSpots.NoteMiss(Profile.Serial, $"no free {step.SpotKind} tile around {step.Anchor}");
     }
 
     private void UseSpot(BotStep step, Point3D spot, Point3D face)
@@ -3362,6 +3375,19 @@ public sealed class BotBrain
             }
 
             return;
+        }
+
+        // A bot in a hangout group talks with its group: it mostly faces a mate, and never
+        // shuffles out of the group (its tile was picked to join one or keep the gap to others).
+        if (BotConfig.SpotSpread && BotSpots.TryGetHeld(Profile.Serial, out var held) && held.Kind == SpotKind.Hangout)
+        {
+            if (roll < 85 && BotSpots.GroupMate(bot.Map, bot.Location, bot) is { } mate)
+            {
+                bot.Direction = bot.GetDirectionTo(mate);
+                return;
+            }
+
+            inPlace = true;
         }
 
         if (roll < 60 && !inPlace && TryShuffle(bot))

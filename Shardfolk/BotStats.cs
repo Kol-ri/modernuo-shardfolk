@@ -5,7 +5,8 @@
 //  (or the last [BotStats reset). Each counter is a plain long, bumped on the game loop where
 //  the event already happens; the last hour is kept as 60 one-minute rows. Once a minute every
 //  brain's state (walking, working, ...) is sampled, which gives the activity shares, and
-//  the tiles where two or more live bots stand are counted ("Stacked").
+//  the tiles where two or more live bots stand are counted ("Stacked"). The busiest small
+//  areas ("Crowds", BotDensity) are worked out only when the report is asked for.
 //
 //  COMMANDS (GameMaster+)
 //    [BotStats [reset]            Show the counters, or clear them
@@ -498,6 +499,7 @@ public static class BotStats
         lines.Add($"Activity, last 60 min: {Shares(true)}");
         lines.Add($"Activity, since start: {Shares(false)}");
         lines.Add(StackedLine());
+        BotDensity.AddReportLines(lines);
         lines.Add(SpotsLine());
         lines.Add(DungeonExitsLine());
         lines.Add(
@@ -633,7 +635,9 @@ public static class BotStats
                 return;
             }
 
-            BotReply.Send(m, $"{_watched.Profile.Name} ({_watched.Profile.Job}), now '{_watched.Activity}', last decisions:");
+            BotReply.Send(m, $"{_watched.Profile.Name} ({_watched.Profile.Job}), now '{_watched.Activity}'");
+            BotReply.Send(m, BotSpots.Describe(_watched.Profile.Serial));
+            BotReply.Send(m, "Last decisions:");
             _watched.Watch.SendTo(m);
             SendNotes(m, _watched);
             return;
@@ -706,6 +710,9 @@ public static class BotStats
         StopWatching();
         _watched = brain;
         brain.Watch = new BotWatchLog();
+
+        // Decisions made before the watch started are not kept: say what the bot is doing now.
+        brain.Watch.Add($"watch started: '{brain.Activity}'; {BotSpots.Describe(brain.Profile.Serial)}");
     }
 
     /// <summary>The bot [BotWatch records, or null.</summary>

@@ -43,7 +43,7 @@ starts). The bot picks a tile in rings around it, nearest ring first:
 | Going to | Rings (tiles from the anchor) | Tiles that count |
 |---|---|---|
 | Banker, vendor, healer, mage shop, player vendor, a crafter's trade NPC | 1-4 | in sight of the NPC |
-| Hangout | 1-6 (`spotHangoutRingTiles`) | in sight of the waypoint |
+| Hangout | 1-6 (`spotHangoutRingTiles`) | in sight of the waypoint, not on a doorstep or the walk from a door to a banker, about a third skipped; small groups (see below) |
 | Dungeon entrance, a dungeon gate's landing tile | 1-6 (`spotDungeonRingTiles`) | in sight of the waypoint or landing tile |
 | Mine | 0-3 | in sight; tiles next to mineable rock first |
 | Tree | 0-2 | in sight; tiles with a tree in chopping reach first |
@@ -54,14 +54,25 @@ starts). The bot picks a tile in rings around it, nearest ring first:
 Every ring also leaves out tiles a mobile could not stand on (ignoring mobiles), tiles off the
 anchor's level, door tiles (shut or swung open), teleporters and moongates. Inside a ring the
 order depends on the bot and the anchor, so a bot tends to get the same tile each time. A tile
-another mobile stands on, or that another bot has claimed, is skipped; the picked tile is claimed
+another mobile stands on, or that another bot has claimed, is skipped.
+
+A hangout is a crowd, not a queue, so it has its own rules. It takes about one bot per 7 tiles of
+its ring (at least 2); bots that come later go elsewhere (below). The bots there stand in groups of
+2 or 3: a bot either starts a group, with two empty tiles between it and any other group, or joins
+a group next to one of its members and faces that member, and in idle moments the group's members
+turn to each other instead of shuffling about. About a third of a hangout's tiles, fixed per
+hangout, is never used, so the groups never line up in a grid. No bot stands next to a player (an
+NPC next to a tile does not count). The ring also leaves out the four tiles beside each door and
+the shortest walk from each door to a banker within reach, so the way in to the banker stays open.
+
+The picked tile is claimed
 until the bot walks somewhere else, its plan ends or is dropped (death, rescue, an add-on taking
 over), it stops, or `spotClaimSeconds` pass. A bot that arrives to find another mobile on its tile
 moves to a free one at most 2 steps away; it then faces what it came for (the NPC, the forge, the
 rock or tree). Idle shuffling (see [Idle life](#idle-life)) steps only onto free, unclaimed tiles of the
-bot's ring. A bot that fast-travels is put on its own spot. A bot that finds its hangout's ring
-full goes to the next Hangout waypoint in range with a free tile (the ones the planner chooses
-from, nearest first), else to a stroll spot near home. A bot whose dungeon ring is full (some
+bot's ring (never at a hangout). A bot that fast-travels is put on its own spot. A bot that finds its
+hangout full goes to the next Hangout waypoint in range with room (the ones the planner chooses
+from, nearest first), else to a stroll spot near home, else home. A bot whose dungeon ring is full (some
 landing tiles stand in corridors with a handful of tiles in sight) walks onto any free tile within
 `spotDungeonRingTiles` of it. With every tile of a ring taken (and for a hangout, nowhere else
 free), the bot walks as it did before spots (to within the step's range, crowd penalty and "goal crowded"
@@ -72,6 +83,7 @@ own (Dungeon rings around the landing tile).
 The rings are worked out once per anchor and kept for 30 minutes; `[BotCheckWaypoints fix` and a
 road build clear them. A walk that cannot reach its spot leaves that tile out until then.
 `[BotStats` shows the tiles where two or more bots stand (sampled each minute, and how many of
-them a player is near), the claims held, spots picked and, per kind, picks that found no free tile, the hangout
+them a player is near), the 5 busiest 8x8-tile areas on each facet (bots, nearest waypoint,
+what they are doing and which spots they hold), the claims held, spots picked and, per kind, picks that found no free tile, the hangout
 fallbacks taken and the 5 Hangout waypoints whose ring was full most often (where another
 Hangout waypoint would help); `[BotWatch` shows the bot's spot and anchor.
