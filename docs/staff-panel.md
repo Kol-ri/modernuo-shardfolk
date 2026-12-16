@@ -133,10 +133,25 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
   client built from them, past any back-off; nothing is saved or applied. It shows OK with the
   reply time, or the error, at the top of the panel. An Administrator's Test uses the saved
   settings. After a save, the panel and your journal show the backup's full path, and the
-  console logs it.
+  console logs it. **Back**, at the bottom of the page, returns to the Admin page.
 - **Delete every bot on my facet**: `[BotDeleteFacet confirm` (asks first, with the count of
   active and dormant bots; nothing is deleted if you change facet before answering).
 - **Facet buttons + Retire**: `[BotRetireFacet <facet>` (asks first, with the bot, waypoint and
   spawn-point counts).
 - **Reset: preview**: `[BotResetFacet <facet>`. **Reset**: `[BotResetFacet <facet> confirm` (asks
   first, with the number of bots that move).
+- **Uninstall Shardfolk** (red, at the bottom), for removing the module (see
+  [Uninstall](install.md#uninstall)). **Survey** is the `[BotUninstall` report: bots per facet
+  (dormant, logged-out and dead bots included), orphan bodies, `[BotRoads route` markers and bots
+  that own a house, with each house's location and facet. Long lists are cut short ("and N more,
+  see [BotUninstall"); the command lists everything. **Uninstall** appears after a survey and asks
+  first, with the survey's numbers; **Yes** runs `[BotUninstall confirm`: it deletes every bot,
+  orphan body and road marker, turns `shardfolk.enabled` off in `modernuo.json` (copied to
+  `Backups/Shardfolk/` first), stops bots being created until restart and saves the world. As with
+  the command, it must follow your own survey within 2 minutes (otherwise it says so and hides
+  **Uninstall** until you survey again), and it is refused while `bots.json` is read-only or
+  Shardfolk is disabled. Bots that own a house are kept (and stay in `bots.json`) unless **Also
+  delete bots that own houses** is ticked, which leaves their houses without an owner. The result
+  shows at the top of the panel and in your journal. From then until restart the panel shows
+  only that Shardfolk is uninstalled and the next steps: stop the server, reverse both patches,
+  remove the module.

@@ -96,6 +96,11 @@ public sealed class BotsPanelState
     public string LlmTimeout = "";
     public string LlmConcurrent = "";
 
+    // Admin page, Uninstall section: the last Survey's lines (null until one ran) and the house box.
+    public List<string> UninstallSurvey;
+    public string UninstallCounts = "";
+    public bool UninstallHouses;
+
     public List<(int Hue, string Text)> Result = new();
     public int ResultTotal;
 
@@ -222,6 +227,8 @@ public sealed class BotsPanel : DynamicGump
     private const int LlmBack = 78;
     private const int LlmSave = 79;
     private const int LlmTest = 80;
+    private const int UninstallSurvey = 81;
+    private const int UninstallStart = 82;
     private const int BotRowBase = 100; // + row * 4 + (0 open, 1 go, 2 watch, 3 delete)
     private const int WpRowBase = 200;  // + row
     private const int WpGoBase = 220;   // + row
@@ -236,6 +243,7 @@ public sealed class BotsPanel : DynamicGump
     private const int HereBox = 1300;
     private const int ThisFacetBox = 1301;
     private const int LlmEnabledBox = 1302;
+    private const int UninstallHousesBox = 1303;
     private const int SpecRadio = 1400; // + 1 + index in BotCrafting.Specs; + 0 = rolled
 
     // Text entries
@@ -266,6 +274,7 @@ public sealed class BotsPanel : DynamicGump
     private BotsPanelPage _drawnPage;
     private bool _drawnHelp;
     private bool _drawnLlmEdit;
+    private bool _drawnUninstallBox;
     private BotsPanelTab _drawnBotsTab;
     private bool _drawnSpawns;
 
@@ -310,17 +319,22 @@ public sealed class BotsPanel : DynamicGump
         _drawnHelp = _state.Help;
         _drawnBotsTab = _state.BotsTab;
         _drawnSpawns = _state.ShowSpawns;
+        _drawnUninstallBox = false;
+        var uninstalled = BotManager.Uninstalled;
 
         // Nav labels must fit the 115 px between the button and the content column.
-        NavButton(ref b, 20, BotsPanelPage.Overview, "OVERVIEW");
-        NavButton(ref b, 50, BotsPanelPage.Bots, "BOTS");
-        NavButton(ref b, 80, BotsPanelPage.Waypoints, "WAYPOINTS");
-        NavButton(ref b, 110, BotsPanelPage.Roads, "ROADS");
-        NavButton(ref b, 140, BotsPanelPage.Stats, "STATS");
-
-        if (admin)
+        if (!uninstalled)
         {
-            NavButton(ref b, 170, BotsPanelPage.Admin, "ADMIN");
+            NavButton(ref b, 20, BotsPanelPage.Overview, "OVERVIEW");
+            NavButton(ref b, 50, BotsPanelPage.Bots, "BOTS");
+            NavButton(ref b, 80, BotsPanelPage.Waypoints, "WAYPOINTS");
+            NavButton(ref b, 110, BotsPanelPage.Roads, "ROADS");
+            NavButton(ref b, 140, BotsPanelPage.Stats, "STATS");
+
+            if (admin)
+            {
+                NavButton(ref b, 170, BotsPanelPage.Admin, "ADMIN");
+            }
         }
 
         b.AddButton(20, Height - 45, 4017, 4019, 0);
@@ -338,6 +352,12 @@ public sealed class BotsPanel : DynamicGump
         {
             var (hue, text) = _state.Result[i];
             b.AddLabelCropped(X0, 37 + i * 18, ContentWidth, 18, ResultHueOf(hue), text);
+        }
+
+        if (uninstalled)
+        {
+            BuildUninstalled(ref b);
+            return;
         }
 
         b.AddButton(Width - 45, 12, 4011, 4013, HelpToggle);
@@ -407,6 +427,13 @@ public sealed class BotsPanel : DynamicGump
     {
         b.AddButton(x, y, 4005, 4007, id);
         b.AddLabel(x + 33, y + 2, LabelHue, text);
+    }
+
+    /// <summary>A Back button at the bottom left, with the left arrow of the list pages' previous-page button.</summary>
+    private static void BackButton(ref DynamicGumpBuilder b, int id, ReadOnlySpan<char> text)
+    {
+        b.AddButton(X0, Height - 45, 4014, 4016, id);
+        b.AddLabel(X0 + 33, Height - 43, LabelHue, text);
     }
 
     private static void TextField(ref DynamicGumpBuilder b, int x, int y, int width, int entryId, string text, int limit = 40)
@@ -719,7 +746,7 @@ public sealed class BotsPanel : DynamicGump
 
     private void BuildBot(ref DynamicGumpBuilder b)
     {
-        Button(ref b, X0, Height - 45, BotBack, "Back to the list");
+        BackButton(ref b, BotBack, "Back to the list");
 
         if (BotManager.GetBrain(World.FindMobile((Serial)_state.BotSerial)) is not { } brain)
         {
@@ -1226,6 +1253,164 @@ public sealed class BotsPanel : DynamicGump
         Button(ref b, X0 + 300, 360, FacetReset, "Reset");
         Label(ref b, X0, 392, "Retire: deletes the facet's bots, waypoints and spawn points.");
         Label(ref b, X0, 410, "Reset: rebuilds waypoints and spawn points of a replaced map; bots are kept.");
+
+        BuildUninstallSection(ref b);
+    }
+
+    // Uninstall: survey lines (2 summary lines, then at most 2 for house owners) end at y 556,
+    // inside the content box (bottom at Height - 10).
+    private const int UninstallY = 434;
+    private const int UninstallOwnerLines = 2;
+    private const int UninstallFacetsShown = 6;
+
+    private void BuildUninstallSection(ref DynamicGumpBuilder b)
+    {
+        var s = _state;
+        b.AddLabel(X0, UninstallY, RedHue, "Uninstall Shardfolk");
+        Label(ref b, X0 + 150, UninstallY, "Deletes every bot, before the module is removed.");
+
+        var y = UninstallY + 22;
+        Button(ref b, X0, y, UninstallSurvey, "Survey");
+        b.AddCheckbox(X0 + 105, y + 2, 210, 211, s.UninstallHouses, UninstallHousesBox);
+        Label(ref b, X0 + 130, y + 2, "Also delete bots that own houses");
+        _drawnUninstallBox = true;
+
+        if (s.UninstallSurvey == null)
+        {
+            return;
+        }
+
+        b.AddButton(X0 + 380, y, 4005, 4007, UninstallStart);
+        b.AddLabel(X0 + 413, y + 2, RedHue, "Uninstall");
+
+        y += 28;
+
+        foreach (var line in s.UninstallSurvey)
+        {
+            b.AddLabelCropped(X0, y, ContentWidth, 18, LabelHue, line);
+            y += 18;
+        }
+    }
+
+    /// <summary>
+    /// The [Bots panel's Survey: refused (and says why) like [BotUninstall, else keeps the lines
+    /// to show and counts as the report Uninstall must follow within 2 minutes.
+    /// </summary>
+    internal static bool SurveyUninstall(Mobile from, BotsPanelState s)
+    {
+        if (BotUninstall.WhyRefused() is { } refusal)
+        {
+            s.UninstallSurvey = null;
+            s.Say(RedHue, refusal);
+            return false;
+        }
+
+        var survey = BotUninstall.Look();
+        s.UninstallSurvey = UninstallLines(survey);
+        s.UninstallCounts =
+            $"{survey.Bots} bots, {survey.Orphans.Count} orphan bodies, {survey.Markers} road markers and {survey.HouseOwners.Count} bots that own a house";
+        BotUninstall.NoteReport(from);
+        s.Say(LabelHue, $"Survey: {s.UninstallCounts}. Press Uninstall within 2 minutes, or survey again.");
+        return true;
+    }
+
+    /// <summary>The survey as panel lines, long lists cut short with "and N more, see [BotUninstall".</summary>
+    internal static List<string> UninstallLines(BotUninstall.Survey survey)
+    {
+        var facets = new List<string>(UninstallFacetsShown + 1);
+
+        foreach (var (facet, count) in survey.BotsPerFacet)
+        {
+            if (facets.Count == UninstallFacetsShown)
+            {
+                facets.Add($"and {survey.BotsPerFacet.Count - UninstallFacetsShown} more facets, see [BotUninstall");
+                break;
+            }
+
+            facets.Add($"{facet} {count}");
+        }
+
+        var owners = survey.HouseOwners;
+        var lines = new List<string>(2 + UninstallOwnerLines)
+        {
+            facets.Count > 0 ? $"{survey.Bots} bots: {string.Join(", ", facets)}" : "0 bots",
+            $"{survey.Orphans.Count} orphan bodies, {survey.Markers} road markers, {owners.Count} bots that own a house{(owners.Count > 0 ? ":" : "")}"
+        };
+
+        // All owners if they fit, else one fewer and a line saying how many more.
+        var shown = owners.Count <= UninstallOwnerLines ? owners.Count : UninstallOwnerLines - 1;
+
+        for (var i = 0; i < shown; i++)
+        {
+            lines.Add($"  {BotUninstall.Describe(owners[i])}");
+        }
+
+        if (shown < owners.Count)
+        {
+            lines.Add($"  and {owners.Count - shown} more, see [BotUninstall");
+        }
+
+        return lines;
+    }
+
+    private bool ConfirmUninstall(Mobile from)
+    {
+        var s = _state;
+
+        if (BotUninstall.WhyRefused() is { } refusal)
+        {
+            s.UninstallSurvey = null;
+            s.Say(RedHue, refusal);
+            return false;
+        }
+
+        if (s.UninstallSurvey == null)
+        {
+            s.Say(RedHue, "Press Survey first.");
+            return false;
+        }
+
+        BotsConfirmGump.DisplayTo(
+            from, s, AccessLevel.Administrator, UninstallConfirmText(s.UninstallCounts, s.UninstallHouses), UninstallYes(s, s.UninstallHouses),
+            UninstallConfirmHeight
+        );
+
+        return true;
+    }
+
+    private const int UninstallConfirmHeight = 270;
+
+    internal static string UninstallConfirmText(string counts, bool houses) =>
+        $"Uninstall Shardfolk? The survey found {counts}. This deletes every bot, orphan body and road marker" +
+        (houses
+            ? ", bots that own a house too (their houses are left without an owner)"
+            : "; bots that own a house are kept and stand still") +
+        ", turns shardfolk.enabled off in modernuo.json (a copy is kept in Backups/Shardfolk first) and saves the world. " +
+        "No bots can be made again until a restart with Shardfolk enabled. Then stop the server and follow docs/install.md, \"Uninstall\".";
+
+    /// <summary>The confirm gump's Yes: the same path as [BotUninstall confirm [houses]. A refusal (the survey is over 2 minutes old) hides Uninstall until the next survey.</summary>
+    internal static Action<Mobile> UninstallYes(BotsPanelState s, bool houses) =>
+        m =>
+        {
+            if (BotUninstall.Confirm(m, houses) == null)
+            {
+                s.UninstallSurvey = null;
+            }
+        };
+
+    // After [BotUninstall confirm: the only thing the panel shows until restart.
+    private static void BuildUninstalled(ref DynamicGumpBuilder b)
+    {
+        b.AddLabel(X0, 160, RedHue, "Shardfolk is uninstalled");
+        b.AddHtml(
+            X0, 190, ContentWidth, 300,
+            "Every bot, orphan body and road marker was deleted (bots that own a house were kept unless you chose to " +
+            "delete them), shardfolk.enabled is off in modernuo.json and the world was saved. No bots are created until " +
+            "a restart.<BR><BR>Next:<BR>1. Stop the server.<BR>2. Reverse both patches.<BR>3. Remove the module, and " +
+            "anything your shard added for it.<BR>4. Rebuild and start the server.<BR><BR>See docs/install.md, " +
+            "\"Uninstall\", for the commands.",
+            "#FFFFFF"
+        );
     }
 
     // The LLM connection settings: Owners edit them, Administrators only see them (key masked).
@@ -1235,8 +1420,8 @@ public sealed class BotsPanel : DynamicGump
         var owner = _owner.AccessLevel >= AccessLevel.Owner;
         _drawnLlmEdit = owner;
 
-        Button(ref b, X0, 160, LlmBack, "Back");
-        b.AddLabel(X0 + 100, 162, GreenHue, owner ? "LLM settings (you can edit them)" : "LLM settings (read-only: changing them needs Owner)");
+        BackButton(ref b, LlmBack, "Back");
+        b.AddLabel(X0, 162, GreenHue, owner ? "LLM settings (you can edit them)" : "LLM settings (read-only: changing them needs Owner)");
 
         var rows = new[] { "Base URL", "Model", "API key", "Max tokens", "Timeout (s)", "Max concurrent" };
         var y = 195;
@@ -1420,6 +1605,11 @@ public sealed class BotsPanel : DynamicGump
                 }
             case BotsPanelPage.Admin:
                 {
+                    if (_drawnUninstallBox)
+                    {
+                        s.UninstallHouses = info.IsSwitched(UninstallHousesBox);
+                    }
+
                     var maps = Map.AllMaps;
 
                     for (var i = 0; i < maps.Count; i++)
@@ -1442,6 +1632,12 @@ public sealed class BotsPanel : DynamicGump
     {
         var s = _state;
         var admin = from.AccessLevel >= AccessLevel.Administrator;
+
+        // Uninstalled: the panel only shows that, and a button from a panel drawn before does nothing.
+        if (BotManager.Uninstalled)
+        {
+            return true;
+        }
 
         if (id >= NavBase && id <= NavBase + (int)BotsPanelPage.Admin)
         {
@@ -1939,6 +2135,15 @@ public sealed class BotsPanel : DynamicGump
             case FacetReset when admin:
                 {
                     return !ConfirmReset(from);
+                }
+            case UninstallSurvey when admin:
+                {
+                    SurveyUninstall(from, s);
+                    return true;
+                }
+            case UninstallStart when admin:
+                {
+                    return !ConfirmUninstall(from);
                 }
             case RedressAll:
                 {
@@ -2556,34 +2761,40 @@ public sealed class BotsConfirmGump : DynamicGump
     private readonly AccessLevel _level;
     private readonly string _text;
     private readonly Action<Mobile> _onYes;
+    private readonly int _height;
+
+    private const int DefaultHeight = 180;
 
     public override bool Singleton => true;
 
-    private BotsConfirmGump(Mobile owner, BotsPanelState state, AccessLevel level, string text, Action<Mobile> onYes) : base(120, 120)
+    private BotsConfirmGump(Mobile owner, BotsPanelState state, AccessLevel level, string text, Action<Mobile> onYes, int height) : base(120, 120)
     {
         _owner = owner;
         _state = state;
         _level = level;
         _text = text;
         _onYes = onYes;
+        _height = height;
     }
 
-    internal static void DisplayTo(Mobile from, BotsPanelState state, AccessLevel level, string text, Action<Mobile> onYes)
+    /// <summary><paramref name="height"/>: taller for a longer text (the default fits about 5 lines).</summary>
+    internal static void DisplayTo(Mobile from, BotsPanelState state, AccessLevel level, string text, Action<Mobile> onYes, int height = DefaultHeight)
     {
         if (!BotsPanel.Allowed(from) || from.AccessLevel < level)
         {
             return;
         }
 
-        from.SendGump(new BotsConfirmGump(from, state, level, text, onYes));
+        from.SendGump(new BotsConfirmGump(from, state, level, text, onYes, Math.Max(height, DefaultHeight)));
     }
 
     protected override void BuildLayout(ref DynamicGumpBuilder b)
     {
         b.AddPage();
-        b.AddBackground(0, 0, 420, 180, 5054);
-        b.AddImageTiled(10, 10, 400, 160, 2624);
-        b.AddAlphaRegion(10, 10, 400, 160);
+        var h = _height;
+        b.AddBackground(0, 0, 420, h, 5054);
+        b.AddImageTiled(10, 10, 400, h - 20, 2624);
+        b.AddAlphaRegion(10, 10, 400, h - 20);
         b.AddLabel(20, 18, BotsPanel.RedHue, "Are you sure?");
 
         using var sb = ValueStringBuilder.Create(256);
@@ -2600,11 +2811,11 @@ public sealed class BotsConfirmGump : DynamicGump
             );
         }
 
-        b.AddHtml(20, 45, 380, 80, sb.AsSpan(), "#FFFFFF");
-        b.AddButton(20, 135, 4023, 4025, 1);
-        b.AddLabel(55, 137, BotsPanel.LabelHue, "Yes");
-        b.AddButton(300, 135, 4017, 4019, 2);
-        b.AddLabel(335, 137, BotsPanel.LabelHue, "No");
+        b.AddHtml(20, 45, 380, h - 100, sb.AsSpan(), "#FFFFFF");
+        b.AddButton(20, h - 45, 4023, 4025, 1);
+        b.AddLabel(55, h - 43, BotsPanel.LabelHue, "Yes");
+        b.AddButton(300, h - 45, 4017, 4019, 2);
+        b.AddLabel(335, h - 43, BotsPanel.LabelHue, "No");
     }
 
     public override void OnResponse(NetState sender, in RelayInfo info)

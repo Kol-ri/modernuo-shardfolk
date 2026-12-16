@@ -82,6 +82,10 @@ forever as characters with no account, so remove them first.
    created for the rest of the run, and saves the world, so the bodies and `bots.json` are
    written together.
 
+   Or use the **Uninstall** section on the `[Bots` panel's Admin page: **Survey** is the
+   report and **Uninstall** (with **Yes**) the confirm, under the same rules (see
+   [Staff panel](staff-panel.md#admin-administrators-only)).
+
    A bot that owns a house is kept, so its house keeps its owner: deal with those houses
    first (transfer or demolish them), then run `[BotUninstall` again. Or add `houses`
    (`[BotUninstall houses`, then `[BotUninstall confirm houses`) to delete them too, which
