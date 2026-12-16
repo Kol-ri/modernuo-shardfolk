@@ -6,6 +6,16 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix: a bot on a far trip no longer walks in circles when a player follows it. Leaving sight
+  (a watched bot that is stuck or gets no closer) lasts at most 3 legs: still seen after 2 legs
+  by the player who followed, after 3 legs, when an escape leg is stuck or once within
+  `farTravelTiles` of the goal, the bot walks on toward its goal (direct path or road graph
+  route), and that player can't make it leave sight again on that walk while they still see
+  it; a walk leaves sight at most twice. Escape legs prefer to end out of sight, then not to go
+  back the way the bot came, then to lead toward the goal. On a road graph route, reaching its
+  next nodes counts as headway, so a route that bends away from the goal no longer sets the bot
+  leaving sight. Unseen bots still fast-travel as before. `[BotWatch` marks escape legs
+  "(leaving sight)" and the walk log says why leaving sight ended.
 - Bots no longer fill a busy bank or hangout in a solid square. A hangout takes about one bot
   per 7 tiles of its ring; the bots there stand in groups of 2-3 facing each other, with two
   empty tiles between groups, and about a third of the tiles (fixed per hangout) is never used,
