@@ -32,7 +32,16 @@ end:
 - A bot that walks because it is seen fast-travels again as soon as nobody sees it.
 - A seen bot on its way to a far goal that is stuck, or no closer to the goal after 3 legs,
   stops heading for the goal: its legs lead away from the nearest player until it is out of
-  sight, and then it fast-travels.
+  sight, and then it fast-travels. Of the legs that lead away, it takes one that ends out of
+  everyone's sight if it can, then one that does not go back the way it came, then the one
+  nearest the goal. On a road graph route, reaching the route's next nodes counts as getting
+  closer.
+- Leaving sight lasts at most 3 legs. A bot still seen after 2 legs with the same player
+  nearest (the player followed it), after 3 legs, when an escape leg is stuck, or once
+  within `farTravelTiles` of its goal, walks on toward the goal (direct path or road graph
+  route, as on any watched walk). That player can't make it leave sight again on this walk
+  while they still see it, and a walk leaves sight at most twice. Once nobody sees it, it
+  fast-travels as usual.
 - If players are near the goal, the bot fast-travels to an approach spot instead: about
   `playerSightRange` + 3 tiles from the goal on its side, out of everyone's sight, standable,
   and with a path to the goal that the pathfinder can find (for a shop behind closed doors, a
@@ -140,6 +149,7 @@ With `walkLog` on, each event is one line, with the step in brackets:
 | `fast-travel cancelled (bot watched)` | A player saw the bot standing in for a fast trip. |
 | `out of sight, fast travelling` | A bot that walked because it was seen is now unseen. |
 | `no headway while watched, leaving sight`, `stuck while watched, leaving sight` | Heading away from the nearest player instead of toward the goal. |
+| `followed while leaving sight, walking on`, `still watched after <n> legs leaving sight, walking on`, `escape leg stuck, walking on`, `near the goal while leaving sight, walking on` | Leaving sight did not work (or is no longer needed): heading for the goal again. |
 | `goal watched, travelling to <spot> to walk in` | Fast travel to an approach spot. |
 | `out of sight of the goal, walking in`, `goal watched, walking in` | Walking the rest to a watched goal. |
 | `waiting (goal watched)`, `goal clear, fast travelling`, `blocked (goal watched too long)` | No approach spot: waiting for the goal to be unwatched. |

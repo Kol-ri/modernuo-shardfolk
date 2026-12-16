@@ -101,8 +101,14 @@ public sealed class BotBrain
     private long _walkTimeoutMs;           // The walk timeout: walkTimeoutSeconds, or longer for a route
     private bool _noFastTravel;            // Walking in to a watched goal: really walk the rest of this step
     private bool _escapingSight;           // Watched and getting nowhere: legs lead away from the watchers instead
+    private int _escapeLegs;               // Legs walked in the current escape
+    private int _escapes;                  // Escapes started on this walk (MaxEscapesPerWalk)
+    private PlayerMobile _escapeFrom;      // The nearest watcher when the current escape began
+    private PlayerMobile _escapeGivenUp;   // An escape from this watcher was given up: none again while it sees the bot
     private int _legsSinceCheck;           // Legs since the last headway check...
     private int _headwayDist;              // ...and the bot's best distance to the goal at those checks
+    private int[] _headwayRoute;           // ...and the route and its next node at the last check
+    private int _headwayRouteNext;
     private bool _waitingForGoal;          // Unwatched bot waiting for players to leave its goal
     private long _goalWatchedSince;
     private long _nextFastTravelTry;
@@ -168,6 +174,18 @@ public sealed class BotBrain
 
     // A watched bot whose distance to a far goal has not improved over this many legs leaves sight instead.
     private const int HeadwayCheckLegs = 3;
+
+    // An escape from sight still watched after MaxEscapeLegs legs, or after FollowedEscapeLegs with
+    // the watcher it began from still the nearest (it followed), ends and the bot walks on to its
+    // goal: a player following a bot never lets it out of sight, so an endless escape walks in circles.
+    private const int MaxEscapeLegs = 3;
+    private const int FollowedEscapeLegs = 2;
+    private const int MaxEscapesPerWalk = 2;
+
+    // Added to an escape spot's score (its distance to the goal) when a player still sees it, and
+    // when it is near an earlier leg start: out of sight comes first, then not back the way it came.
+    private const int EscapeInSightPenalty = 1_000_000;
+    private const int EscapeBacktrackPenalty = 100_000;
 
     // Where this walk's legs started, so a leg that turned away is not undone by the next.
     private readonly List<Point3D> _legStarts = new();
@@ -2028,7 +2046,12 @@ public sealed class BotBrain
         _travelApproach = false;
         _walkedSinceSeen = false;
         _escapingSight = false;
+        _escapeLegs = 0;
+        _escapes = 0;
+        _escapeFrom = null;
+        _escapeGivenUp = null;
         _legsSinceCheck = 0;
+        _headwayRoute = null;
         _nudging = false;
         ClearRoute();
         _routeTried = false;
@@ -2426,10 +2449,13 @@ public sealed class BotBrain
                     _doorLeg = null;
                 }
 
-                if (!_escapingSight && NoHeadway(bot, goal) && CanEscapeSight(bot, goal))
+                if (_escapingSight)
                 {
-                    _escapingSight = true;
-                    LogWalk(bot, "no headway while watched, leaving sight");
+                    CheckEscape(bot);
+                }
+                else if (NoHeadway(bot, goal) && CanEscapeSight(bot, goal))
+                {
+                    StartEscape(bot, "no headway while watched, leaving sight");
                 }
 
                 if (!PrepareRoute(bot, goal))
@@ -2494,12 +2520,19 @@ public sealed class BotBrain
 
         BotStats.Add(BotStat.WalkGiveUp);
 
+        // An escape leg that gets nowhere ends the escape: the bot heads for its goal again, and
+        // the rules below deal with that walk if it gets stuck.
+        if (_escapingSight)
+        {
+            StopEscape(bot, "escape leg stuck, walking on");
+            return WalkResult.Walking;
+        }
+
         // A watched bot stuck on the way to a far goal doesn't need the direct route, only a
         // way out of sight, from where it fast-travels.
-        if (!_escapingSight && CanEscapeSight(bot, goal))
+        if (CanEscapeSight(bot, goal))
         {
-            _escapingSight = true;
-            LogWalk(bot, "stuck while watched, leaving sight");
+            StartEscape(bot, "stuck while watched, leaving sight");
             SetLeg(bot, ChooseLeg(bot, goal));
             return WalkResult.Walking;
         }
@@ -2552,7 +2585,9 @@ public sealed class BotBrain
 
     private void SetLeg(PlayerMobile bot, Point3D leg)
     {
-        Watch?.Add($"leg {_walkLegs + 1}: {bot.Location} -> {leg}{(_legOnRoute ? " (road)" : "")}{(_sidestepping ? " (sidestep)" : "")}");
+        Watch?.Add(
+            $"leg {_walkLegs + 1}: {bot.Location} -> {leg}{(_legOnRoute ? " (road)" : "")}{(_sidestepping ? " (sidestep)" : "")}{(_escapingSight ? " (leaving sight)" : "")}"
+        );
         _legTarget = leg;
         _path = new PathFollower(bot, leg) { Mover = (d, _) => StepOrOpenDoor(bot, d) };
         _bestDist = BotEconomy.Distance(bot.Location, leg);
@@ -2723,8 +2758,9 @@ public sealed class BotBrain
 
         _legOnRoute = false;
 
-        if (_escapingSight && TryChooseEscapeLeg(bot, out var away))
+        if (_escapingSight && TryChooseEscapeLeg(bot, goal, out var away))
         {
+            AddLegStart(bot.Location);
             return away;
         }
 
@@ -2841,13 +2877,18 @@ public sealed class BotBrain
             }
         }
 
+        AddLegStart(from);
+        return result;
+    }
+
+    private void AddLegStart(Point3D from)
+    {
         if (_legStarts.Count >= MaxLegStarts)
         {
             _legStarts.RemoveAt(0);
         }
 
         _legStarts.Add(from);
-        return result;
     }
 
     // Walk timeout of a walk with a route: max(walkTimeoutSeconds, walked + RouteSlackMs + steps x RouteMsPerStep).
@@ -3033,7 +3074,13 @@ public sealed class BotBrain
         var dist = BotEconomy.Distance(bot.Location, goal);
         var stalled = dist >= _headwayDist;
         _headwayDist = Math.Min(_headwayDist, dist);
-        return stalled;
+
+        // A road route goes round lakes and walls, often away from the goal for a while: reaching
+        // its next nodes is headway too, and a new (replanned) route gets the benefit of the doubt.
+        var routeHeadway = _route != null && (_route != _headwayRoute || _routeNext > _headwayRouteNext);
+        _headwayRoute = _route;
+        _headwayRouteNext = _routeNext;
+        return stalled && !routeHeadway;
     }
 
     /// <summary>
@@ -3041,16 +3088,89 @@ public sealed class BotBrain
     /// sees, on a step that may fast-travel, to a goal far enough to be fast-travelled to.
     /// </summary>
     private bool CanEscapeSight(PlayerMobile bot, Point3D goal) =>
-        !_noFastTravel && BotEconomy.Distance(bot.Location, goal) > BotConfig.FarTravelTiles &&
-        PlayerSees(bot.Map, bot.Location);
+        !_noFastTravel && _escapes < MaxEscapesPerWalk &&
+        BotEconomy.Distance(bot.Location, goal) > BotConfig.FarTravelTiles &&
+        PlayerSees(bot.Map, bot.Location) &&
+        (_escapeGivenUp == null || !InRangeOnline(_escapeGivenUp, bot.Map, bot.Location, BotConfig.PlayerSightRange));
+
+    private void StartEscape(PlayerMobile bot, string result)
+    {
+        _escapingSight = true;
+        _escapeLegs = 0;
+        _escapes++;
+        TryNearestWatcher(bot.Map, bot.Location, out _escapeFrom);
+        LogWalk(bot, result);
+    }
 
     /// <summary>
-    /// A leg that takes the bot farther from the nearest player who can see it: the first
-    /// reachable standable spot WalkLegTiles away from that player, turned up to 120 degrees
-    /// either side, then the same at the ShortLegTiles lengths. Earlier leg starts are not
-    /// avoided, so a bot can back out of a dead end.
+    /// At the end of each escape leg: a bot still seen after MaxEscapeLegs legs, after
+    /// FollowedEscapeLegs with the watcher it fled from still the nearest, or within
+    /// farTravelTiles of its goal, stops leaving sight. One nobody sees any more fast-travels at
+    /// its next think (StepWalk).
     /// </summary>
-    private static bool TryChooseEscapeLeg(PlayerMobile bot, out Point3D leg)
+    private void CheckEscape(PlayerMobile bot)
+    {
+        _escapeLegs++;
+
+        if (!TryNearestWatcher(bot.Map, bot.Location, out var watcher))
+        {
+            return;
+        }
+
+        // Escape legs lean toward the goal: this near, a watched bot would not fast-travel anyway.
+        if (BotEconomy.Distance(bot.Location, _walkGoal) <= BotConfig.FarTravelTiles)
+        {
+            StopEscape(bot, "near the goal while leaving sight, walking on");
+        }
+        else if (_escapeLegs >= FollowedEscapeLegs && watcher == _escapeFrom)
+        {
+            StopEscape(bot, "followed while leaving sight, walking on");
+        }
+        else if (_escapeLegs >= MaxEscapeLegs)
+        {
+            StopEscape(bot, $"still watched after {_escapeLegs} legs leaving sight, walking on");
+        }
+    }
+
+    /// <summary>
+    /// Ends an escape from sight: legs head for the goal again (direct path or road route, as on
+    /// any watched walk), and the nearest watcher can't start another escape on this walk while
+    /// it sees the bot. Once nobody sees it, it fast-travels as usual.
+    /// </summary>
+    private void StopEscape(PlayerMobile bot, string result)
+    {
+        _escapingSight = false;
+        _escapeLegs = 0;
+        _escapeGivenUp = TryNearestWatcher(bot.Map, bot.Location, out var watcher) ? watcher : _escapeFrom;
+        _escapeFrom = null;
+        _path = null;
+
+        // The escape took the bot off its way: headway counts from here, earlier leg starts no
+        // longer mark the way back, and a direct path or a route is looked for again.
+        _legsSinceCheck = 0;
+        _headwayDist = BotEconomy.Distance(bot.Location, _walkGoal);
+        _headwayRoute = null;
+        _legStarts.Clear();
+        _directTried = false;
+
+        if (_route == null)
+        {
+            _routeTried = false;
+            _routeFailed = false;
+        }
+
+        LogWalk(bot, result);
+    }
+
+    /// <summary>
+    /// A leg that takes the bot farther from the nearest player who can see it: a reachable
+    /// standable spot WalkLegTiles away, turned up to 120 degrees either side of straight away
+    /// from that player, then the same at the ShortLegTiles lengths. Of those, spots out of every
+    /// player's sight come first, then spots not near where this walk's legs started (not back
+    /// the way it came), then the ones nearest <paramref name="goal"/>. Earlier leg starts are
+    /// only a preference, so a bot can still back out of a dead end.
+    /// </summary>
+    private bool TryChooseEscapeLeg(PlayerMobile bot, Point3D goal, out Point3D leg)
     {
         var map = bot.Map;
         var from = bot.Location;
@@ -3073,10 +3193,13 @@ public sealed class BotBrain
             ay /= len;
 
             var watcherDist = BotEconomy.Distance(from, watcher);
+            Span<Point3D> spots = stackalloc Point3D[EscapeAngles.Length];
+            Span<int> scores = stackalloc int[EscapeAngles.Length];
 
             for (var l = 0; l <= ShortLegTiles.Length; l++)
             {
                 var length = l == 0 ? Math.Max(BotConfig.WalkLegTiles, ShortLegTiles[0]) : ShortLegTiles[l - 1];
+                var count = 0;
 
                 for (var i = 0; i < EscapeAngles.Length; i++)
                 {
@@ -3086,11 +3209,39 @@ public sealed class BotBrain
                     var x = from.X + (int)Math.Round((ax * cos - ay * sin) * length);
                     var y = from.Y + (int)Math.Round((ax * sin + ay * cos) * length);
 
-                    if (BotPopulator.TryFindSpot(map, x, y, from.Z, 3, out leg) &&
-                        BotEconomy.Distance(from, leg) >= 3 &&
-                        BotEconomy.Distance(leg, watcher) > watcherDist &&
-                        new MovementPath(bot, leg).Success)
+                    if (BotPopulator.TryFindSpot(map, x, y, from.Z, 3, out var spot) &&
+                        BotEconomy.Distance(from, spot) >= 3 &&
+                        BotEconomy.Distance(spot, watcher) > watcherDist)
                     {
+                        spots[count] = spot;
+                        scores[count] = BotEconomy.Distance(spot, goal) +
+                                        (NearEarlierLegStart(spot) ? EscapeBacktrackPenalty : 0) +
+                                        (PlayerSees(map, spot) ? EscapeInSightPenalty : 0);
+                        count++;
+                    }
+                }
+
+                // Best score first: the pathfinder checks spots in that order until one is reachable.
+                while (count > 0)
+                {
+                    var best = 0;
+
+                    for (var i = 1; i < count; i++)
+                    {
+                        if (scores[i] < scores[best])
+                        {
+                            best = i;
+                        }
+                    }
+
+                    var candidate = spots[best];
+                    count--;
+                    spots[best] = spots[count];
+                    scores[best] = scores[count];
+
+                    if (new MovementPath(bot, candidate).Success)
+                    {
+                        leg = candidate;
                         return true;
                     }
                 }
@@ -3243,7 +3394,19 @@ public sealed class BotBrain
     /// <summary>Where the nearest real player within <paramref name="range"/> tiles of this spot stands.</summary>
     private static bool TryNearestPlayer(Map map, Point3D location, int range, out Point3D player)
     {
-        player = default;
+        var found = TryNearestPlayerMobile(map, location, range, out var m);
+        player = found ? m.Location : default;
+        return found;
+    }
+
+    /// <summary>The nearest real player who sees this spot (within playerSightRange).</summary>
+    private static bool TryNearestWatcher(Map map, Point3D location, out PlayerMobile player) =>
+        TryNearestPlayerMobile(map, location, BotConfig.PlayerSightRange, out player);
+
+    /// <summary>The nearest real player within <paramref name="range"/> tiles of this spot.</summary>
+    private static bool TryNearestPlayerMobile(Map map, Point3D location, int range, out PlayerMobile player)
+    {
+        player = null;
 
         if (map == null || map == Map.Internal)
         {
@@ -3264,11 +3427,11 @@ public sealed class BotBrain
             if (d < best)
             {
                 best = d;
-                player = m.Location;
+                player = m;
             }
         }
 
-        return best != int.MaxValue;
+        return player != null;
     }
 
     /// <summary>Is a real player (one with a client) within <paramref name="range"/> tiles of this spot?</summary>
