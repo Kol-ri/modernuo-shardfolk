@@ -1071,19 +1071,52 @@ public static class BotRoads
     }
 }
 
-/// <summary>A [BotRoads route marker. Deletes itself after 60 s, and on world load.</summary>
+/// <summary>
+/// A [BotRoads route marker. Deletes itself after 60 s, and on world load. The only Shardfolk
+/// type that can reach a world save, so every live one is tracked for [BotUninstall.
+/// </summary>
 [SerializationGenerator(0)]
 public partial class RoadMarker : Item
 {
+    private static readonly HashSet<RoadMarker> _live = new();
+
+    /// <summary>Markers that exist now.</summary>
+    public static int Count => _live.Count;
+
+    /// <summary>Deletes every marker; returns how many.</summary>
+    public static int DeleteAll()
+    {
+        var markers = new RoadMarker[_live.Count];
+        _live.CopyTo(markers);
+
+        foreach (var marker in markers)
+        {
+            marker.Delete();
+        }
+
+        return markers.Length;
+    }
+
     [Constructible]
     public RoadMarker(int hue) : base(0x1F14)
     {
         Movable = false;
         Hue = hue;
         Name = "road graph node";
+        _live.Add(this);
         Timer.StartTimer(TimeSpan.FromSeconds(60), Delete);
     }
 
     [AfterDeserialization]
-    private void AfterDeserialization() => Timer.DelayCall(Delete);
+    private void AfterDeserialization()
+    {
+        _live.Add(this);
+        Timer.DelayCall(Delete);
+    }
+
+    public override void OnAfterDelete()
+    {
+        base.OnAfterDelete();
+        _live.Remove(this);
+    }
 }

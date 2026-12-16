@@ -677,6 +677,11 @@ public static class BotPopulator
     /// else to BotConfig.AutoPopulateTarget.</summary>
     public static void TopUp()
     {
+        if (BotManager.Uninstalled)
+        {
+            return;
+        }
+
         if (BotConfig.AutoPopulateFacets.Length > 0)
         {
             TopUpFacets();

@@ -67,21 +67,28 @@ needs one package in the shard's own project file (see [Shardfolk.Social, Storag
 
 ## Uninstall
 
-The module adds no types to the world save: bot bodies are ordinary `PlayerMobile`s and
-everything they carry is standard ModernUO items, so the save still loads without the
-module. Bodies left behind, though, stand still forever as characters with no account, so
-remove them first.
+Bot bodies are ordinary `PlayerMobile`s and everything they carry is standard ModernUO
+items, so a save without the module still loads. Bodies left behind, though, stand still
+forever as characters with no account, so remove them first.
 
-1. **Delete the bots**, with the server running: on each facet in `shardfolk.facets`,
-   `[BotDeleteFacet confirm` (it deletes every bot on the facet you stand on, active or
-   idle). Then run `[BotOrphans`: it should list nothing. If it lists bodies, go to each
-   location it gives and remove the body with ModernUO's `[Delete` command
-   (`[BotOrphans delete` refuses once no bots are left, as a guard against a lost
-   `bots.json`). Deleting a bot that owns a house (builders place them) leaves the house
-   without an owner, so deal with those houses first if you want to keep them. Then
-   `[save`.
+1. **Run `[BotUninstall`** (Administrator), with the server running. It reports what it
+   would delete: bots per facet (dormant, logged-out and dead bots included, a logged-out
+   bot on the facet it left), orphan bodies (bot bodies with no profile), `[BotRoads route`
+   markers, and every bot that owns a house (builders place them), with the house's
+   location and facet. Check the report, then within 2 minutes run
+   **`[BotUninstall confirm`**. It stops every bot, deletes every bot's body and profile,
+   the orphan bodies and the markers, sets `shardfolk.enabled` to `false` in
+   `modernuo.json` (copied to `Backups/Shardfolk/` first), stops any bot from being
+   created for the rest of the run, and saves the world, so the bodies and `bots.json` are
+   written together.
+
+   A bot that owns a house is kept, so its house keeps its owner: deal with those houses
+   first (transfer or demolish them), then run `[BotUninstall` again. Or add `houses`
+   (`[BotUninstall houses`, then `[BotUninstall confirm houses`) to delete them too, which
+   leaves each of their houses without an owner. A kept bot stays in `bots.json` and, after
+   a restart with the module disabled, stands still like any body left behind.
 2. **Stop the server.**
-3. **Revert both patches** before removing the folder: the patched ModernUO files call
+3. **Reverse both patches** before removing the folder: the patched ModernUO files call
    into the module and do not build without it. From the ModernUO root:
 
    ```sh
@@ -94,11 +101,33 @@ remove them first.
 4. **Remove the module**: `git submodule deinit -f Projects/UOContent/Custom/Shardfolk`
    and `git rm -f Projects/UOContent/Custom/Shardfolk` (or delete the folder if you
    copied it in).
-5. **Remove its data**, if you do not want to keep it: `Distribution/Data/Shardfolk/`,
+5. **Remove your shard's own extras**, if it has any: a shard may have added things
+   outside the module folder that refer to it, such as Shardfolk tests copied into its
+   test project, or the `Shardfolk.Social` SQLite block (`SHARDFOLK_SQLITE`,
+   `Microsoft.Data.Sqlite`) in `Projects/UOContent/UOContent.csproj`. Remove them too, or
+   they fail the build or stay behind.
+6. **Remove its data**, if you do not want to keep it: `Distribution/Data/Shardfolk/`,
    `Distribution/Backups/Shardfolk/`, and the `shardfolk.*` keys in
    `Distribution/Configuration/modernuo.json`.
-6. Rebuild and start the server.
+7. Rebuild and start the server.
 
-If you skipped step 1, the bodies are still in the save. With the module gone they are
-plain characters with no account that never move; delete them with `[Delete`, or put the
-module back (with its `bots.json`), do step 1, and uninstall again.
+**The world save.** The only Shardfolk type that can reach a world save is the
+`[BotRoads route` marker, which deletes itself after 60 seconds. `[BotUninstall confirm`
+deletes any that exist. Otherwise, wait a minute after a route test before the last save;
+if one is still in the save, ModernUO stops at load and asks on the console whether to
+delete all `RoadMarker`s: answer `y`.
+
+**Without `[BotUninstall`** (an older version, or a read-only `bots.json`, which it
+refuses), delete the bots by hand before step 2: stand on each facet that has bots (not
+only those in `shardfolk.facets`: bots can still stand on a facet since removed from the
+list) and run `[BotDeleteFacet confirm`, which deletes
+every bot on the facet you stand on, active or idle. Then run `[BotOrphans`: it should list
+nothing. If it lists bodies, go to each location it gives and remove the body with
+ModernUO's `[Delete` command (`[BotOrphans delete` refuses once no bots are left, as a
+guard against a lost `bots.json`). Deleting a bot that owns a house leaves the house
+without an owner. Then `[save`, and set `shardfolk.enabled` to `false` by hand.
+
+If no bots were deleted before the module was removed, the bodies are still in the save.
+With the module gone they are plain characters with no account that never move; delete
+them with `[Delete`, or put the module back (with its `bots.json`), run `[BotUninstall`,
+and uninstall again.
