@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.6.4 (2026-12-16)
+
 - Fix: a bot on a far trip no longer walks in circles when a player follows it. Leaving sight
   (a watched bot that is stuck or gets no closer) lasts at most 3 legs: still seen after 2 legs
   by the player who followed, after 3 legs, when an escape leg is stuck or once within
