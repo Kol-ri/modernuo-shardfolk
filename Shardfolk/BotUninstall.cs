@@ -13,7 +13,7 @@
 //  (and stays in bots.json) unless "houses" is given; deleting one leaves its house without an
 //  owner. Then shardfolk.enabled is written false to modernuo.json (backed up first), no bot is
 //  created for the rest of the run, and a world save starts, so the bodies and bots.json are
-//  written together.
+//  written together. The [Bots panel's Admin page (Survey, Uninstall) uses Look, NoteReport and Confirm.
 // =====================================================================================
 
 using System;
@@ -32,7 +32,7 @@ public static class BotUninstall
     /// <summary>How long after their report a staff member may confirm.</summary>
     public static readonly TimeSpan ConfirmWindow = TimeSpan.FromMinutes(2);
 
-    private const string NextSteps =
+    internal const string NextSteps =
         "Next: stop the server, reverse both patches and remove the module (docs/install.md, \"Uninstall\").";
 
     // When each staff member last ran the report: Core.TickCount values.
@@ -219,35 +219,56 @@ public static class BotUninstall
             }
         }
 
+        if (WhyRefused() is { } refusal)
+        {
+            BotReply.Send(from, 33, refusal);
+            return;
+        }
+
+        if (confirm)
+        {
+            Confirm(from, houses);
+            return;
+        }
+
+        Report(from, Look(), houses);
+        NoteReport(from);
+    }
+
+    /// <summary>Null if [BotUninstall can run now (report or confirm), else why not, for the staff member.</summary>
+    public static string WhyRefused()
+    {
         if (!BotConfig.Enabled)
         {
-            BotReply.Send(
-                from, 33,
-                "Shardfolk is disabled (shardfolk.enabled is false), so bots.json was not read and bots cannot be told from orphans. Enable it and restart to use [BotUninstall, or delete the bodies with [Delete (see docs/install.md, \"Uninstall\")."
-            );
-            return;
+            return "Shardfolk is disabled (shardfolk.enabled is false), so bots.json was not read and bots cannot be told from orphans. Enable it and restart to use [BotUninstall, or delete the bodies with [Delete (see docs/install.md, \"Uninstall\").";
         }
 
         if (BotProfileStore.ReadOnly)
         {
-            BotReply.Send(
-                from, 33,
-                $"Shardfolk is read-only ({BotProfileStore.ReadOnlyReason}): fix bots.json first, or delete the bodies with [Delete (see docs/install.md, \"Uninstall\")."
-            );
-            return;
+            return $"Shardfolk is read-only ({BotProfileStore.ReadOnlyReason}): fix bots.json first, or delete the bodies with [Delete (see docs/install.md, \"Uninstall\").";
         }
 
-        if (!confirm)
+        return null;
+    }
+
+    /// <summary>
+    /// [BotUninstall confirm [houses] and the [Bots panel's Uninstall: refused (and says why) unless
+    /// <paramref name="from"/> saw a report within ConfirmWindow; otherwise deletes, tells
+    /// <paramref name="from"/> the result and next steps, logs it and starts a world save.
+    /// Null if refused. Game thread.
+    /// </summary>
+    public static Result Confirm(Mobile from, bool houses)
+    {
+        if (WhyRefused() is { } refusal)
         {
-            Report(from, Look(), houses);
-            NoteReport(from);
-            return;
+            BotReply.Send(from, 33, refusal);
+            return null;
         }
 
         if (!HasRecentReport(from))
         {
-            BotReply.Send(from, 33, "Run [BotUninstall first and check its report, then [BotUninstall confirm within 2 minutes.");
-            return;
+            BotReply.Send(from, 33, "Run the [BotUninstall report (or the panel's Survey) first and check it, then confirm within 2 minutes.");
+            return null;
         }
 
         _reports.Remove(from.Serial);
@@ -256,7 +277,7 @@ public static class BotUninstall
         Reply(from, result);
 
         logger.Information(
-            "Shardfolk: {Staff} ran [BotUninstall confirm: deleted {Bots} bots, {Orphans} orphan bodies, {Markers} road markers; " +
+            "Shardfolk: {Staff} uninstalled Shardfolk: deleted {Bots} bots, {Orphans} orphan bodies, {Markers} road markers; " +
             "kept {Kept} house owners, deleted {DeletedOwners} (houses left without an owner); shardfolk.enabled false, backup {Backup}",
             from.Name, result.Bots, result.Orphans, result.Markers, result.Kept.Count, result.DeletedOwners.Count,
             result.Backup ?? "none"
@@ -275,6 +296,7 @@ public static class BotUninstall
         logger.Information("Shardfolk: uninstalled for this run. {Next}", NextSteps);
 
         _saveWorld();
+        return result;
     }
 
     private static void Report(Mobile from, Survey s, bool houses)
@@ -352,7 +374,7 @@ public static class BotUninstall
     }
 
     /// <summary>"Name (serial), orphan, house at (x, y, z) on Facet; ...".</summary>
-    private static string Describe(HouseOwner owner)
+    internal static string Describe(HouseOwner owner)
     {
         var houses = new List<string>(owner.Houses.Count);
 

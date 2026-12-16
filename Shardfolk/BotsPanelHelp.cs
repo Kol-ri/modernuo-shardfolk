@@ -112,13 +112,23 @@ internal static class BotsPanelHelp
         "runs are lost. API key: empty keeps it, - clears it; it is stored in plain text. Every change is logged " +
         "(who, old and new values, never the key). <B>Test</B>: one tiny request on the values typed in the form, before " +
         "saving (a throw-away client; nothing is saved or applied); OK with the reply time, or the error, shows at " +
-        "the top. Administrators test the saved settings. <B>Save</B> shows the backup's full path.<BR>" +
+        "the top. Administrators test the saved settings. <B>Save</B> shows the backup's full path. <B>Back</B>, at " +
+        "the bottom, returns to the Admin page.<BR>" +
         "<B>Delete every bot on my facet</B> [BotDeleteFacet confirm]: active and dormant (asks first, with the " +
         "count; nothing happens if you change facet meanwhile).<BR>" +
         "<B>Facet + Retire</B> [BotRetireFacet]: deletes the facet's bots, waypoints and spawn points (asks first, " +
         "with the counts).<BR>" +
         "<B>Reset: preview</B> [BotResetFacet]: what a reset would do. <B>Reset</B> [BotResetFacet confirm]: " +
-        "rebuilds a replaced map's waypoints and spawn points and moves its bots to the new towns (asks first)." +
+        "rebuilds a replaced map's waypoints and spawn points and moves its bots to the new towns (asks first).<BR>" +
+        "<B>Uninstall Shardfolk</B>, for removing the module (docs/install.md, Uninstall): <B>Survey</B> [BotUninstall] " +
+        "shows what would go: bots per facet (dormant, logged-out and dead ones included), orphan bodies, road " +
+        "markers and bots that own a house, with where their houses are (long lists are cut short: [BotUninstall " +
+        "lists them all). <B>Uninstall</B> appears after a survey and asks first [BotUninstall confirm]: it deletes " +
+        "every bot, orphan body and road marker, turns shardfolk.enabled off in modernuo.json (a copy goes to " +
+        "Backups/Shardfolk first), stops bots being created until restart and saves the world. It must follow your " +
+        "survey within 2 minutes. Bots that own a house are kept unless <B>Also delete bots that own houses</B> is " +
+        "ticked, which leaves their houses without an owner. Afterwards the panel only says Shardfolk is uninstalled " +
+        "and what to do next: stop the server, reverse the patches, remove the module." +
         Common;
 
     public static string For(BotsPanelPage page, BotsPanelTab botsTab, bool spawns) =>
