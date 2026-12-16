@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- New `[BotUninstall [confirm] [houses]` (Administrator), for removing the module: reports the bots per facet (dormant, logged-out and dead ones included), orphan bodies, `[BotRoads route` markers and house-owning bots; `confirm` within 2 minutes of that report deletes them, sets `shardfolk.enabled` false in `modernuo.json` (backed up first), refuses bot creation until restart and saves the world. House owners are kept unless `houses` is given. `docs/install.md` "Uninstall" now starts with it, keeps the manual route as a fallback (on every facet that has bots, not only those in `shardfolk.facets`), says the `[BotRoads route` marker is the only Shardfolk type a world save can hold, and mentions a shard's own extras to remove.
+
 ## v2.6.4 (2026-12-16)
 
 - Fix: a bot on a far trip no longer walks in circles when a player follows it. Leaving sight

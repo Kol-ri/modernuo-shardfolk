@@ -4,16 +4,13 @@
 //  The LLM connection settings as the [Bots panel edits them (Admin page, Owner only):
 //  validation, saving to modernuo.json and applying without a restart.
 //
-//  Saving goes through ModernUO's ServerConfiguration.SetSetting, which rewrites the whole
-//  modernuo.json from the settings the server loaded (delete, then write) on every call: one
-//  rewrite per changed setting, and hand edits made to the file while the server runs are
-//  lost. So every save first copies modernuo.json to Backups/Shardfolk (the last BackupsKept
-//  are kept). The API key is never logged.
+//  Saving goes through ShardfolkConfigFile, which backs modernuo.json up to Backups/Shardfolk
+//  first; hand edits made to the file while the server runs are lost. The API key is never
+//  logged.
 // =====================================================================================
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Server.Logging;
 
 namespace Server.Shardfolk;
@@ -35,12 +32,9 @@ public static class BotLlmSettings
     public const int MaxUrlLength = 200;
     public const int MaxModelLength = 100;
     public const int MaxKeyLength = 400;
-    public const int BackupsKept = 5;
 
     /// <summary>Shown next to the panel's Save button and in docs/staff-panel.md.</summary>
     public const string SaveWarning = "Saving here rewrites modernuo.json; hand edits made while the server runs are lost.";
-
-    private const string BackupPrefix = "modernuo-";
 
     public static LlmSettings Current => new(
         BotConfig.LlmEnabled, BotConfig.LlmBaseUrl, BotConfig.LlmModel, BotConfig.LlmApiKey,
@@ -232,29 +226,11 @@ public static class BotLlmSettings
             return (true, "Nothing changed, so nothing was written or backed up.", null);
         }
 
-        string backup;
+        var (writeError, backup) = ShardfolkConfigFile.Write(changes.ConvertAll(c => (ShardfolkSettings.Key(c.Name), c.Value)));
 
-        try
+        if (writeError != null)
         {
-            backup = Backup();
-        }
-        catch (Exception ex)
-        {
-            logger.Warning(ex, "Shardfolk: could not back up modernuo.json; LLM settings not saved");
-            return (false, $"Could not back up modernuo.json ({ex.Message}); nothing was saved.", null);
-        }
-
-        try
-        {
-            foreach (var (name, value, _) in changes)
-            {
-                ServerConfiguration.SetSetting(ShardfolkSettings.Key(name), value);
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.Error(ex, "Shardfolk: writing modernuo.json failed; the copy from before is {Backup}", backup);
-            return (false, $"Writing modernuo.json failed ({ex.Message}); the copy from before is {backup}.", backup);
+            return (false, writeError, backup);
         }
 
         Apply(next);
@@ -298,44 +274,6 @@ public static class BotLlmSettings
         if (old != next)
         {
             changes.Add((name, next.ToString(), $"{name} {old} -> {next}"));
-        }
-    }
-
-    /// <summary>Copies modernuo.json to Backups/Shardfolk/modernuo-yyyyMMdd-HHmmss.json and keeps the newest BackupsKept.</summary>
-    internal static string Backup()
-    {
-        var source = Path.Join(Core.BaseDirectory, ServerConfiguration.ConfigurationFilePath);
-        Directory.CreateDirectory(ShardfolkPaths.BackupDir);
-
-        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        var target = Path.Combine(ShardfolkPaths.BackupDir, $"{BackupPrefix}{stamp}.json");
-
-        for (var i = 2; File.Exists(target); i++)
-        {
-            target = Path.Combine(ShardfolkPaths.BackupDir, $"{BackupPrefix}{stamp}-{i}.json");
-        }
-
-        File.Copy(source, target);
-        File.SetLastWriteTimeUtc(target, DateTime.UtcNow);
-        Prune(ShardfolkPaths.BackupDir, BackupsKept);
-        return target;
-    }
-
-    /// <summary>Deletes all but the newest <paramref name="keep"/> modernuo-*.json copies in <paramref name="dir"/>.</summary>
-    internal static void Prune(string dir, int keep)
-    {
-        var files = Directory.GetFiles(dir, $"{BackupPrefix}*.json");
-
-        if (files.Length <= keep)
-        {
-            return;
-        }
-
-        Array.Sort(files, (a, b) => File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a)));
-
-        for (var i = keep; i < files.Length; i++)
-        {
-            File.Delete(files[i]);
         }
     }
 }

@@ -81,6 +81,7 @@ public static class BotManager
         CommandSystem.Register("BotUnstick", AccessLevel.GameMaster, BotUnstick_OnCommand);
         CommandSystem.Register("BotLlm", AccessLevel.Administrator, BotLlm_OnCommand);
         CommandSystem.Register("BotDeleteFacet", AccessLevel.Administrator, BotDeleteFacet_OnCommand);
+        CommandSystem.Register("BotUninstall", AccessLevel.Administrator, BotUninstall.BotUninstall_OnCommand);
 
         if (BotConfig.DevCommands)
         {
@@ -401,6 +402,42 @@ public static class BotManager
         BotReply.Send(from, 33, $"Shardfolk is read-only: {BotProfileStore.ReadOnlyReason}. See the server log.");
         return true;
     }
+
+    /// <summary>
+    /// True once [BotUninstall confirm ran: no bot is created for the rest of this run
+    /// (shardfolk.enabled is already false in modernuo.json for the next one).
+    /// </summary>
+    internal static bool Uninstalled { get; private set; }
+
+    internal static void MarkUninstalled() => Uninstalled = true;
+
+    internal static void SetUninstalledForTests(bool value) => Uninstalled = value;
+
+    /// <summary>For commands that create bots: true (and tells <paramref name="from"/>) after [BotUninstall.</summary>
+    internal static bool RefuseAfterUninstall(Mobile from)
+    {
+        if (!Uninstalled)
+        {
+            return false;
+        }
+
+        BotReply.Send(from, 33, "Shardfolk was uninstalled: no bots are created until the server restarts with it enabled.");
+        return true;
+    }
+
+    /// <summary>[BotUninstall: stops every brain and forgets it. Profiles and bodies are left to the caller.</summary>
+    internal static void StopAllBrains()
+    {
+        foreach (var brain in Brains.Values)
+        {
+            brain.Stop();
+        }
+
+        Brains.Clear();
+    }
+
+    /// <summary>[BotUninstall: drops one profile (its brain is already stopped).</summary>
+    internal static void RemoveProfileForUninstall(BotProfile profile) => RemoveProfile(profile);
 
     /// <summary>Makes <paramref name="brain"/>'s body count as a bot without starting it (tests).</summary>
     internal static void AddBrainForTests(BotBrain brain) => Brains[brain.Profile.Serial] = brain;
@@ -796,7 +833,7 @@ public static class BotManager
     [Description("Creates a player bot at your location. The name is a first and a last name in quotes (\"Hank Ironhand\"), unique among bots and player characters, no digits, no job as the last name; none or 'random' makes one up. Jobs: socialite, crafter, miner, adventurer, mage, merchant, builder. Default: the first job not in shardfolk.disabledJobs. A crafter takes a speciality (blacksmith, tailor, carpenter, tinker, bowyer); without one it rolls by shardfolk.crafterMix.")]
     private static void BotCreate_OnCommand(CommandEventArgs e)
     {
-        if (RefuseWhileReadOnly(e.Mobile))
+        if (RefuseWhileReadOnly(e.Mobile) || RefuseAfterUninstall(e.Mobile))
         {
             return;
         }
@@ -834,7 +871,7 @@ public static class BotManager
     [Description("Creates many bots at once, spread over the spawn points (or around you with 'here').")]
     private static void BotPopulate_OnCommand(CommandEventArgs e)
     {
-        if (RefuseWhileReadOnly(e.Mobile))
+        if (RefuseWhileReadOnly(e.Mobile) || RefuseAfterUninstall(e.Mobile))
         {
             return;
         }
@@ -1740,7 +1777,7 @@ public static class BotManager
         string name, string job, Map map, Point3D location, bool female, JobTemplate template, string speciality
     )
     {
-        if (Brains.Count >= BotConfig.MaxBots || string.IsNullOrWhiteSpace(name))
+        if (Uninstalled || Brains.Count >= BotConfig.MaxBots || string.IsNullOrWhiteSpace(name))
         {
             return null;
         }
