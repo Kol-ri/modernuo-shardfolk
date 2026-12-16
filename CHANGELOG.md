@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.7.0 (2026-12-16)
+
 - New `[BotUninstall [confirm] [houses]` (Administrator), for removing the module: reports the bots per facet (dormant, logged-out and dead ones included), orphan bodies, `[BotRoads route` markers and house-owning bots; `confirm` within 2 minutes of that report deletes them, sets `shardfolk.enabled` false in `modernuo.json` (backed up first), refuses bot creation until restart and saves the world. House owners are kept unless `houses` is given. `docs/install.md` "Uninstall" now starts with it, keeps the manual route as a fallback (on every facet that has bots, not only those in `shardfolk.facets`), says the `[BotRoads route` marker is the only Shardfolk type a world save can hold, and mentions a shard's own extras to remove. The `[Bots` panel's Admin page has the same as an Uninstall section: **Survey** (the report, with long lists cut short), an "Also delete bots that own houses" box and **Uninstall**, which asks first and runs the same code as `[BotUninstall confirm`; afterwards the panel shows only that Shardfolk is uninstalled and what to do next. The `[Bots` panel's LLM settings page has its Back button at the bottom, like the other pages, and it and the bot page's Back to the list show a left arrow.
 
 ## v2.6.4 (2026-12-16)
