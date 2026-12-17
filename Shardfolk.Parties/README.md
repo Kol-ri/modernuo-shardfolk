@@ -11,8 +11,8 @@ target cursor). After 1–3 seconds the bot answers on its own:
 
 A companion stops its job and follows its master on its own faster timer: it fights what
 attacks the party (and, in the Aggressive stance, hostile monsters near the master), casts
-real spells with real reagents, bandages and cures the party, and catches up after a
-recall. It leaves when told to, when removed from the party, or when the master logs out.
+real spells with real reagents, bandages and cures the party, catches up after a
+recall, and shops for better gear while its master waits in town. It leaves when told to, when removed from the party, or when the master logs out.
 Parties are not saved, so companions end at a restart. A companion that dies (with the bot
 death patch, see [Death](../docs/death-and-fights.md#death)) follows its master as a ghost, takes no orders, says nothing,
 and is revived where it stands after `reviveSeconds`.
@@ -20,6 +20,42 @@ and is revived where it stands after `reviveSeconds`.
 On joining, the bot banks its gold and loose items, and everything it is given (weapon,
 shield, armor, spellbook, supplies) is blessed and immovable, so a dead companion leaves
 nothing worth looting.
+
+## Moving and fighting
+
+- **Unreachable foes.** Chasing a foe it cannot attack yet, a companion that gets no closer
+  for `chaseStuckSeconds` (or finds no path to it at all, across water or up on a ledge) gives
+  it up and leaves it alone for `unreachableSeconds`, then picks another foe or comes back. A
+  foe it was told to attack is given up the same way, out loud ("I can't get to it from
+  here!"); ordering the attack again gives it a fresh try. A foe hitting the companion from
+  melee range is always fought, and an archer or mage within range with line of sight never
+  counts as stuck.
+- **Casters keep their distance.** A pure mage with mana above `manaReservePercent` stands
+  and faces its foe anywhere within `spellRange` with line of sight, and casts from there. Out
+  of range it closes in to `rangedDistance`. Each attack spell is one of the three strongest
+  its Magery and mana allow, picked at random with 60/30/10 odds favouring the strongest, so a
+  Magery 70 mage mixes Lightning with Fireball and Harm. Below `manaReservePercent` it stops
+  attacking: it stays by its master (`followDistance`), keeps healing, and fists only a foe
+  that is hitting it from melee range; it never walks into a fight to punch.
+- **No teleports.** A companion wedged on its way (behind a fence, in a doorway crowd) takes a
+  real step to one side and tries a fresh path every `stuckSeconds`. After three times that, it
+  tells its master ("I'm stuck, I can't get through here!") once and keeps trying. Only
+  `CatchUp` (master past `catchUpRange` or on another facet) moves it beside its master.
+
+## Shopping in town
+
+With `companionUpgrades` on, a companion with an outfit upgrade waiting (see [Growth](#growth)
+and [Outfits and levels](../docs/outfits.md), Upgrades) buys it while its master waits in
+town. Once the master has stood within 2 tiles of one spot for `upgradeIdleSeconds` in a
+town or guarded region, out of combat, a companion that can pay for its next wanted piece at a
+shop within `upgradeShopRange` of the master says so ("Back in a moment, I need better
+armour."), walks to the vendor, buys the piece and comes back. It buys exactly as a bot on its
+own does: the shop's price, from its bank (its gold went there when it joined), only above its
+gold reserve, the new piece worn at once and the old free one deleted. One companion of a party
+goes at a time. A fight, any order (not `status` or `help`), or the master moving more than 2
+tiles from the spot cancels the trip. A shop it cannot reach is skipped for
+`unreachableSeconds`. With `companionUpgrades` off, companions buy only after they leave the
+party.
 
 ## Orders
 
@@ -91,13 +127,18 @@ A gain that lifts the bot to a new level makes it note the better gear to buy (s
 | `aggroRange` | `8` | Aggressive stance: hostiles this close to the master. |
 | `leash` | `14` | Drops a foe this far from the master or its stay spot. |
 | `orderLeash` | `24` | Leash for a foe it was told to attack. |
-| `rangedDistance` | `6` | Archers and mages fight from here. |
-| `spellRange` | `10` | |
+| `rangedDistance` | `6` | Archers fight from here; mages close in to it when out of spell range. |
+| `spellRange` | `10` | Range of its spells; a mage with mana holds still anywhere within it. |
 | `healSearchRange` | `12` | Out of combat, walks this far to bandage a friend. |
 | `healPercent` / `selfHealPercent` | `70` / `60` | Heal others / itself at or below this % of hits. |
 | `manaReservePercent` | `30` | Mana kept for healing; attack spells stop below it. |
 | `catchUpRange` / `catchUpDelaySeconds` | `30` / `4` | Master this far (or on another facet) this long: the bot recalls to them. |
-| `stuckSeconds` | `8` | No progress this long: moved beside the master. |
+| `stuckSeconds` | `8` | No progress this long: a sidestep and a fresh path; three times this long: it says it's stuck (see [Moving and fighting](#moving-and-fighting)). |
+| `chaseStuckSeconds` | `4` | Chasing a foe out of attack range and no closer for this long: it gives the foe up. |
+| `unreachableSeconds` | `30` | How long a foe or shop it gave up on is left alone. |
+| `companionUpgrades` | `true` | Buy outfit upgrades while the master waits in town (see [Shopping in town](#shopping-in-town)). Off = only after leaving the party. |
+| `upgradeIdleSeconds` | `20` | How long the master must stand still in town before a companion goes shopping. |
+| `upgradeShopRange` | `15` | The shop must be this close to the master. |
 | `reviveSeconds` | `45` | Ghost time before a dead companion revives (needs the bot death patch). |
 | `outfit` / `armor` | `true` / `true` | Give a combat kit on joining / with armour in it, from the core's outfit builder (see [Outfits and levels](../docs/outfits.md)): weapon and shield by best weapon skill and level, spellbook, armour for its level (leather only for pure mages). With `shardfolk.outfits` on, adventurers and mages that have had their outfit pass already wear theirs and get no kit; other bots get the kit on layers their job clothes leave free. With `shardfolk.outfits` off, the kit replaces earlier kit pieces. |
 | `freeSupplies` | `true` | Keep bandages, reagents and arrows topped up (blessed). |

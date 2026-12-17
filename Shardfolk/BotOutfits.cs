@@ -21,6 +21,8 @@
 //      (OutfitWanted). BotJobs then sends it to an NPC shop to buy them one at a time with its
 //      own gold (pack, then bank), never going below its gold reserve; the old piece is deleted
 //      once the new one is on (it was free, so it is never sold).
+//      An add-on that controls a bot can pick its own moment: TryFindUpgradeNear and BuyUpgrade
+//      apply the same rules and purchase path.
 //    - [BotOutfit <name|all|preview> (GameMaster) and the [Bots panel: re-dress, free.
 //
 //  shardfolk.outfits off: bots get plain blessed clothes, and [BotOutfit all puts every bot
@@ -948,14 +950,10 @@ public static class BotOutfits
     internal static UpgradeChoice? ChooseUpgrade(BotBrain brain, PlayerMobile bot)
     {
         var p = brain.Profile;
-        p.OutfitWanted.RemoveAll(t => !Types.ContainsKey(t));
 
-        foreach (var t in p.OutfitWanted)
+        if (FirstSoldNear(brain, bot, brain.Home, BotConfig.VendorSearchRange) is { } nearHome)
         {
-            if (BotEconomy.FindVendorSelling(bot, brain.Home, BotConfig.VendorSearchRange, Types[t], brain.IsTargetBlocked) is { } near)
-            {
-                return new UpgradeChoice(t, near, BotEconomy.NpcPriceAt(near, Types[t]), false);
-            }
+            return nearHome;
         }
 
         if (p.OutfitWanted.Count == 0 || BotConfig.MaxWorkDistance <= BotConfig.VendorSearchRange)
@@ -977,6 +975,77 @@ public static class BotOutfits
         );
 
         return index < 0 ? null : new UpgradeChoice(p.OutfitWanted[index], far, BotEconomy.NpcPriceAt(far, types[index]), true);
+    }
+
+    /// <summary>The most wanted piece a shop within <paramref name="range"/> of <paramref name="near"/> sells (skipping shops the bot failed to walk to), or null.</summary>
+    private static UpgradeChoice? FirstSoldNear(BotBrain brain, PlayerMobile bot, Point3D near, int range)
+    {
+        var p = brain.Profile;
+        p.OutfitWanted.RemoveAll(t => !Types.ContainsKey(t));
+
+        foreach (var t in p.OutfitWanted)
+        {
+            if (BotEconomy.FindVendorSelling(bot, near, range, Types[t], brain.IsTargetBlocked) is { } vendor)
+            {
+                return new UpgradeChoice(t, vendor, BotEconomy.NpcPriceAt(vendor, Types[t]), false);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>An outfit piece a bot wants and can afford, and the shop it would buy it from.</summary>
+    public readonly record struct UpgradeOffer(string Type, BaseVendor Vendor, int Price);
+
+    /// <summary>
+    /// For code that controls a bot and decides itself when it shops: the wanted piece it would buy
+    /// next from a shop within <paramref name="range"/> tiles of <paramref name="near"/>, by the
+    /// normal upgrade rules (outfits and outfitUpgrades on, its outfit pass done, most wanted
+    /// first, no shop it failed to walk to, not during the wait after a failed try) and only if it
+    /// can pay the shop's price above its gold reserve. Buy it with <see cref="BuyUpgrade"/>.
+    /// </summary>
+    public static bool TryFindUpgradeNear(BotBrain brain, PlayerMobile bot, Point3D near, int range, out UpgradeOffer offer)
+    {
+        offer = default;
+
+        if (brain == null || bot is not { Deleted: false, Alive: true })
+        {
+            return false;
+        }
+
+        var p = brain.Profile;
+        Refresh(bot, p, brain);
+
+        if (!Enabled || !BotConfig.OutfitUpgrades || p.OutfitWanted.Count == 0 || Core.TickCount - brain.OutfitRetryAt < 0)
+        {
+            return false;
+        }
+
+        if (FirstSoldNear(brain, bot, near, range) is not { } choice || !CanPay(bot, p, choice.Price))
+        {
+            return false;
+        }
+
+        offer = new UpgradeOffer(choice.Type, choice.Vendor, choice.Price);
+        return true;
+    }
+
+    /// <summary>
+    /// Buys one wanted piece from <paramref name="vendor"/> and wears it, exactly as a shopping
+    /// trip does: the shop's price, paid from the pack and then the bank, never below the gold
+    /// reserve; the old free piece is deleted; [BotStats counts it. A failed buy starts the usual
+    /// wait before the next try. The bot must already stand within shopRange of the vendor.
+    /// Returns true if it bought the piece.
+    /// </summary>
+    public static bool BuyUpgrade(BotBrain brain, PlayerMobile bot, BaseVendor vendor, string type)
+    {
+        if (brain == null || bot is not { Deleted: false, Alive: true } || vendor is not { Deleted: false } ||
+            type == null || !Types.TryGetValue(type, out var t) || !bot.InRange(vendor, BotConfig.ShopRange + 1))
+        {
+            return false;
+        }
+
+        return BuyAndWear(brain, bot, vendor, type, t);
     }
 
     private static bool CanPay(PlayerMobile bot, BotProfile p, int price) =>
@@ -1024,13 +1093,13 @@ public static class BotOutfits
         return true;
     }
 
-    private static void BuyAndWear(BotBrain brain, PlayerMobile bot, BaseVendor vendor, string typeName, Type type)
+    private static bool BuyAndWear(BotBrain brain, PlayerMobile bot, BaseVendor vendor, string typeName, Type type)
     {
         var p = brain.Profile;
 
         if (!p.OutfitWanted.Contains(typeName))
         {
-            return;
+            return false;
         }
 
         var item = BotEconomy.BuyOneFromNpcVendor(bot, vendor, type, p.GoldReserve, out var price);
@@ -1040,7 +1109,7 @@ public static class BotOutfits
             BotStats.Add(BotStat.OutfitTooPoor);
             brain.OutfitRetryAt = Core.TickCount + UpgradeRetryMs;
             brain.OutfitWaitReason = $"could not buy a {typeName} from {vendor.Name} (out of stock, or too poor above its reserve)";
-            return;
+            return false;
         }
 
         p.OutfitWanted.Remove(typeName);
@@ -1054,6 +1123,8 @@ public static class BotOutfits
             "Shardfolk: {Name} bought a {Item} from {Vendor} for {Price} gold{Result}",
             p.Name, typeName, vendor.Name, price, worn ? "" : "; it cannot wear it, so it stays in the pack"
         );
+
+        return true;
     }
 
     /// <summary>[BotOutfit name show: the bot's level, wanted pieces with the shop and price for each, and why it is or is not shopping yet.</summary>
@@ -1162,7 +1233,7 @@ public static class BotOutfits
 
         if (brain.IsControlled)
         {
-            return "Not shopping while an add-on controls it (a party companion shops once it leaves the party).";
+            return "Not shopping on its own while an add-on controls it: the add-on decides when it shops (a party companion may shop in town while its leader waits, or after it leaves).";
         }
 
         var wait = brain.OutfitRetryAt - Core.TickCount;

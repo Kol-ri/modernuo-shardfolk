@@ -76,9 +76,24 @@ public static class PartyConfig
     public static readonly int CatchUpRange = Int("catchUpRange", 30);
     public static readonly int CatchUpDelaySeconds = Int("catchUpDelaySeconds", 4);
 
-    /// <summary>shardfolk.parties.stuckSeconds: no progress toward the master for this long:
-    /// the bot is moved beside them.</summary>
+    /// <summary>shardfolk.parties.stuckSeconds: no progress toward the master for this long: the
+    /// bot sidesteps and tries a fresh path; still stuck after three times this, it says so.</summary>
     public static readonly int StuckSeconds = Int("stuckSeconds", 8);
+
+    /// <summary>shardfolk.parties.chaseStuckSeconds: chasing a foe out of attack range without
+    /// getting any closer for this long (or with no path to it): it gives that foe up.</summary>
+    public static readonly int ChaseStuckSeconds = Int("chaseStuckSeconds", 4);
+
+    /// <summary>shardfolk.parties.unreachableSeconds: a foe (or shop) it gave up on is ignored this
+    /// long, unless it comes to hit the companion in melee range.</summary>
+    public static readonly int UnreachableSeconds = Int("unreachableSeconds", 30);
+
+    /// <summary>shardfolk.parties.companionUpgrades: a companion with an outfit upgrade waiting
+    /// buys it while its master stands still in town (upgradeIdleSeconds) and the shop is within
+    /// upgradeShopRange of the master. Off = it buys only after it leaves the party.</summary>
+    public static readonly bool CompanionUpgrades = Bool("companionUpgrades", true);
+    public static readonly int UpgradeIdleSeconds = Int("upgradeIdleSeconds", 20);
+    public static readonly int UpgradeShopRange = Int("upgradeShopRange", 15);
 
     /// <summary>shardfolk.parties.reviveSeconds: a dead companion follows as a ghost and comes
     /// back to life after this long.</summary>
