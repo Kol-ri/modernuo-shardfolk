@@ -234,17 +234,76 @@ public static class BotCombat
 
     // ---- Spells and bandages --------------------------------------------------------
 
-    /// <summary>The best attack spell the bot's Magery and mana allow, or null.</summary>
+    // Attack spells, strongest first: the Magery a bot needs to cast each reliably, and its mana.
+    // Index order matches the switch in ChooseAttackSpell.
+    private static readonly int[] AttackSpellSkill = { 80, 65, 50, 30, 0 };
+    private static readonly int[] AttackSpellMana = { 20, 11, 9, 6, 4 };
+
+    // Weights for the strongest, second and third spell it can cast and afford (60/30/10).
+    // With fewer choices the same weights are used for those there are.
+    private static readonly int[] AttackSpellWeights = { 60, 30, 10 };
+
+    /// <summary>
+    /// An attack spell the bot's Magery and mana allow, or null: one of the (up to) three
+    /// strongest, picked at random with 60/30/10 weights favouring the strongest, so a mage does
+    /// not cast the same spell every time.
+    /// </summary>
     public static Spell ChooseAttackSpell(PlayerMobile bot) =>
-        bot.Skills.Magery.Value switch
+        ChooseAttackSpellIndex(bot.Skills.Magery.Value, bot.Mana, Utility.Random(100)) switch
         {
-            >= 80 when bot.Mana >= 20 => new EnergyBoltSpell(bot),
-            >= 65 when bot.Mana >= 11 => new LightningSpell(bot),
-            >= 50 when bot.Mana >= 9  => new FireballSpell(bot),
-            >= 30 when bot.Mana >= 6  => new HarmSpell(bot),
-            _ when bot.Mana >= 4      => new MagicArrowSpell(bot),
-            _                         => null
+            0 => new EnergyBoltSpell(bot),
+            1 => new LightningSpell(bot),
+            2 => new FireballSpell(bot),
+            3 => new HarmSpell(bot),
+            4 => new MagicArrowSpell(bot),
+            _ => null
         };
+
+    /// <summary>
+    /// The pick behind <see cref="ChooseAttackSpell"/>: 0 Energy Bolt, 1 Lightning, 2 Fireball,
+    /// 3 Harm, 4 Magic Arrow, -1 none affordable. <paramref name="roll"/> is 0-99.
+    /// </summary>
+    internal static int ChooseAttackSpellIndex(double magery, int mana, int roll)
+    {
+        var first = -1;
+
+        for (var i = 0; i < AttackSpellSkill.Length; i++)
+        {
+            if (magery >= AttackSpellSkill[i] && mana >= AttackSpellMana[i])
+            {
+                first = i;
+                break;
+            }
+        }
+
+        if (first < 0)
+        {
+            return -1;
+        }
+
+        // The strongest castable spell and the weaker ones after it (each needs less mana).
+        var count = Math.Min(AttackSpellWeights.Length, AttackSpellSkill.Length - first);
+        var total = 0;
+
+        for (var i = 0; i < count; i++)
+        {
+            total += AttackSpellWeights[i];
+        }
+
+        var r = Math.Clamp(roll, 0, 99) * total / 100;
+
+        for (var i = 0; i < count; i++)
+        {
+            r -= AttackSpellWeights[i];
+
+            if (r < 0)
+            {
+                return first + i;
+            }
+        }
+
+        return first + count - 1;
+    }
 
     /// <summary>Cure for poison, Greater Heal for a big wound (Magery 60), else Heal; null if
     /// the mana is not there.</summary>

@@ -54,7 +54,9 @@ only act near players: a bot nobody is near is never attacked, and none of this 
 - **Self-defence** (`selfDefence`). An attacked fighter (adventurer, mage, or anyone holding a
   real weapon; a pickaxe or hatchet does not count) fights back at whoever is attacking it,
   including a player who hit first: with its weapon, and a mage with real spells (mana,
-  reagents, fizzles). Bots never start a fight with a player.
+  reagents, fizzles). Each attack spell is one of the three strongest its Magery and mana
+  allow (Energy Bolt, Lightning, Fireball, Harm, Magic Arrow), picked at random with 60/30/10
+  odds favouring the strongest. Bots never start a fight with a player.
 - **Fleeing.** Non-fighters flee at once, fighters from an attacker rated at or above
   `fleeDanger` (a novice from a troll), everyone at or below `fleeHealthPercent`: running,
   to home if it is guarded, else the nearest guarded town spawn point. When that is more than

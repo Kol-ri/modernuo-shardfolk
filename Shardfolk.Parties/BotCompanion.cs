@@ -8,7 +8,10 @@
 //    - fights for real: it sets Combatant and the engine swings its weapon; mages cast
 //      real spells (reagents and mana are spent), healers use real bandages
 //    - picks its own fights: anything attacking the party, and (Aggressive stance)
-//      hostile monsters near the master
+//      hostile monsters near the master; gives up for a while on a foe it cannot get to
+//    - walks for real: a stuck companion sidesteps and says so, never teleports beside its
+//      master (only CatchUp, past catchUpRange, "recalls")
+//    - buys its outfit upgrades while its master waits in town (CompanionShopping.cs)
 //    - heals and cures itself and the rest of the party
 //    - obeys spoken or party-chat commands from its master (see BotCompanionHooks.cs)
 //
@@ -48,7 +51,7 @@ public enum CompanionStance
     Passive
 }
 
-public sealed class BotCompanion
+public sealed partial class BotCompanion
 {
     private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotCompanion));
 
@@ -78,12 +81,30 @@ public sealed class BotCompanion
     // Spell waiting for its target cursor.
     private readonly BotCaster _caster = new();
 
-    // Movement
+    // Movement. A stuck spell starts when the bot stops getting closer to its goal; it then
+    // sidesteps every stuckSeconds, and says so once after three times that.
     private PathFollower _path;
     private IPoint3D _pathGoal;
     private Point3D _lastLocation;
-    private long _lastProgressAt;
+    private Point3D _lastGoalLocation;
+    private int _goalBest = int.MaxValue;
+    private long _goalBestAt;
+    private long _lastSidestepAt;
+    private bool _stuckSaid;
     private long _lastMoveAt;
+
+    // Chasing a foe: closest it got while out of attack range, and when it gives up if it gets
+    // no closer (a deadline, like core BotFight's hunt reach). One path check per stall.
+    private readonly CompanionUnreachable _unreachable = new();
+    private Mobile _chaseFoe;
+    private int _chaseBest = int.MaxValue;
+    private long _chaseBy;
+    private long _chaseCloserAt;
+    private bool _chasePathChecked;
+
+    // The A* search covers a 38-tile box; past this a failed path check says nothing.
+    private const int ChasePathCheckRange = 32;
+    private const int ChasePathCheckAfterMs = 1000;
 
     // Deadlines (tick counts; compared by subtraction only)
     private long _deadSince;
@@ -244,7 +265,11 @@ public sealed class BotCompanion
         brain.TakeControl($"adventuring in {master.Name}'s party");
 
         c._lastLocation = bot.Location;
-        c._lastProgressAt = Core.TickCount;
+        c._goalBestAt = Core.TickCount;
+        c._lastSidestepAt = Core.TickCount;
+        c._chaseBy = Core.TickCount;
+        c._chaseCloserAt = Core.TickCount;
+        c._nextShopCheckAt = Core.TickCount;
         c._lastMoveAt = Core.TickCount;
         c._deadSince = Core.TickCount;
         c._farSince = Core.TickCount;
@@ -330,8 +355,11 @@ public sealed class BotCompanion
         Master = null;
         _orderedTarget = null;
         _lastFoe = null;
+        _chaseFoe = null;
+        _shopVendor = null;
         _caster.Clear();
         _warned.Clear();
+        _unreachable.Clear();
         _path = null;
         _pathGoal = null;
 
@@ -422,12 +450,20 @@ public sealed class BotCompanion
 
             if (target != null)
             {
+                // A fight cancels a shopping trip, and the master must then wait out of combat again.
+                CancelShopping(null);
+                _idle.Reset();
                 Fight(bot, target);
             }
             else
             {
+                _chaseFoe = null;
                 StopFighting(bot);
-                Regroup(bot, master);
+
+                if (!TickShopping(bot, master, party))
+                {
+                    Regroup(bot, master);
+                }
             }
         }
         catch (Exception ex)
@@ -476,6 +512,7 @@ public sealed class BotCompanion
         {
             _staying = false;
             _path = null;
+            CancelShopping(null);
             bot.MoveToWorld(spot, master.Map);
             bot.PlaySound(0x1FC); // Recall
         }
@@ -492,7 +529,9 @@ public sealed class BotCompanion
             _dead = true;
             _deadSince = Core.TickCount;
             _orderedTarget = null;
+            _chaseFoe = null;
             _caster.Clear();
+            CancelShopping(null);
             StopFighting(bot);
         }
 
@@ -547,7 +586,7 @@ public sealed class BotCompanion
         // 2. Keep fighting the current foe while it is still sensible. A hopeless foe is never
         // chosen without an order, even one that is attacking the party.
         if (bot.Combatant is { } current && IsValidFoe(bot, current, party, anchor, PartyConfig.Leash) &&
-            CompanionDanger.Rate(bot, current) != DangerLevel.Hopeless &&
+            !GaveUpOn(bot, current) && CompanionDanger.Rate(bot, current) != DangerLevel.Hopeless &&
             (IsThreat(bot, current, party) || Stance == CompanionStance.Aggressive && BotCombat.IsHostileMonster(current)))
         {
             return WarnIfDangerous(bot, current);
@@ -568,7 +607,7 @@ public sealed class BotCompanion
 
         foreach (var m in map.GetMobilesInRange<Mobile>(bot.Location, PartyConfig.ScanRange))
         {
-            if (!IsValidFoe(bot, m, party, anchor, PartyConfig.Leash) || !bot.InLOS(m) ||
+            if (!IsValidFoe(bot, m, party, anchor, PartyConfig.Leash) || GaveUpOn(bot, m) || !bot.InLOS(m) ||
                 CompanionDanger.Rate(bot, m) == DangerLevel.Hopeless)
             {
                 continue;
@@ -594,6 +633,13 @@ public sealed class BotCompanion
 
         return WarnIfDangerous(bot, bestThreat ?? bestHostile);
     }
+
+    /// <summary>
+    /// Did it give up on <paramref name="m"/> for being out of reach? A foe hitting the bot from
+    /// melee range is never out of reach.
+    /// </summary>
+    private bool GaveUpOn(PlayerMobile bot, Mobile m) =>
+        _unreachable.Contains(m.Serial, Core.TickCount) && !(m.Combatant == bot && m.InRange(bot, 1));
 
     /// <summary>Warns the master once per creature that it is dangerous. Returns <paramref name="foe"/>.</summary>
     private Mobile WarnIfDangerous(PlayerMobile bot, Mobile foe)
@@ -653,6 +699,14 @@ public sealed class BotCompanion
 
     private void Fight(PlayerMobile bot, Mobile target)
     {
+        // A pure mage short of mana is no fighter: it keeps out of the fight and heals until its
+        // mana is back (attack spells stop below the reserve), and only fists what is on it.
+        if (IsPureMage(bot) && bot.Mana < bot.ManaMax * PartyConfig.ManaReservePercent / 100)
+        {
+            HangBack(bot, target);
+            return;
+        }
+
         if (BotCombat.Engage(bot, target) && Core.TickCount - _nextBattleCryAt >= 0 && Utility.Random(100) < 20)
         {
             _nextBattleCryAt = Core.TickCount + 30000;
@@ -664,19 +718,124 @@ public sealed class BotCompanion
             return;
         }
 
-        // A mage out of mana wades in with fists rather than standing idle.
-        var ranged = bot.Weapon is BaseRanged ||
-                     IsPureMage(bot) && bot.Mana >= bot.ManaMax * PartyConfig.ManaReservePercent / 100;
-        var range = ranged ? PartyConfig.RangedDistance : 1;
+        // A mage (with mana, see above) holds still anywhere within spell range and casts from
+        // there; out of it, it closes to rangedDistance, so a foe's next step does not put it
+        // straight out of range again.
+        var mage = IsPureMage(bot);
+        var ranged = mage || bot.Weapon is BaseRanged;
+        var standRange = mage ? Math.Max(PartyConfig.SpellRange, PartyConfig.RangedDistance) : ranged ? PartyConfig.RangedDistance : 1;
+        var approachRange = ranged ? PartyConfig.RangedDistance : 1;
 
-        if (ranged && bot.InRange(target, range) && bot.InLOS(target))
+        // In attack range (with line of sight, for ranged): a fight, not a chase.
+        if (bot.InRange(target, standRange) && (!ranged || bot.InLOS(target)))
         {
-            // Archers must stand still to shoot; mages just need line of sight.
-            bot.Direction = bot.GetDirectionTo(target);
+            _chaseFoe = target;
+            _chaseBest = int.MaxValue;
+            _chaseBy = Core.TickCount + PartyConfig.ChaseStuckSeconds * 1000L;
+
+            if (ranged)
+            {
+                // Archers must stand still to shoot; mages just need line of sight.
+                bot.Direction = bot.GetDirectionTo(target);
+                return;
+            }
+        }
+        else if (ChaseStalled(bot, target))
+        {
+            GiveUpOnFoe(bot, target);
             return;
         }
 
-        MoveToward(bot, target, range);
+        MoveToward(bot, target, approachRange);
+    }
+
+    /// <summary>
+    /// A pure mage out of mana: fists a foe hitting it from melee range (the chosen one first),
+    /// else drops the fight and stays by its master (followDistance), never walking in to punch.
+    /// </summary>
+    private void HangBack(PlayerMobile bot, Mobile target)
+    {
+        _chaseFoe = null;
+
+        var attacker = IsMeleeAttacker(bot, target) ? target : FindMeleeAttacker(bot);
+
+        if (attacker != null)
+        {
+            BotCombat.Engage(bot, attacker);
+            bot.Direction = bot.GetDirectionTo(attacker);
+            return;
+        }
+
+        StopFighting(bot);
+        Regroup(bot, Master);
+    }
+
+    private static bool IsMeleeAttacker(PlayerMobile bot, Mobile m) =>
+        m is { Deleted: false, Alive: true } && m.Combatant == bot && m.Map == bot.Map && m.InRange(bot, 1) &&
+        BotCombat.CanAttackUnflagged(bot, m);
+
+    private static Mobile FindMeleeAttacker(PlayerMobile bot)
+    {
+        var aggressors = bot.Aggressors;
+
+        for (var i = 0; i < aggressors.Count; i++)
+        {
+            if (IsMeleeAttacker(bot, aggressors[i].Attacker))
+            {
+                return aggressors[i].Attacker;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Out of attack range of <paramref name="foe"/>: true once the bot has got no closer for
+    /// chaseStuckSeconds, or a path check after a short stall finds no way to it.
+    /// </summary>
+    private bool ChaseStalled(PlayerMobile bot, Mobile foe)
+    {
+        var now = Core.TickCount;
+        var dist = (int)bot.GetDistanceToSqrt(foe);
+
+        if (foe != _chaseFoe || dist < _chaseBest)
+        {
+            _chaseFoe = foe;
+            _chaseBest = dist;
+            _chaseBy = now + PartyConfig.ChaseStuckSeconds * 1000L;
+            _chaseCloserAt = now;
+            _chasePathChecked = false;
+            return false;
+        }
+
+        if (now - _chaseBy >= 0)
+        {
+            return true;
+        }
+
+        if (_chasePathChecked || now - _chaseCloserAt < ChasePathCheckAfterMs || !bot.InRange(foe, ChasePathCheckRange))
+        {
+            return false;
+        }
+
+        _chasePathChecked = true;
+        return !new MovementPath(bot, foe.Location).Success;
+    }
+
+    /// <summary>Leaves an out-of-reach foe alone for unreachableSeconds; an ordered one is dropped out loud.</summary>
+    private void GiveUpOnFoe(PlayerMobile bot, Mobile foe)
+    {
+        _unreachable.Add(foe.Serial, Core.TickCount, PartyConfig.UnreachableSeconds * 1000L);
+        _chaseFoe = null;
+        _path = null;
+
+        if (foe == _orderedTarget)
+        {
+            _orderedTarget = null;
+            Reply("I can't get to it from here!");
+        }
+
+        StopFighting(bot);
     }
 
     private static void StopFighting(PlayerMobile bot) => BotCombat.Disengage(bot);
@@ -722,7 +881,7 @@ public sealed class BotCompanion
 
     private bool TryCastOffensive(PlayerMobile bot, Mobile target)
     {
-        if (!CanCast(bot) || Core.TickCount - _nextOffensiveCastAt < 0 || !bot.InRange(target, 10) || !bot.InLOS(target))
+        if (!CanCast(bot) || Core.TickCount - _nextOffensiveCastAt < 0 || !bot.InRange(target, PartyConfig.SpellRange) || !bot.InLOS(target))
         {
             return false;
         }
@@ -852,37 +1011,89 @@ public sealed class BotCompanion
                 Mover = (d, _) => bot.Move(d | Direction.Running) ? MoveResult.Success : MoveResult.Blocked
             };
             _pathGoal = goal;
+            StartStuckClock();
         }
+
+        var now = Core.TickCount;
 
         // After a pause in moving (fighting, holding), the stuck clock starts afresh.
-        if (Core.TickCount - _lastMoveAt > 1000)
+        if (now - _lastMoveAt > 1000)
         {
-            _lastProgressAt = Core.TickCount;
+            StartStuckClock();
         }
 
-        _lastMoveAt = Core.TickCount;
+        _lastMoveAt = now;
 
-        if (_path.Follow(range))
+        var arrived = _path.Follow(range);
+        var goalAt = _path.GetGoalLocation();
+        var dist = BotEconomy.Distance(bot.Location, goalAt);
+        var goalMoved = goalAt != _lastGoalLocation;
+        var botMoved = bot.Location != _lastLocation;
+        _lastGoalLocation = goalAt;
+        _lastLocation = bot.Location;
+
+        // Progress: there, closer than ever this spell, or keeping pace with a goal on the move
+        // (a walking master keeps the distance the same, which is not being stuck).
+        if (goalMoved)
         {
-            _lastProgressAt = Core.TickCount;
+            _goalBest = dist;
+        }
+
+        if (arrived || dist < _goalBest || goalMoved && botMoved)
+        {
+            _goalBest = dist;
+            _goalBestAt = now;
+            _stuckSaid = false;
             return;
         }
 
-        if (bot.Location != _lastLocation)
+        var stuckMs = PartyConfig.StuckSeconds * 1000L;
+
+        if (now - _goalBestAt < stuckMs)
         {
-            _lastLocation = bot.Location;
-            _lastProgressAt = Core.TickCount;
             return;
         }
 
-        // Wedged for a while while trying to reach the master: pop next to them.
-        if (Core.TickCount - _lastProgressAt > PartyConfig.StuckSeconds * 1000L &&
-            ReferenceEquals(goal, Master) && Master.Map == bot.Map &&
-            BotPopulator.TryFindSpot(bot.Map, Master.X, Master.Y, Master.Z, 2, out var spot, bot))
+        // Wedged: a real step to one side and a fresh path, every stuckSeconds. Never a teleport:
+        // the master always sees it (CatchUp past catchUpRange is the only jump).
+        if (now - _lastSidestepAt >= stuckMs)
         {
-            _lastProgressAt = Core.TickCount;
-            _path = null;
-            bot.MoveToWorld(spot, bot.Map);
+            _lastSidestepAt = now;
+            Sidestep(bot, bot.GetDirectionTo(goalAt));
+            _path.ForceRepath();
+        }
+
+        if (!_stuckSaid && now - _goalBestAt >= stuckMs * 3)
+        {
+            _stuckSaid = true;
+            Reply("I'm stuck, I can't get through here!");
+        }
+    }
+
+    private void StartStuckClock()
+    {
+        _goalBest = int.MaxValue;
+        _goalBestAt = Core.TickCount;
+        _lastSidestepAt = Core.TickCount;
+        _stuckSaid = false;
+    }
+
+    // Tried in this order: square to the goal direction, diagonally back, diagonally forward, straight back.
+    private static readonly int[] SidestepTurns = { 2, -2, 3, -3, 1, -1, 4 };
+
+    /// <summary>Takes one running step to a free tile beside the bot, away from the way it was blocked.</summary>
+    private static void Sidestep(PlayerMobile bot, Direction toGoal)
+    {
+        var baseDir = (int)(toGoal & Direction.Mask);
+
+        foreach (var turn in SidestepTurns)
+        {
+            var d = (Direction)((baseDir + turn + 8) & 7);
+
+            if (bot.Move(d | Direction.Running))
+            {
+                return;
+            }
         }
     }
 
@@ -1081,6 +1292,14 @@ public sealed class BotCompanion
 
         _replyViaParty = viaParty;
 
+        // An order cancels a shopping trip; the master must then stand still again for the next.
+        // Asking for status or help is not an order.
+        if (order is not (CompanionOrder.Status or CompanionOrder.Help))
+        {
+            CancelShopping(null);
+            _idle.Reset();
+        }
+
         switch (order)
         {
             case CompanionOrder.Follow:
@@ -1184,6 +1403,13 @@ public sealed class BotCompanion
             return false;
         }
 
+        // An order cancels a shopping trip, and an ordered foe gets a fresh try even if the
+        // companion gave up on it before.
+        CancelShopping(null);
+        _idle.Reset();
+        _unreachable.Remove(target.Serial);
+        _chaseFoe = null;
+
         // A hopeless fight needs the same order twice within the window.
         if (CompanionDanger.Rate(bot, target) == DangerLevel.Hopeless)
         {
@@ -1223,7 +1449,7 @@ public sealed class BotCompanion
             _                          => "passive"
         };
 
-        var what = _staying ? "holding position" : "following";
+        var what = IsShopping ? $"off to {_shopVendor.Name} for a {_shopType}" : _staying ? "holding position" : "following";
         var bandages = bot.Backpack?.GetAmount(typeof(Bandage)) ?? 0;
 
         return $"HP {bot.Hits}/{bot.HitsMax}, mana {bot.Mana}/{bot.ManaMax}, {bandages} bandages. {what}, {stance}.";

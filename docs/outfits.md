@@ -96,7 +96,10 @@ the shop's price from its pack, then its bank, and only if it keeps its gold res
 piece goes on at once, and the old piece is deleted (never sold back, since it was free).
 Without enough gold, or with no shop in reach, it keeps its old pieces and tries again ten
 minutes later. Party companions gain skills from fights (see [Growth](../Shardfolk.Parties/README.md#growth)) and notice a new
-level right away; any bot does at its next shopping decision, for example after a GM `[set`:
+level right away. They do not shop on their own while in a party: with
+`shardfolk.parties.companionUpgrades` on they buy while their master waits in town and the shop
+is close (see [Shopping in town](../Shardfolk.Parties/README.md#shopping-in-town)), by the same
+rules; otherwise after they leave the party. Any other bot notices a new level at its next shopping decision, for example after a GM `[set`:
 that is when its current plan ends (an adventurer in a dungeon finishes its fight there and
 heads back first). A bot that gets stronger notes the pieces it was too weak for at its tier.
 `[BotOutfit <name> show` says what it wants and when it will shop; `[BotOutfit <name> shopnow`
