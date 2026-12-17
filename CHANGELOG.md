@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.8.0 (2026-12-17)
+
 - Better party companions (Shardfolk.Parties): a companion gives up for `unreachableSeconds` (30) on a foe it gets no closer to for `chaseStuckSeconds` (4) or has no path to, and says so when it was ordered to attack it; a pure mage holds still and casts anywhere within `spellRange`, and below `manaReservePercent` stays by its master and heals instead of punching (it only fists what hits it in melee); a stuck companion no longer pops beside its master but sidesteps, tries a fresh path and says it's stuck (`CatchUp` is unchanged); with `companionUpgrades` (on), a companion buys its next outfit upgrade while its master stands still in town for `upgradeIdleSeconds` (20) and the shop is within `upgradeShopRange` (15), by the core rules (NPC price, gold reserve, old piece deleted), cancelled by a fight, an order or the master moving away. Core: bots' attack spells are one of the three strongest they can cast, picked 60/30/10, instead of always the strongest; new public `BotOutfits.TryFindUpgradeNear` / `BuyUpgrade` for add-ons that control a bot.
 
 ## v2.7.0 (2026-12-16)
