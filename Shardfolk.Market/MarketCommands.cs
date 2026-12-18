@@ -4,10 +4,14 @@
 //  [BotMarket                 traded item types of the last 7 days: NPC bounds, reference,
 //                             bid and ask per unit, units bots bought and sold (GameMaster)
 //  [BotMarket <item> [amount] one item type, with the bid and ask for that lot
+//  [BotMarket test <bot>     a sample offer from that bot: the canned line, the LLM's line, and
+//                             which a real offer would use
+//  [BotMarket log [on|off]   log every market line and its source, until restart
 // =====================================================================================
 
 using System;
 using Server.Commands;
+using Server.Mobiles;
 
 namespace Server.Shardfolk;
 
@@ -17,7 +21,7 @@ public static class MarketCommands
 
     internal static void Register() => CommandSystem.Register("BotMarket", AccessLevel.GameMaster, BotMarket_OnCommand);
 
-    [Usage("BotMarket [item] [amount]")]
+    [Usage("BotMarket [item] [amount] | test <bot name> | log [on|off]")]
     [Description("Shows the bot market: prices and the last 7 days' volumes per item type, or one item type in detail.")]
     private static void BotMarket_OnCommand(CommandEventArgs e)
     {
@@ -26,6 +30,29 @@ public static class MarketCommands
         if (e.Length == 0)
         {
             ShowAll(from);
+            return;
+        }
+
+        if (e.Arguments[0].Equals("test", StringComparison.OrdinalIgnoreCase))
+        {
+            if (e.Length < 2)
+            {
+                BotReply.Send(from, "Usage: [BotMarket test <bot name>");
+                return;
+            }
+
+            TestLine(from, string.Join(" ", e.Arguments, 1, e.Length - 1));
+            return;
+        }
+
+        if (e.Arguments[0].Equals("log", StringComparison.OrdinalIgnoreCase))
+        {
+            if (e.Length > 1)
+            {
+                MarketConfig.Log = e.Arguments[1].Equals("on", StringComparison.OrdinalIgnoreCase);
+            }
+
+            BotReply.Send(from, $"Market line log: {(MarketConfig.Log ? "on" : "off")} (until restart; shardfolk.market.log sets it for good).");
             return;
         }
 
@@ -48,6 +75,124 @@ public static class MarketCommands
 
         ShowOne(from, type, amount);
     }
+
+    private static void TestLine(Mobile from, string botName)
+    {
+        var brain = BotManager.FindBrainByName(botName);
+
+        if (brain?.Body is not { Deleted: false } bot)
+        {
+            BotReply.Send(from, $"No bot called \"{botName}\".");
+            return;
+        }
+
+        if (!TrySampleOffer(brain, bot, from, out var offer))
+        {
+            BotReply.Send(from, $"{brain.Profile.Name} has nothing to buy or sell that can be priced, so there is no sample offer.");
+            return;
+        }
+
+        var player = from as PlayerMobile;
+        var plural = MarketGoods.Plural(MarketGoods.NameOf(offer.Type), offer.Amount);
+        var situation = $"{from.Name} says: {(offer.Side == MarketSide.BotBuys ? "wts" : "wtb")} {offer.Amount} {plural}";
+        var meaning = MarketChat.OfferMeaning(offer, player, false);
+        var canned = MarketChat.OfferLine(offer, player, false);
+        var wait = MarketConfig.LlmWaitSeconds;
+
+        BotReply.Send(from, $"Sample offer from {brain.Profile.Name}, as if you said \"{situation[(from.Name.Length + 7)..]}\".");
+        BotReply.Send(from, $"Canned: {canned}");
+
+        if (BotConfig.LlmEnabled && BotLlm.ForegroundFull)
+        {
+            BotReply.Send(from, "The LLM is busy with other requests: a real offer now would use the canned line at once (reason: busy).");
+        }
+
+        BotReply.Send(from, $"Asking the LLM (no time limit here; real offers wait {wait} s)...");
+        var started = Core.TickCount;
+
+        brain.RequestPhrasing(
+            from,
+            situation,
+            meaning,
+            (line, outcome, raw) =>
+            {
+                if (from.Deleted || from.NetState == null)
+                {
+                    return;
+                }
+
+                var ms = Core.TickCount - started;
+
+                if (line == null)
+                {
+                    BotReply.Send(from, $"LLM ({ms} ms): no line ({outcome}){(raw != null ? $"; it said: \"{raw}\"" : "")}.");
+                    BotReply.Send(from, $"A real offer would use: canned (reason: {outcome}).");
+                    return;
+                }
+
+                var reason = MarketVoice.Check(meaning, line, MarketVoice.ItemWord(offer.Type), offer.Amount, offer.Price);
+                BotReply.Send(from, $"LLM ({ms} ms): {line}");
+
+                if (reason != null)
+                {
+                    BotReply.Send(from, $"A real offer would use: canned (reason: {reason}).");
+                }
+                else if (wait <= 0 || ms > wait * 1000L)
+                {
+                    BotReply.Send(from, $"It keeps the numbers, but took longer than {wait} s: a real offer would use canned (reason: timeout).");
+                }
+                else
+                {
+                    BotReply.Send(from, $"A real offer would use: llm -> {line.Trim()} {MarketVoice.DealHint}");
+                }
+            }
+        );
+    }
+
+    // What the bot would offer: a lot of something it needs, else of its own goods.
+    private static bool TrySampleOffer(BotBrain brain, PlayerMobile bot, Mobile from, out MarketOffer offer)
+    {
+        offer = null;
+
+        foreach (var type in BotPrices.NpcSoldTypes)
+        {
+            var wanted = MarketPrices.TryGetBounds(type, out _, out _) ? MarketGoods.WantedAmount(brain, bot, type) : 0;
+
+            if (wanted <= 0)
+            {
+                continue;
+            }
+
+            var amount = MarketGoods.Stacks(type) ? Math.Max(Math.Min(wanted, 50), MarketPrices.SmallestLot(type, 0)) : 1;
+
+            if (amount > 0 && amount <= wanted && MarketPrices.TryQuote(type, amount, 0, out var quote))
+            {
+                offer = Sample(brain, bot, from, MarketSide.BotBuys, type, amount, quote.Bid);
+                return true;
+            }
+        }
+
+        foreach (var item in MarketGoods.AllOwnGoods(brain, bot))
+        {
+            var type = item.GetType();
+            var amount = MarketGoods.Stacks(type) ? Math.Min(item.Amount, 50) : 1;
+
+            if (MarketPrices.TryQuote(type, amount, MarketPrices.ItemFloor(item, amount), out var quote))
+            {
+                offer = Sample(brain, bot, from, MarketSide.BotSells, type, amount, quote.Ask);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static MarketOffer Sample(BotBrain brain, PlayerMobile bot, Mobile from, MarketSide side, Type type, int amount, long price) =>
+        new()
+        {
+            Brain = brain, Bot = bot.Serial, Player = from.Serial, Side = side, Type = type, Amount = amount, Requested = amount,
+            Price = price
+        };
 
     private static void ShowAll(Mobile from)
     {

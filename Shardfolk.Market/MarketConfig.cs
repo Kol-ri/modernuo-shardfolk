@@ -43,7 +43,14 @@ public static class MarketConfig
 
     /// <summary>
     /// shardfolk.market.llmWaitSeconds: with the LLM on, how long a bot waits for it to phrase an
-    /// offer, thanks or refusal before saying the plain line (0 = always the plain line).
+    /// offer, thanks or refusal before saying the plain line (0 = always the plain line). With every
+    /// LLM slot busy the plain line is said at once.
     /// </summary>
-    public static readonly int LlmWaitSeconds = Math.Clamp(Int("llmWaitSeconds", 5), 0, 20);
+    public static readonly int LlmWaitSeconds = Math.Clamp(Int("llmWaitSeconds", 4), 0, 20);
+
+    /// <summary>
+    /// shardfolk.market.log: log every market line a bot says, with its source (llm, or canned and
+    /// why) and the LLM's text when it was not used. [BotMarket log on|off switches it until restart.
+    /// </summary>
+    public static bool Log { get; internal set; } = Bool("log", false);
 }

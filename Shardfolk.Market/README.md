@@ -63,7 +63,13 @@ instead ("I only need 40."). The market decides the item, count and price. With 
 bot's own voice phrases offers, thanks and refusals (through the core's usual request and reply
 filter); the phrasing is used only if it has exactly the plain line's numbers (none missing, none
 added) and, for an offer, the item, else the plain line. "(say deal)" is always added after it.
-LLM off, failed or slower than `llmWaitSeconds`: the plain line.
+Numbers may be digits ("112gp", "112 coins") or words ("fifty", "a hundred and twelve"); any number
+not in the plain line ("no one" counts as 1) means the plain line. With every LLM slot busy the
+plain line is said at once; LLM off, failed or slower than `llmWaitSeconds`: the plain line. An
+offer's 30 s start when it is said. With `log` on (or `[BotMarket log on`) every line is logged
+with its source, `llm` or `canned (reason: ...)`: `llm off`, `backing off`, `busy`, `timeout`,
+`failed`, `filtered` (the core's reply filter dropped it), `echo`, `missing count`, `missing gold`,
+`missing number N`, `extra number N`, `missing item`, with the LLM's own text when it was not used.
 
 From its offer until the deal completes, is cancelled or runs out, the bot stands still (its job
 paused) facing the player, and it says why a deal ends: "Too slow, friend." when the offer (30 s)
@@ -124,7 +130,8 @@ A deleted bot's shop is removed with its stock and takings.
 | `tradeGoldPerHour` | `5000` | The most gold one bot, and one player, moves in trades between players and bots in an hour. `0` = no limit. |
 | `botShops` | `true` | Crafters and merchants with a house keep a player vendor. |
 | `shopsPerFacet` | `20` | The most bot shops on one facet. |
-| `llmWaitSeconds` | `5` | With the LLM on, how long a bot waits for it to phrase an offer, thanks or refusal before saying the plain line (0-20; 0 = always the plain line). |
+| `llmWaitSeconds` | `4` | With the LLM on, how long a bot waits for it to phrase an offer, thanks or refusal before saying the plain line (0-20; 0 = always the plain line). All LLM slots busy: the plain line at once. |
+| `log` | `false` | Log every market line a bot says with its source (`llm`, or `canned` and why) and the LLM's text when not used. `[BotMarket log on\|off` switches it until restart. |
 
 Out-of-range values are clamped. All are read at start-up.
 
@@ -134,5 +141,7 @@ Out-of-range values are clamped. All are read at start-up.
 |---|---|---|
 | `[BotMarket` | GameMaster | The settings, open offers and trades, trades since start-up, bot shops, and the item types traded in the last 7 days (most traded first): NPC floor and ceiling, reference, bid and ask per unit, units bots bought and sold. |
 | `[BotMarket <item> [amount]` | GameMaster | One item type, with what bots pay and ask for a lot of that amount (or why it is not traded). |
+| `[BotMarket test <bot name>` | GameMaster | A sample offer from that bot (something it needs, else its own goods): the canned line, the LLM's line with how long it took (no time limit here), and which a real offer would use and why. Nothing is offered. |
+| `[BotMarket log [on\|off]` | GameMaster | Shows, or switches until restart, the market line log (`shardfolk.market.log`). |
 
 `[BotStats` gets a Market line: trades and gold since start-up, cancelled and open trades, bot shops.

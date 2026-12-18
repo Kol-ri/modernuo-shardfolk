@@ -3970,22 +3970,55 @@ public sealed class BotBrain
     /// Asks the LLM to say <paramref name="meaning"/> to <paramref name="listener"/> in this bot's
     /// own voice (its usual system prompt, add-ons' prompt text included), after
     /// <paramref name="situation"/> (e.g. "Ann says: wts 50 boards"). <paramref name="onReply"/>
-    /// runs on the game thread with the line through the usual reply filter, or null when the LLM
-    /// is off, backing off or failed, or the line only echoed the situation. Checking that the line
-    /// still means <paramref name="meaning"/> is the caller's job. Game thread.
+    /// runs on the game thread with (line, outcome, raw): the line through the usual reply filter,
+    /// or null with the outcome saying why ("llm off", "backing off", "busy", "timeout", "failed",
+    /// "filtered", "cancelled", "echo" = it only repeated the situation); outcome "ok" with a line.
+    /// raw is the LLM's text before the filter. Checking that the line still means
+    /// <paramref name="meaning"/> is the caller's job. Game thread.
     /// </summary>
-    public void RequestPhrasing(Mobile listener, string situation, string meaning, Action<string> onReply)
+    public void RequestPhrasing(Mobile listener, string situation, string meaning, Action<string, string, string> onReply)
     {
-        if (!BotConfig.LlmEnabled || Body is not { Deleted: false } bot || listener == null || string.IsNullOrWhiteSpace(meaning))
+        if (!BotConfig.LlmEnabled)
         {
-            onReply(null);
+            onReply(null, "llm off", null);
+            return;
+        }
+
+        if (BotLlm.BackoffSecondsLeft > 0)
+        {
+            onReply(null, "backing off", null);
+            return;
+        }
+
+        if (Body is not { Deleted: false } bot || listener == null || string.IsNullOrWhiteSpace(meaning))
+        {
+            onReply(null, "failed", null);
             return;
         }
 
         var system = BuildSystemPrompt(bot, listener);
-        var user = $"{situation}\nSay this to {listener.Name} in your own words, in one short line, keeping every number exactly as it is: \"{meaning}\"";
+        var user =
+            $"{situation}\nTell {listener.Name} this in one short line, in your own words and your own manner " +
+            $"(not word for word), keeping every number exactly as written: \"{meaning}\"";
 
-        BotLlm.RequestReply(system, user, reply => onReply(reply == null || BotChat.SameLine(reply, situation) ? null : reply));
+        BotLlm.RequestReply(
+            system,
+            user,
+            reply =>
+            {
+                var outcome = BotLlm.LastOutcome ?? "failed";
+                var raw = BotLlm.LastRaw;
+
+                if (reply != null && BotChat.SameLine(reply, situation))
+                {
+                    onReply(null, "echo", raw);
+                }
+                else
+                {
+                    onReply(reply, reply != null ? "ok" : outcome == "ok" ? "filtered" : outcome, raw);
+                }
+            }
+        );
     }
 
     /// <summary>A canned line that fits what <paramref name="heard"/> is about.</summary>

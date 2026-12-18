@@ -292,6 +292,22 @@ public static class BotLlm
     /// <summary>How long a player's request waits for a slot that a cancelled background request still holds.</summary>
     public const int PreemptWaitMs = 3000;
 
+    /// <summary>
+    /// How the request whose reply callback is running now ended: "ok", "busy" (no free slot),
+    /// "timeout", "failed", "filtered" (the reply filter dropped it) or "cancelled". Read it inside
+    /// the callback only (game thread). <see cref="LastRaw"/> is the reply before the filter.
+    /// </summary>
+    public static string LastOutcome { get; private set; }
+
+    /// <inheritdoc cref="LastOutcome"/>
+    public static string LastRaw { get; private set; }
+
+    /// <summary>
+    /// True when a player's request now would find every slot taken by other players' requests
+    /// (a background one is cancelled for it, so it does not count). Game thread.
+    /// </summary>
+    public static bool ForegroundFull => InFlight - (_background != null ? 1 : 0) >= Math.Max(1, BotConfig.LlmMaxConcurrent);
+
     /// <summary>Requests sent and not yet answered (game thread).</summary>
     public static int InFlight { get; private set; }
 
@@ -415,6 +431,8 @@ public static class BotLlm
             {
                 InFlight--;
                 BotStats.Add(BotStat.LlmBusy);
+                LastOutcome = "busy";
+                LastRaw = null;
                 onReply(null, false);
             });
             return;
@@ -472,6 +490,8 @@ public static class BotLlm
         Core.LoopContext.Post(() =>
         {
             InFlight--;
+            LastOutcome = cancelled ? "cancelled" : error != null ? timedOut ? "timeout" : "failed" : cleaned == null ? "filtered" : "ok";
+            LastRaw = reply;
 
             if (cancelled)
             {

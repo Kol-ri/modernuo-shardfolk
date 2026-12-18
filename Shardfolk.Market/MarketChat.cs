@@ -156,7 +156,7 @@ public static class MarketChat
         MarketVoice.Say(
             offer.Brain, player, situation, OfferMeaning(offer, player, situation == null), dealHint: true,
             mustName: MarketVoice.ItemWord(offer.Type), stillWanted: () => MarketTrade.IsOpen(offer),
-            onSaid: () => MarketTrade.StartOfferClock(offer)
+            onSaid: () => MarketTrade.StartOfferClock(offer), count: offer.Amount, gold: offer.Price
         );
 
     /// <summary>The canned offer line as said: count, total gold, "(say deal)".</summary>
