@@ -34,3 +34,4 @@
 | `[BotSocial forget <bot> [player]` | GameMaster | `Shardfolk.Social`: the bot forgets that player (name or serial), or everyone. |
 | `[BotSocial vacuum` | GameMaster | `Shardfolk.Social`, SQLite storage: compacts `social.db` now, in the background. |
 | `[BotSocial migrate` | Administrator | `Shardfolk.Social`: copies `social.json` into an empty `social.db` (see [Storage](../Shardfolk.Social/README.md#storage)). |
+| `[BotMarket [item] [amount]` | GameMaster | `Shardfolk.Market`: market prices and the last 7 days of trades with players per item type, or one item type with the bid and ask for a lot (see [Shardfolk.Market](../Shardfolk.Market/README.md#commands)). |

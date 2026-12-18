@@ -12,6 +12,7 @@ resurrected, and chat with nearby players, optionally through a local LLM (Kobol
 | `Shardfolk/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, mage, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus a one-file patch so dying bots become ghosts (recommended) |
 | `Shardfolk.Parties/` (add-on) | Players invite bots into their party; a bot with combat skill joins as a companion that follows, fights, heals and takes orders. | the core, plus a two-file ModernUO patch |
 | `Shardfolk.Social/` (add-on) | Bots remember the players they meet (talks, trades, parties, fights) and use it in LLM replies and greetings; idle bots chat with each other where players can see them. Memory in `social.json`, or optionally SQLite. | the core (SQLite storage: one package in the shard, see [Storage](Shardfolk.Social/README.md#storage)) |
+| `Shardfolk.Market/` (add-on) | Market prices that follow trades with players, always strictly between NPC buy and sell prices; players buy from and sell to bots with "wts"/"wtb" and a real secure trade; crafter and merchant bots with a house keep a player vendor. Trade history in `market.json`. | the core |
 | `Shardfolk.<Name>/` (add-ons) | Optional behaviour that plugs into the core. Each add-on lives in its own folder and is switched on or off with its own setting. | the core |
 
 How add-ons plug into the core: [docs/writing-addons.md](docs/writing-addons.md).

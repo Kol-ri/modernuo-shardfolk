@@ -1,0 +1,114 @@
+# Shardfolk.Market (add-on)
+
+A market between players and bots: every traded item type has a market price that follows
+trades with players, players buy from and sell to bots through real secure trades, and
+crafter and merchant bots with a house keep a player vendor. No ModernUO patch; works with or
+without the other add-ons.
+
+## The golden rule
+
+Every price a bot pays or asks is strictly between what NPC shops pay players for those
+goods and what NPC shops charge players for them. Buying from an NPC to sell to a bot, or
+buying from a bot to sell to an NPC, never pays.
+
+- An item type is traded only if some NPC shop sells it (the ceiling: the cheapest NPC price)
+  and NPCs pay less for it than they charge (the floor: the best NPC buy price, 0 if no NPC
+  buys it). Types NPCs sell for no more than they pay, and types no NPC sells (logs, most
+  crafted goods), are never traded. Prices come from the shard's own shop lists, read once
+  at start-up.
+- The check is on the whole deal: 100 iron ingots that NPCs buy at 4 and sell at 5 go for 401
+  to 499 gold. A lot too small to fit two whole prices strictly inside (one ingot) is not
+  traded at all.
+- What NPCs pay for the actual goods counts too: an exceptional or magic item is never sold
+  for less than an NPC would pay for it.
+- Bots buy at `spreadPercent` below the reference price and sell at `spreadPercent` above it,
+  so buying from one bot to sell to another never pays either.
+
+## Market prices
+
+Each traded type's reference price starts in the middle of its NPC floor and ceiling, and
+moves with the last 7 days of trades between bots and players, by up to `swingPercent`: bots
+selling to players pushes it up, bots buying from players pushes it down (so dumping goods on
+bots lowers what they pay). A few trades barely move it; it never leaves the NPC bounds.
+Trades between bots (a bot buying at a bot's shop) do not count.
+
+Bots buying at player vendors pay at most the market bid for a traded type. (For any item,
+with or without this add-on, the core never pays the NPC price or more.)
+
+`Data/Shardfolk/market.json` holds the trade history, the goods merchants bought and each
+bot's shop; it is written with every world save and at shutdown (crash-safe, previous file
+kept as `market.json.bak`). It is runtime data: never commit it.
+
+## Trading with players
+
+Near bots, a player says what they want:
+
+| Line | Meaning |
+|---|---|
+| `wts 100 iron ingots` | The player wants to sell; one bot that needs them offers its bid. |
+| `wtb 20 black pearl` / `wtb bandages` | The player wants to buy; one bot that has them offers its ask. The amount is 1 when left out. |
+| `yes` / `deal` | While the offer is open (30 s): opens a secure trade with that bot. |
+
+One bot answers (a bot named in the line, else the bot the player is talking with, else the
+nearest one that can deal). What bots buy: crafters their trade's materials (up to 500 held),
+mages reagents, adventurers and mages bandages, merchants what is on their want list. What
+bots sell: what they made (crafters), iron ore and ingots (miners), what they bought
+(merchants). Non-stacking goods go one at a time. Now and then a crafter, miner or merchant
+with goods to spare offers some to a player standing close by, by its Chattiness (at most one
+such offer per bot every 15 minutes, and per player every 5).
+
+In the trade window the bot puts in exactly its side (the goods, or the gold) and accepts
+only once the player has accepted with exactly theirs: gold coins for the price (no account
+gold, nothing else), or the goods of the offered type, amount, hue and quality (several
+stacks are fine). It buys only plain goods: hue 0, regular quality, no magic levels, full
+hit points, not blessed, insured, a quest item or a container. Everything is checked again in
+the same moment the trade completes. A bot's pack must have room for what it gets.
+
+The trade is cancelled, and each side gets its goods back, when it runs over 60 s, the bot's
+side changes, either trader dies, is deleted or hides, the player logs out, opens another
+trade, goes more than 8 tiles away or changes facet. A trader who died gets their side in
+their corpse. A bot deals with one player at a time and a player with one bot. Each bot, and
+each player, moves at most `tradeGoldPerHour` gold in trades an hour. A player who bought a
+type from a bot cannot sell that type to a bot for 24 hours. A crash or restart mid-trade
+returns both sides: the player's at their next login, the bot's on its first think.
+
+## Bot shops
+
+A crafter or merchant bot that owns a house, and has goods to sell, places one player vendor
+inside it, while its facet has fewer than `shopsPerFacet` bot shops (its house is made public
+if it was not, so players can reach the vendor). About every 20 minutes the bot walks home
+and tends it:
+
+- **Wages**: keeps 3 days of the vendor's charge on it, paid from the bot's own bank. A bot
+  that cannot pay loses its vendor as a player would (the stock goes to the house's moving
+  crate).
+- **Takings**: everything above the wages goes to the bot's bank.
+- **Stock**: at most 12 listings, only its own goods (made by it, or bought, for a merchant,
+  no more of a stacking type than it bought), priced at the bots' asking price for that lot
+  and repriced each visit. A listing that can no longer be priced goes back to the bot.
+- Sales count in the market's history as bots selling to players.
+
+A deleted bot's shop is removed with its stock and takings.
+
+## Settings (`shardfolk.market.*`)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | Off = the add-on does not register; bots buy at player vendors by the core rules only. |
+| `swingPercent` | `30` | How far (0-90 %) the last 7 days of trades with players move a reference price from the middle of its NPC prices. |
+| `spreadPercent` | `10` | Bots buy this much (1-45 %) below the reference price and sell this much above it. Prices stay strictly inside the NPC bounds either way. |
+| `tradeWithPlayers` | `true` | `wts`/`wtb` offers and secure trades with bots, and bots' own offers. |
+| `tradeGoldPerHour` | `5000` | The most gold one bot, and one player, moves in trades between players and bots in an hour. `0` = no limit. |
+| `botShops` | `true` | Crafters and merchants with a house keep a player vendor. |
+| `shopsPerFacet` | `20` | The most bot shops on one facet. |
+
+Out-of-range values are clamped. All are read at start-up.
+
+## Commands
+
+| Command | Access | What it does |
+|---|---|---|
+| `[BotMarket` | GameMaster | The settings, open offers and trades, trades since start-up, bot shops, and the item types traded in the last 7 days (most traded first): NPC floor and ceiling, reference, bid and ask per unit, units bots bought and sold. |
+| `[BotMarket <item> [amount]` | GameMaster | One item type, with what bots pay and ask for a lot of that amount (or why it is not traded). |
+
+`[BotStats` gets a Market line: trades and gold since start-up, cancelled and open trades, bot shops.

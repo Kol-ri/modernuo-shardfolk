@@ -1,0 +1,105 @@
+// =====================================================================================
+//  Shardfolk.Market / MarketAddon.cs
+//
+//  Registers the market add-on with the core (BotAddons): market prices from NPC shops and
+//  bot trades, "wts"/"wtb" secure trades between players and bots, and bot shops. It also
+//  gives the core its player-vendor price cap, so bots pay at most the market bid there.
+// =====================================================================================
+
+using System.Collections.Generic;
+using Server.Mobiles;
+
+namespace Server.Shardfolk;
+
+public sealed class MarketAddon : IBotAddon
+{
+    private static readonly MarketAddon Instance = new();
+
+    public static void Configure()
+    {
+        if (!BotConfig.Enabled || !MarketConfig.Enabled)
+        {
+            return;
+        }
+
+        BotAddons.Register(Instance);
+        MarketStore.Register();
+        MarketCommands.Register();
+        BotEconomy.PlayerVendorPriceCap = VendorCap;
+        BotEvents.ItemBought += OnItemBought;
+    }
+
+    public static void Initialize()
+    {
+        if (BotConfig.Enabled && MarketConfig.Enabled)
+        {
+            BotPrices.Build();
+            MarketStore.Load();
+        }
+    }
+
+    public string Name => "Shardfolk.Market";
+
+    public bool OnThink(BotBrain brain, PlayerMobile bot)
+    {
+        MarketTrade.SweepLeftovers(bot);
+        MarketChat.MaybeOffer(brain, bot);
+        MarketShops.MaybeTend(brain, bot);
+        return false;
+    }
+
+    public bool OnSpeech(Mobile speaker, string text) => MarketChat.OnSpeech(speaker, text);
+
+    public void OnBrainStopped(BotBrain brain)
+    {
+        MarketTrade.OnBrainStopped(brain);
+
+        var serial = brain.Profile.Serial;
+        MarketChat.Forget((Serial)serial);
+
+        // Stopped is not gone: a retired or deleted bot's body is deleted right after this.
+        Timer.DelayCall(() =>
+        {
+            if (World.FindMobile((Serial)serial) is not { Deleted: false })
+            {
+                MarketShops.OnBotGone(serial);
+                MarketGoods.Forget(serial);
+            }
+        });
+    }
+
+    public string Describe(BotBrain brain) =>
+        brain.Body is { } body && MarketTrade.IsBusy(body) ? "trading" : null;
+
+    public void AddStatsLines(List<string> lines) =>
+        lines.Add(
+            $"Market: {MarketTrade.Completed} trades ({MarketTrade.CompletedGold}gp), {MarketTrade.Cancelled} cancelled, {MarketTrade.OpenDeals} open, {MarketShops.ShopCount} bot shops"
+        );
+
+    // Bots pay at most the market bid for a player-vendor listing of a traded type.
+    private static long? VendorCap(Item item)
+    {
+        if (item == null || !MarketPrices.IsTraded(item.GetType()))
+        {
+            return null;
+        }
+
+        return MarketPrices.TryQuote(item.GetType(), item.Amount, 0, out var quote) ? quote.Bid : 0;
+    }
+
+    private static void OnItemBought(BotBrain brain, Mobile vendor, Mobile owner, Item item, int price)
+    {
+        var type = item.GetType();
+
+        // Only trades with players move the market: a bot buying from a bot's shop does not.
+        if (owner != null && !BotManager.IsBot(owner) && MarketPrices.IsTraded(type))
+        {
+            MarketPrices.Record(type, item.Amount, true, price);
+        }
+
+        if (brain.Profile.Job?.ToLowerInvariant() == "merchant")
+        {
+            MarketGoods.NoteBought(brain.Body, item, type, item.Amount);
+        }
+    }
+}

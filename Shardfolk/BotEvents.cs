@@ -39,6 +39,12 @@ public static class BotEvents
     /// </summary>
     public static event Action<BotBrain, Mobile, Mobile, string, int, int> VendorBought;
 
+    /// <summary>
+    /// A bot bought <c>item</c> from a player vendor and holds it now: (brain, vendor, owner, item,
+    /// total price). Raised after <see cref="VendorBought"/>.
+    /// </summary>
+    public static event Action<BotBrain, Mobile, Mobile, Item, int> ItemBought;
+
     /// <summary>A bot joined (true) or left (false) a player's party: (brain, player, joined).</summary>
     public static event Action<BotBrain, Mobile, bool> PartyChanged;
 
@@ -53,6 +59,14 @@ public static class BotEvents
         if (brain != null && VendorBought != null)
         {
             Run(() => VendorBought(brain, vendor, owner, item, amount, price));
+        }
+    }
+
+    internal static void RaiseItemBought(BotBrain brain, Mobile vendor, Mobile owner, Item item, int price)
+    {
+        if (brain != null && item != null && ItemBought != null)
+        {
+            Run(() => ItemBought(brain, vendor, owner, item, price));
         }
     }
 

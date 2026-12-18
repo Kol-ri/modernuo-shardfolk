@@ -117,6 +117,7 @@ public static class BotEconomy
 
         profile.Remember($"Bought {chosen.Item.GetType().Name} for {price}gp from {vendor.Name}'s shop.");
         BotEvents.RaiseVendorBought(BotManager.GetBrain(bot), vendor, vendor.Owner, BotPrompt.Words(chosen.Item.GetType().Name), chosen.Item.Amount, price);
+        BotEvents.RaiseItemBought(BotManager.GetBrain(bot), vendor, vendor.Owner, chosen.Item, price);
         return true;
     }
 
@@ -129,13 +130,32 @@ public static class BotEconomy
         item != null && price > 0 && price <= profile.MaxPricePerItem && price <= budgetLeft &&
         price <= FairPriceCap(item) && WantsItem(profile, item);
 
-    /// <summary>The most a bot pays for this listing, using the shardfolk.vendor* settings.</summary>
-    public static long FairPriceCap(Item item) =>
-        FairPriceCap(item, BotConfig.VendorPriceMultiplier, BotConfig.VendorFlatPriceCap);
+    /// <summary>
+    /// Set by an add-on to lower what bots pay at player vendors: the most to pay for this
+    /// listing, or null for no opinion. It can only lower <see cref="FairPriceCap(Item)"/>,
+    /// never raise it above the NPC shop price.
+    /// </summary>
+    public static Func<Item, long?> PlayerVendorPriceCap { get; set; }
+
+    /// <summary>The most a bot pays for this listing, using the shardfolk.vendor* settings
+    /// and <see cref="PlayerVendorPriceCap"/>.</summary>
+    public static long FairPriceCap(Item item)
+    {
+        var cap = FairPriceCap(item, BotConfig.VendorPriceMultiplier, BotConfig.VendorFlatPriceCap);
+
+        if (PlayerVendorPriceCap?.Invoke(item) is { } addonCap)
+        {
+            cap = Math.Min(cap, Math.Max(0, addonCap));
+        }
+
+        return cap;
+    }
 
     /// <summary>
-    /// <paramref name="multiplier"/> times the NPC shop price of the whole listing (unit price
-    /// times amount), or <paramref name="flatCap"/> for an item no NPC shop sells.
+    /// For an item an NPC shop sells: <paramref name="multiplier"/> times the NPC shop price of
+    /// the whole listing (unit price times amount), and never more than that NPC price less 1 gp,
+    /// so buying from an NPC to sell to a bot never pays. <paramref name="flatCap"/> for an item
+    /// no NPC shop sells.
     /// </summary>
     public static long FairPriceCap(Item item, double multiplier, int flatCap)
     {
@@ -144,8 +164,9 @@ public static class BotEconomy
             return flatCap;
         }
 
-        var cap = unitPrice * (double)Math.Max(1, item.Amount) * multiplier;
-        return cap >= long.MaxValue ? long.MaxValue : (long)cap;
+        var npcPrice = unitPrice * (double)Math.Max(1, item.Amount);
+        var cap = Math.Min(npcPrice * Math.Max(0.0, multiplier), npcPrice - 1);
+        return cap <= 0 ? 0 : cap >= long.MaxValue ? long.MaxValue : (long)cap;
     }
 
     /// <summary>Does this bot want this item? Each want-list entry must match whole words of the

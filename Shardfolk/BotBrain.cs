@@ -428,6 +428,27 @@ public sealed class BotBrain
         return true;
     }
 
+    /// <summary>
+    /// An add-on's errand: walks to <paramref name="place"/> (within <paramref name="range"/>) by
+    /// the bot's normal walking, then runs <paramref name="atArrival"/>; the job planner goes on
+    /// afterwards. Only for an online, living bot with nothing planned, not fighting, not under
+    /// control and not about to log out; false (nothing planned) otherwise. Game loop.
+    /// </summary>
+    public bool StartErrand(string description, Map map, Point3D place, int range, Action<PlayerMobile> atArrival)
+    {
+        if (atArrival == null || map == null || map == Map.Internal || IsControlled || _fight != null || LogoutPending ||
+            _current != null || _plan.Count > 0 || Body is not { Deleted: false, Alive: true } bot || bot.Map != map)
+        {
+            return false;
+        }
+
+        _plan.Enqueue(BotStep.WalkTo(description, map, place, range));
+        _plan.Enqueue(BotStep.Do(description, atArrival));
+        Activity = description;
+        Watch?.Add($"errand: {description}");
+        return true;
+    }
+
     /// <summary>Back to the job: the planner starts fresh on the next think.</summary>
     public void ReleaseControl()
     {

@@ -1,0 +1,43 @@
+// =====================================================================================
+//  Shardfolk.Market / MarketConfig.cs
+//
+//  Settings for the market add-on, read once at start-up from modernuo.json under
+//  "shardfolk.market.*" (e.g. "shardfolk.market.swingPercent": "30"). A missing key uses
+//  the default here; keys are never written back. Shardfolk.Market/README.md lists every key.
+// =====================================================================================
+
+using System;
+
+namespace Server.Shardfolk;
+
+public static class MarketConfig
+{
+    private static int Int(string key, int defaultValue) => ServerConfiguration.GetSetting(ShardfolkSettings.Key("market." + key), defaultValue);
+
+    private static bool Bool(string key, bool defaultValue) => ServerConfiguration.GetSetting(ShardfolkSettings.Key("market." + key), defaultValue);
+
+    /// <summary>shardfolk.market.enabled: off = the add-on does not register; bots buy at player
+    /// vendors by the core rules only.</summary>
+    public static readonly bool Enabled = Bool("enabled", true);
+
+    /// <summary>shardfolk.market.swingPercent (0-90): how far the last 7 days of trades with
+    /// players move an item's reference price away from the middle of its NPC prices.</summary>
+    public static readonly int SwingPercent = Math.Clamp(Int("swingPercent", 30), 0, 90);
+
+    /// <summary>shardfolk.market.spreadPercent (1-45): bots buy this much below the reference
+    /// price and sell this much above it.</summary>
+    public static readonly int SpreadPercent = Math.Clamp(Int("spreadPercent", 10), 1, 45);
+
+    /// <summary>shardfolk.market.tradeWithPlayers: "wts"/"wtb" offers and secure trades with bots.</summary>
+    public static readonly bool TradeWithPlayers = Bool("tradeWithPlayers", true);
+
+    /// <summary>shardfolk.market.tradeGoldPerHour: the most gold one bot, and one player, moves in
+    /// trades between players and bots in an hour. 0 = no limit.</summary>
+    public static readonly int TradeGoldPerHour = Math.Max(0, Int("tradeGoldPerHour", 5000));
+
+    /// <summary>shardfolk.market.botShops: crafters and merchants with a house keep a player vendor.</summary>
+    public static readonly bool BotShops = Bool("botShops", true);
+
+    /// <summary>shardfolk.market.shopsPerFacet: the most bot shops on one facet.</summary>
+    public static readonly int ShopsPerFacet = Math.Max(0, Int("shopsPerFacet", 20));
+}
