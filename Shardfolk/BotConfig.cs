@@ -128,8 +128,12 @@ public static class BotConfig
 
     // ---- Daily rhythm (BotRhythm) -------------------------------------------------------
     /// <summary>shardfolk.dailyRhythm: bots log out and in over the day, following the curve
-    /// below. Off: every bot that is logged out comes back, a few at a time.</summary>
-    public static readonly bool DailyRhythm = Bool("dailyRhythm", false);
+    /// below. Off: every bot that is logged out comes back, a few at a time. [BotRhythm on|off
+    /// flips it until the next restart (through BotRhythm.SetEnabled).</summary>
+    public static bool DailyRhythm = Bool("dailyRhythm", false);
+
+    /// <summary>shardfolk.dailyRhythm as read at start-up: what a restart goes back to.</summary>
+    public static readonly bool DailyRhythmSetting = DailyRhythm;
 
     /// <summary>shardfolk.rhythmPeakPercent: the share of each facet's bots online at rhythmPeakHour.</summary>
     public static readonly int RhythmPeakPercent = Math.Clamp(Int("rhythmPeakPercent", 75), 0, 100);

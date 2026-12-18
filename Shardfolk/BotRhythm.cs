@@ -10,10 +10,12 @@
 //
 //  Only bots with a brain follow the rhythm (dormant bots over maxActive stay as they are).
 //  Logging out and in is done by the brain (BotBrain.RequestLogout, TryLogin).
+//  [BotRhythm on|off (Administrator, also the [Bots panel's Admin page) switches it until restart.
 // =====================================================================================
 
 using System;
 using System.Collections.Generic;
+using Server.Commands;
 using Server.Logging;
 using Server.Regions;
 
@@ -199,7 +201,7 @@ public static class BotRhythm
         _gone.Clear();
     }
 
-    private static void Tick()
+    internal static void Tick()
     {
         ForgetDeletedOffline();
 
@@ -208,6 +210,9 @@ public static class BotRhythm
             BringBack();
             return;
         }
+
+        // A bring-back is over once the rhythm runs; the next one counts the offline bots afresh.
+        _bringBackPerTick = 0;
 
         // Frozen while nobody is online; the first player in starts the catch-up, spread by the cap.
         if (BotConfig.PauseWhenEmpty && BotManager.PlayersOnline == 0)
@@ -377,6 +382,75 @@ public static class BotRhythm
                 left--;
             }
         }
+    }
+
+    // ---- Switching it at runtime ([BotRhythm, the [Bots panel) ----------------------------
+
+    internal static int BringBackPerTickForTests => _bringBackPerTick;
+
+    /// <summary>
+    /// Turns the rhythm on or off until restart. Either way a bring-back in progress ends: off
+    /// starts a fresh one on the next tick, on hands the bots to the curve, whose per-tick cap
+    /// spreads the logouts. False if it already was in that state.
+    /// </summary>
+    internal static bool SetEnabled(bool on, Mobile by)
+    {
+        if (BotConfig.DailyRhythm == on)
+        {
+            return false;
+        }
+
+        BotConfig.DailyRhythm = on;
+        _bringBackPerTick = 0;
+        logger.Information(
+            "Shardfolk: {Who} turned the daily rhythm {State} (until restart; shardfolk.dailyRhythm is {Setting})",
+            by?.Name ?? "the server", on ? "on" : "off", BotConfig.DailyRhythmSetting ? "on" : "off"
+        );
+        return true;
+    }
+
+    [Usage("BotRhythm [on|off]")]
+    [Description("Shows the daily rhythm and the online/offline bots, or turns the rhythm on or off until the next restart.")]
+    internal static void BotRhythm_OnCommand(CommandEventArgs e)
+    {
+        if (e.Length >= 1)
+        {
+            var on = e.GetString(0).ToLowerInvariant() switch
+            {
+                "on"  => true,
+                "off" => false,
+                _     => (bool?)null
+            };
+
+            if (on == null)
+            {
+                BotReply.Send(e.Mobile, "Usage: [BotRhythm [on|off]");
+                return;
+            }
+
+            if (!SetEnabled(on.Value, e.Mobile))
+            {
+                BotReply.Send(e.Mobile, $"The daily rhythm is already {(on.Value ? "on" : "off")}.");
+            }
+            else if (on.Value)
+            {
+                BotReply.Send(e.Mobile, $"Daily rhythm on: bots log out and in by the curve, at most 1 per {BotsPerMovePerTick} bots of a facet every {TickSeconds} seconds.");
+            }
+            else
+            {
+                BotReply.Send(e.Mobile, $"Daily rhythm off: the logged-out bots come back over about {BringBackTicks * TickSeconds / 60} minutes.");
+            }
+        }
+
+        var (online, offline) = Totals();
+        BotReply.Send(
+            e.Mobile,
+            $"Daily rhythm is {(BotConfig.DailyRhythm ? "on" : "off")} until restart (shardfolk.dailyRhythm in modernuo.json, {(BotConfig.DailyRhythmSetting ? "on" : "off")}, sets it for good); {online} online, {offline} offline, online share now {SharePercentNow():F0}%."
+        );
+        BotReply.Send(
+            e.Mobile,
+            $"Online per home facet: {CountsLine()}; logins {BotStats.LastHour(BotStat.RhythmLogin)}, logouts {BotStats.LastHour(BotStat.RhythmLogout)} in the last hour."
+        );
     }
 
     // ---- Counts and plans (for [BotList, [BotStats, [BotWatch, the panel) -------------------

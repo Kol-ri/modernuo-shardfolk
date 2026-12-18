@@ -80,6 +80,7 @@ public static class BotManager
         CommandSystem.Register("BotResetFacet", AccessLevel.Administrator, BotResetFacet_OnCommand);
         CommandSystem.Register("BotUnstick", AccessLevel.GameMaster, BotUnstick_OnCommand);
         CommandSystem.Register("BotLlm", AccessLevel.Administrator, BotLlm_OnCommand);
+        CommandSystem.Register("BotRhythm", AccessLevel.Administrator, BotRhythm.BotRhythm_OnCommand);
         CommandSystem.Register("BotDeleteFacet", AccessLevel.Administrator, BotDeleteFacet_OnCommand);
         CommandSystem.Register("BotUninstall", AccessLevel.Administrator, BotUninstall.BotUninstall_OnCommand);
 
@@ -412,6 +413,8 @@ public static class BotManager
     internal static void MarkUninstalled() => Uninstalled = true;
 
     internal static void SetUninstalledForTests(bool value) => Uninstalled = value;
+
+    internal static void SetPlayersOnlineForTests(int count) => PlayersOnline = count;
 
     /// <summary>For commands that create bots: true (and tells <paramref name="from"/>) after [BotUninstall.</summary>
     internal static bool RefuseAfterUninstall(Mobile from)
