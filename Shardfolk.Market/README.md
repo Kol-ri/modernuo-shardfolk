@@ -46,14 +46,30 @@ Near bots, a player says what they want:
 
 | Line | Meaning |
 |---|---|
-| `wts 100 iron ingots` / `wts iron ingots 100` | The player wants to sell; one bot that needs them offers its bid. The amount goes before or after the item. |
+| `wts 100 iron ingots` / `wts iron ingot 100` | The player wants to sell; one bot that needs them offers its bid. The amount goes before or after the item, which may be singular or plural. |
 | `wtb 20 black pearl` / `wtb bandages` | The player wants to buy; one bot that has them offers its ask. The amount is 1 when left out. |
-| `yes` / `deal` | While the offer is open (30 s): opens a secure trade with that bot. Within 2 minutes of a bot's answer with no offer open, the bot says why (its offer ran out, or it made none). |
+| `deal` / `yes` | While the offer is open (30 s from when it is said): opens a secure trade with that bot. With no offer open, the bot that answered in the last 2 minutes says why (its offer ran out, or it made none); a bare `deal` with no market talk at all gets a short reply from the nearest bot. |
 
-An offer names the count and the total gold, e.g. "I'll pay 172 gold for 40 iron ingots (say
-deal)." A bot that needs, or has, fewer than asked offers that many instead ("I only need 40.").
-A lot too small to price (one iron ingot) gets the smallest lot that can be priced ("Make it 3 or
-more.").
+With trading on, every line starting with wts or wtb is the market's: it never goes on to the
+core's chat or the LLM. A bot answers it with an offer, or the real reason there is none ("Nobody
+here is buying black pearls right now.", "1 iron ingot is too small a lot to price between NPC
+prices. Make it 3 or more.", or how to say it, for a line it cannot read). Other talk about
+trading still goes to chat; there the add-on's prompt text tells the LLM that the bot cannot
+agree prices or meeting places in chat and should send the player to `wts`/`wtb`.
+
+An offer names the count and the total gold and ends with "(say deal)", e.g. "I'll pay 172 gold
+for 40 iron ingots. (say deal)". A bot that needs, or has, fewer than asked offers that many
+instead ("I only need 40."). The market decides the item, count and price. With the LLM on, the
+bot's own voice phrases offers, thanks and refusals (through the core's usual request and reply
+filter); the phrasing is used only if it has exactly the plain line's numbers (none missing, none
+added) and, for an offer, the item, else the plain line. "(say deal)" is always added after it.
+LLM off, failed or slower than `llmWaitSeconds`: the plain line.
+
+From its offer until the deal completes, is cancelled or runs out, the bot stands still (its job
+paused) facing the player, and it says why a deal ends: "Too slow, friend." when the offer (30 s)
+or the trade (60 s) runs out, "Changed your mind?" when the player walks away or closes the
+trade window. Every ending frees both the bot and the player at once, so a new wts or wtb works
+straight away. An offer a bot made unasked lapses without a word.
 
 One bot answers (a bot named in the line, else the bot the player is talking with, else the
 nearest one that can deal). What bots buy: crafters their trade's materials (up to 500 held),
@@ -108,6 +124,7 @@ A deleted bot's shop is removed with its stock and takings.
 | `tradeGoldPerHour` | `5000` | The most gold one bot, and one player, moves in trades between players and bots in an hour. `0` = no limit. |
 | `botShops` | `true` | Crafters and merchants with a house keep a player vendor. |
 | `shopsPerFacet` | `20` | The most bot shops on one facet. |
+| `llmWaitSeconds` | `5` | With the LLM on, how long a bot waits for it to phrase an offer, thanks or refusal before saying the plain line (0-20; 0 = always the plain line). |
 
 Out-of-range values are clamped. All are read at start-up.
 

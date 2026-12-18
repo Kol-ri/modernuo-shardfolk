@@ -40,4 +40,10 @@ public static class MarketConfig
 
     /// <summary>shardfolk.market.shopsPerFacet: the most bot shops on one facet.</summary>
     public static readonly int ShopsPerFacet = Math.Max(0, Int("shopsPerFacet", 20));
+
+    /// <summary>
+    /// shardfolk.market.llmWaitSeconds: with the LLM on, how long a bot waits for it to phrase an
+    /// offer, thanks or refusal before saying the plain line (0 = always the plain line).
+    /// </summary>
+    public static readonly int LlmWaitSeconds = Math.Clamp(Int("llmWaitSeconds", 5), 0, 20);
 }

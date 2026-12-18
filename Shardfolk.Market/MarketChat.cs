@@ -31,7 +31,11 @@ public static class MarketChat
     private static readonly Dictionary<Serial, long> _nextOfferCheck = new();
     private static readonly Dictionary<Serial, long> _playerOfferedAt = new();
 
-    /// <summary>Player speech, before the core's chat. True if it was a market line and is handled.</summary>
+    /// <summary>
+    /// Player speech, before the core's chat. True if it was a market line and is handled. With
+    /// trading on, every wts/wtb line is the market's: a bot answers it with an offer or the reason
+    /// there is none, and it never goes on to ordinary chat.
+    /// </summary>
     public static bool OnSpeech(Mobile speaker, string text)
     {
         if (!MarketConfig.TradeWithPlayers || speaker is not PlayerMobile player || !player.Alive)
@@ -41,25 +45,24 @@ public static class MarketChat
 
         if (IsYes(text))
         {
-            if (!MarketTrade.TryGetOffer(player, out var offer))
-            {
-                // A yes right after a bot answered a wts/wtb: say why nothing happens, not silence.
-                if (!MarketTrade.TryGetRecent(player, out var recent, out var hadOffer))
-                {
-                    return false;
-                }
+            return OnYes(player, text);
+        }
 
-                BotManager.Say(recent, NoOfferLine(hadOffer), player, holdReplies: false);
-                return true;
-            }
-
-            MarketTrade.Accept(player, offer);
-            return true;
+        if (!IsMarketLine(text))
+        {
+            return false;
         }
 
         if (!TryParse(text, out var side, out var amount, out var type))
         {
-            return false;
+            Reply(AnyBot(player, text), player, text, HowToLine);
+            return true;
+        }
+
+        if (MarketTrade.TryGetDeal(player, out var trading))
+        {
+            Reply(trading, player, null, "Let's finish this trade first.");
+            return true;
         }
 
         if (MarketTrade.PlayerBusy(player))
@@ -70,29 +73,76 @@ public static class MarketChat
         var brain = BotManager.PickListener(
             player,
             text,
-            b => !b.IsControlled && b.Body is { } body && !MarketTrade.IsBusy(body) && Interested(b, body, side, type)
+            b => b.Body is { } body && (!b.IsControlled || MarketTrade.IsHeld(body)) && !MarketTrade.IsBusyFor(body, player) &&
+                 Interested(b, body, side, type),
+            ignoreReplyCooldown: true
         );
 
         if (brain == null)
         {
-            return false;
-        }
-
-        var offer2 = MarketTrade.TryMakeOffer(brain, player, side, type, amount, out var refusal);
-
-        if (offer2 == null)
-        {
-            if (refusal == null)
-            {
-                return false;
-            }
-
-            BotManager.Say(brain, refusal, player, holdReplies: false);
+            var plural = MarketGoods.Plural(MarketGoods.NameOf(type), 2);
+            Reply(
+                AnyBot(player, text), player, text,
+                side == MarketSide.BotBuys ? $"Nobody here is buying {plural} right now." : $"Nobody here has {plural} to sell right now."
+            );
             return true;
         }
 
-        Announce(offer2, player, false);
+        var offer = MarketTrade.TryMakeOffer(brain, player, side, type, amount, out var refusal);
+
+        if (offer == null)
+        {
+            Reply(brain, player, text, refusal ?? "I can't trade right now.");
+            return true;
+        }
+
+        Announce(offer, player, $"{player.Name} says: {text}");
         return true;
+    }
+
+    public const string HowToLine = "Say it like \"wts 50 boards\" to sell or \"wtb 50 boards\" to buy.";
+
+    private static bool OnYes(PlayerMobile player, string text)
+    {
+        if (MarketTrade.TryGetOffer(player, out var offer))
+        {
+            MarketTrade.Accept(player, offer);
+            return true;
+        }
+
+        if (MarketTrade.TryGetDeal(player, out var trading))
+        {
+            Reply(trading, player, null, "The trade window's open: put yours in and accept.");
+            return true;
+        }
+
+        // Right after a bot answered a wts/wtb: that bot says why nothing happens. A bare "deal"
+        // is always a market word: the nearest bot answers it.
+        if (MarketTrade.TryGetRecent(player, out var recent, out var hadOffer))
+        {
+            Reply(recent, player, null, NoOfferLine(hadOffer));
+            return true;
+        }
+
+        if (IsDeal(text) && AnyBot(player, text) is { } anyone)
+        {
+            Reply(anyone, player, null, NoOfferLine(false));
+            return true;
+        }
+
+        return false;
+    }
+
+    // The bot that would answer this line, interested in trading or not.
+    private static BotBrain AnyBot(PlayerMobile player, string text) =>
+        BotManager.PickListener(player, text, _ => true, ignoreReplyCooldown: true);
+
+    private static void Reply(BotBrain brain, PlayerMobile player, string heard, string line)
+    {
+        if (brain?.Body is { Deleted: false, Alive: true })
+        {
+            MarketVoice.Say(brain, player, heard != null ? $"{player.Name} says: {heard}" : null, line);
+        }
     }
 
     // side is the bot's side: a player's "wts" is the bot buying.
@@ -101,11 +151,20 @@ public static class MarketChat
             ? MarketGoods.WantedAmount(brain, bot, type) > 0
             : MarketGoods.OwnGoodsOf(brain, bot, type).Count > 0;
 
-    private static void Announce(MarketOffer offer, PlayerMobile player, bool unprompted) =>
-        BotManager.Say(offer.Brain, OfferLine(offer, player, unprompted), player, holdReplies: false);
+    // The offer is said (phrased by the LLM if it keeps the count and gold); its 30 s start then.
+    private static void Announce(MarketOffer offer, PlayerMobile player, string situation) =>
+        MarketVoice.Say(
+            offer.Brain, player, situation, OfferMeaning(offer, player, situation == null), dealHint: true,
+            mustName: MarketVoice.ItemWord(offer.Type), stillWanted: () => MarketTrade.IsOpen(offer),
+            onSaid: () => MarketTrade.StartOfferClock(offer)
+        );
 
-    /// <summary>What the bot says for an offer: the count, the total gold and "(say deal)".</summary>
-    public static string OfferLine(MarketOffer offer, PlayerMobile player, bool unprompted)
+    /// <summary>The canned offer line as said: count, total gold, "(say deal)".</summary>
+    public static string OfferLine(MarketOffer offer, PlayerMobile player, bool unprompted) =>
+        $"{OfferMeaning(offer, player, unprompted)} {MarketVoice.DealHint}";
+
+    /// <summary>What an offer says, before "(say deal)": the count and the total gold.</summary>
+    public static string OfferMeaning(MarketOffer offer, PlayerMobile player, bool unprompted)
     {
         var name = MarketGoods.Plural(MarketGoods.NameOf(offer.Type), offer.Amount);
         var what = offer.Quality == 2 ? $"{offer.Amount} exceptional {name}" : $"{offer.Amount} {name}";
@@ -113,18 +172,18 @@ public static class MarketChat
         if (offer.Side == MarketSide.BotBuys)
         {
             return offer.Amount < offer.Requested
-                ? $"I only need {offer.Amount}. I'll pay {offer.Price} gold for {what} (say deal)."
-                : $"I'll pay {offer.Price} gold for {what} (say deal).";
+                ? $"I only need {offer.Amount}. I'll pay {offer.Price} gold for {what}."
+                : $"I'll pay {offer.Price} gold for {what}.";
         }
 
         if (unprompted)
         {
-            return $"{player.Name}, need {name}? {what} for {offer.Price} gold (say deal).";
+            return $"{player.Name}, need {name}? {what} for {offer.Price} gold.";
         }
 
         return offer.Amount < offer.Requested
-            ? $"I only have {offer.Amount}. {what} for {offer.Price} gold (say deal)."
-            : $"{what} for {offer.Price} gold (say deal).";
+            ? $"I only have {offer.Amount}. {what} for {offer.Price} gold."
+            : $"{what} for {offer.Price} gold.";
     }
 
     /// <summary>What a bot says to a "deal" with no offer open: its offer ran out, or it made none.</summary>
@@ -132,6 +191,19 @@ public static class MarketChat
         hadOffer
             ? "My offer ran out. Say wts or wtb again for a fresh one."
             : "There's no deal on the table. Say wts or wtb with an amount first.";
+
+    /// <summary>"deal", "deal!", "it's a deal": the word only the market uses.</summary>
+    public static bool IsDeal(string text) =>
+        IsYes(text) && text.Contains("deal", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A line starting with the word wts or wtb.</summary>
+    public static bool IsMarketLine(string text)
+    {
+        var t = text.AsSpan().TrimStart();
+
+        return t.Length >= 3 && (t[..3].Equals("wts", StringComparison.OrdinalIgnoreCase) || t[..3].Equals("wtb", StringComparison.OrdinalIgnoreCase)) &&
+               (t.Length == 3 || char.IsWhiteSpace(t[3]) || t[3] == ':');
+    }
 
     /// <summary>"yes", "deal", "ok", "sure", "yes deal", "deal!" - the whole line.</summary>
     public static bool IsYes(string text)
@@ -315,7 +387,8 @@ public static class MarketChat
 
         _nextOfferCheck[bot.Serial] = now + OfferCooldownMs;
         _playerOfferedAt[target.Serial] = now;
-        Announce(offer, target, true);
+        offer.Unprompted = true;
+        Announce(offer, target, null);
     }
 
     public static void Forget(Serial bot) => _nextOfferCheck.Remove(bot);

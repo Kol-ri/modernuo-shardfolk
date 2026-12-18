@@ -3966,6 +3966,28 @@ public sealed class BotBrain
         BotLlm.RequestReply(system, history, user, reply => DeliverReply(botSerial, speakerSerial, text, reply));
     }
 
+    /// <summary>
+    /// Asks the LLM to say <paramref name="meaning"/> to <paramref name="listener"/> in this bot's
+    /// own voice (its usual system prompt, add-ons' prompt text included), after
+    /// <paramref name="situation"/> (e.g. "Ann says: wts 50 boards"). <paramref name="onReply"/>
+    /// runs on the game thread with the line through the usual reply filter, or null when the LLM
+    /// is off, backing off or failed, or the line only echoed the situation. Checking that the line
+    /// still means <paramref name="meaning"/> is the caller's job. Game thread.
+    /// </summary>
+    public void RequestPhrasing(Mobile listener, string situation, string meaning, Action<string> onReply)
+    {
+        if (!BotConfig.LlmEnabled || Body is not { Deleted: false } bot || listener == null || string.IsNullOrWhiteSpace(meaning))
+        {
+            onReply(null);
+            return;
+        }
+
+        var system = BuildSystemPrompt(bot, listener);
+        var user = $"{situation}\nSay this to {listener.Name} in your own words, in one short line, keeping every number exactly as it is: \"{meaning}\"";
+
+        BotLlm.RequestReply(system, user, reply => onReply(reply == null || BotChat.SameLine(reply, situation) ? null : reply));
+    }
+
     /// <summary>A canned line that fits what <paramref name="heard"/> is about.</summary>
     private string CannedReply(string heard)
     {

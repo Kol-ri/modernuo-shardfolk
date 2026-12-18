@@ -144,7 +144,8 @@ BotEvents.Died += OnDied;
 
 | Member | What it is for |
 |---|---|
-| `BotManager.PickListener(speaker, text, accepts)` | The one bot that should answer a spoken line, by chat's own order (named, then talking with, then nearest), among bots that can reply and that `accepts`. For an add-on that answers lines itself (Market's `wts`/`wtb`). |
+| `BotManager.PickListener(speaker, text, accepts, ignoreReplyCooldown)` | The one bot that should answer a spoken line, by chat's own order (named, then talking with, then nearest), among bots that can reply and that `accepts`; with `ignoreReplyCooldown`, bots still on their reply cooldown too (for request lines, not chat). For an add-on that answers lines itself (Market's `wts`/`wtb`). |
+| `BotBrain.RequestPhrasing(listener, situation, meaning, onReply)` | Asks the LLM to say `meaning` in the bot's own voice (its usual system prompt) through the usual request path and reply filter; `onReply` gets the line or null (LLM off, backing off, failed). Checking the line still means `meaning` is the caller's job. |
 | `BotBrain.StartErrand(description, map, place, range, atArrival)` | Sends an idle, unplanned bot to a place by its normal walking, then runs `atArrival`; the job planner goes on afterwards. False if the bot is busy. |
 | `BotEconomy.PlayerVendorPriceCap` | A `Func<Item, long?>` an add-on sets to lower what bots pay at player vendors (null = no opinion). It can only lower the core cap, never raise it. |
 | `BotPrices.TryGetNpcBuyPrice(type)` / `NpcBuyPriceFor(item)` / `NpcSoldTypes` | What NPC shops pay for a type or for an item as it is (quality included), and every type an NPC shop sells, next to `TryGetNpcPrice` (what they charge). |

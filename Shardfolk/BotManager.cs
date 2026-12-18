@@ -653,9 +653,11 @@ public static class BotManager
     /// same order as chat - the nearest bot named in it; none if it names only someone in range
     /// who can't take it; else the bot this player is talking with; else the nearest. Only bots
     /// that can reply (alive, in hearing range, off their reply cooldown) and that
-    /// <paramref name="accepts"/> take part. Null if there is none. Game loop.
+    /// <paramref name="accepts"/> take part. With <paramref name="ignoreReplyCooldown"/>, a bot still
+    /// typing or on its reply cooldown takes part too (for lines that are requests, not chat).
+    /// Null if there is none. Game loop.
     /// </summary>
-    public static BotBrain PickListener(Mobile speaker, string text, Predicate<BotBrain> accepts)
+    public static BotBrain PickListener(Mobile speaker, string text, Predicate<BotBrain> accepts, bool ignoreReplyCooldown = false)
     {
         if (speaker?.Map == null || speaker.Map == Map.Internal || string.IsNullOrWhiteSpace(text) || accepts == null)
         {
@@ -678,7 +680,8 @@ public static class BotManager
             var isNamed = BotChat.IsNamed(text, m.Name);
             namesSomeone |= isNamed;
 
-            if (!Brains.TryGetValue(m.Serial.Value, out var brain) || !brain.CanReply(speaker) || !accepts(brain))
+            if (!Brains.TryGetValue(m.Serial.Value, out var brain) || !(brain.CanReply(speaker) || ignoreReplyCooldown && brain.Body is { Deleted: false, Alive: true }) ||
+                !accepts(brain))
             {
                 continue;
             }

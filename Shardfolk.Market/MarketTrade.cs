@@ -49,6 +49,9 @@ public sealed class MarketOffer
     /// <summary>What the player asked for; more than <see cref="Amount"/> when the bot needs or has fewer.</summary>
     public int Requested { get; init; }
 
+    /// <summary>Offered by the bot unasked: nothing is said when it lapses.</summary>
+    public bool Unprompted { get; internal set; }
+
     public long Price { get; init; }
     public int Hue { get; init; }
 
@@ -67,6 +70,16 @@ public static class MarketTrade
 
     private const int OfferSeconds = 30;
     private const int TradeSeconds = 60;
+
+    // An offer is open OfferSeconds from when it is said; until then it waits for the LLM too.
+    private static long OfferWaitMs => (OfferSeconds + MarketConfig.LlmWaitSeconds) * 1000L;
+
+    /// <summary>The offer has been said: its OfferSeconds start now.</summary>
+    public static void StartOfferClock(MarketOffer offer) => offer.ExpiresAt = Core.TickCount + OfferSeconds * 1000L;
+
+    /// <summary>True while this is the player's open offer (not replaced, taken or lapsed).</summary>
+    public static bool IsOpen(MarketOffer offer) =>
+        offer != null && _offersByPlayer.TryGetValue(offer.Player, out var o) && o == offer && Core.TickCount - o.ExpiresAt < 0;
     private const int OpenRange = 3;
     private const int KeepRange = 8;
     private const int WatchMs = 250;
@@ -160,8 +173,48 @@ public static class MarketTrade
     public static bool IsBusy(Mobile bot) =>
         bot != null && (_dealsByBot.ContainsKey(bot.Serial) || _offersByBot.TryGetValue(bot.Serial, out var o) && Core.TickCount - o.ExpiresAt < 0);
 
+    /// <summary>Busy for this player: in a deal, or holding an open offer for someone else.</summary>
+    public static bool IsBusyFor(Mobile bot, Mobile player) =>
+        bot != null && (_dealsByBot.ContainsKey(bot.Serial) ||
+                        _offersByBot.TryGetValue(bot.Serial, out var o) && Core.TickCount - o.ExpiresAt < 0 && o.Player != player?.Serial);
+
     public static bool PlayerBusy(Mobile player) =>
         player != null && (_dealsByPlayer.ContainsKey(player.Serial) || player.HasTrade);
+
+    /// <summary>The bot this player has a trade window open with, if any.</summary>
+    public static bool TryGetDeal(Mobile player, out BotBrain brain)
+    {
+        brain = _dealsByPlayer.TryGetValue(player.Serial, out var deal) ? deal.Offer.Brain : null;
+        return brain != null;
+    }
+
+    // Bots the market holds still (their job paused) from their offer until the deal ends.
+    private static readonly HashSet<Serial> _held = new();
+
+    /// <summary>True if the market is holding this bot for an offer or a trade.</summary>
+    public static bool IsHeld(Mobile bot) => bot != null && _held.Contains(bot.Serial);
+
+    private static void Hold(BotBrain brain, string activity)
+    {
+        if (!brain.IsControlled)
+        {
+            brain.TakeControl(activity);
+            _held.Add(brain.Body.Serial);
+        }
+    }
+
+    // Lets the bot go back to its job, unless it is still in an offer or a trade.
+    private static void Unhold(BotBrain brain)
+    {
+        var bot = brain?.Body;
+
+        if (bot == null || _dealsByBot.ContainsKey(bot.Serial) || _offersByBot.ContainsKey(bot.Serial) || !_held.Remove(bot.Serial))
+        {
+            return;
+        }
+
+        brain.ReleaseControl();
+    }
 
     public static bool TryGetOffer(Mobile player, out MarketOffer offer)
     {
@@ -240,7 +293,8 @@ public static class MarketTrade
         var now = Core.TickCount;
 
         if (!MarketConfig.TradeWithPlayers || bot == null || player == null || type == null ||
-            !CanDeal(bot, player, MarketConfig.TradeWithPlayers) || IsBusy(bot) || PlayerBusy(player))
+            !CanDeal(bot, player, MarketConfig.TradeWithPlayers) || IsBusyFor(bot, player) || PlayerBusy(player) ||
+            brain.IsControlled && !IsHeld(bot) || bot.Combatant != null)
         {
             return null;
         }
@@ -264,9 +318,24 @@ public static class MarketTrade
             DropOffer(old);
         }
 
+        if (_offersByBot.TryGetValue(bot.Serial, out var mine))
+        {
+            DropOffer(mine);
+        }
+
+        if (old != null && old.Brain != brain)
+        {
+            Unhold(old.Brain);
+        }
+
         _offersByPlayer[player.Serial] = offer;
         _offersByBot[bot.Serial] = offer;
         NoteContact(player, brain, true, now);
+
+        // The bot stands still from its offer until the deal ends.
+        Hold(brain, $"making a deal with {player.Name}");
+        bot.Direction = bot.GetDirectionTo(player);
+        StartWatch();
         return offer;
     }
 
@@ -320,7 +389,7 @@ public static class MarketTrade
         return new MarketOffer
         {
             Brain = brain, Bot = bot.Serial, Player = player.Serial, Side = MarketSide.BotBuys, Type = type, Amount = take,
-            Requested = amount, Price = price, Hue = 0, Quality = PlainQuality(type), ExpiresAt = now + OfferSeconds * 1000L
+            Requested = amount, Price = price, Hue = 0, Quality = PlainQuality(type), ExpiresAt = now + OfferWaitMs
         };
     }
 
@@ -371,7 +440,7 @@ public static class MarketTrade
         return new MarketOffer
         {
             Brain = brain, Bot = bot.Serial, Player = player.Serial, Side = MarketSide.BotSells, Type = type, Amount = take,
-            Requested = amount, Price = price, Hue = hue, Quality = quality, Goods = goods, ExpiresAt = now + OfferSeconds * 1000L
+            Requested = amount, Price = price, Hue = hue, Quality = quality, Goods = goods, ExpiresAt = now + OfferWaitMs
         };
     }
 
@@ -526,12 +595,16 @@ public static class MarketTrade
         var brain = offer.Brain;
         var bot = brain?.Body;
 
-        if (bot == null || bot.Serial != offer.Bot || brain.IsControlled)
+        if (bot == null || bot.Serial != offer.Bot || brain.IsControlled && !IsHeld(bot))
         {
             return;
         }
 
-        void Fail(string line) => BotManager.Say(brain, line, player, holdReplies: false);
+        void Fail(string line)
+        {
+            Unhold(brain);
+            MarketVoice.Say(brain, player, null, line);
+        }
 
         if (!CanDeal(bot, player, true) || PlayerBusy(player) || _dealsByBot.ContainsKey(bot.Serial))
         {
@@ -541,10 +614,11 @@ public static class MarketTrade
 
         if (!bot.InRange(player.Location, OpenRange))
         {
-            Fail("Come a little closer and say yes again.");
-            NoteContact(player, brain, true, Core.TickCount);
+            // The offer stays open (and the bot held) until its own time runs out.
             _offersByPlayer[player.Serial] = offer;
             _offersByBot[bot.Serial] = offer;
+            NoteContact(player, brain, true, Core.TickCount);
+            MarketVoice.Say(brain, player, null, "Come a little closer and say deal again.");
             return;
         }
 
@@ -596,18 +670,23 @@ public static class MarketTrade
         _dealsByBot[bot.Serial] = deal;
         _dealsByPlayer[player.Serial] = deal;
 
-        brain.TakeControl($"trading with {player.Name}");
+        Hold(brain, $"trading with {player.Name}");
         bot.Direction = bot.GetDirectionTo(player);
-        BotManager.Say(
-            brain,
-            offer.Side == MarketSide.BotSells
-                ? $"There you go. Put in {offer.Price} gold coins and accept."
-                : $"Put in the {offer.Amount} {MarketGoods.NameOf(offer.Type)} and accept.",
-            player,
-            holdReplies: false
-        );
+        MarketVoice.Say(brain, player, null, PutInLine(offer));
 
         StartWatch();
+    }
+
+    /// <summary>What the player is to put in the trade window: "Put in 50 boards and accept."</summary>
+    public static string PutInLine(MarketOffer offer)
+    {
+        if (offer.Side == MarketSide.BotSells)
+        {
+            return $"There you go. Put in {offer.Price} gold and accept.";
+        }
+
+        var name = MarketGoods.Plural(MarketGoods.NameOf(offer.Type), offer.Amount);
+        return offer.Quality == 2 ? $"Put in {offer.Amount} exceptional {name} and accept." : $"Put in {offer.Amount} {name} and accept.";
     }
 
     /// <summary>Moves exactly the offered goods out of the bot's pack into a stake list, splitting a stack if needed.</summary>
@@ -683,6 +762,7 @@ public static class MarketTrade
     }
 
     private static readonly List<Deal> _scratch = new();
+    private static readonly List<MarketOffer> _offerScratch = new();
 
     private static void Watch()
     {
@@ -704,10 +784,60 @@ public static class MarketTrade
 
         _scratch.Clear();
 
-        if (_dealsByBot.Count == 0)
+        _offerScratch.Clear();
+        _offerScratch.AddRange(_offersByBot.Values);
+
+        foreach (var offer in _offerScratch)
+        {
+            CheckOffer(offer);
+        }
+
+        _offerScratch.Clear();
+
+        if (_dealsByBot.Count == 0 && _offersByBot.Count == 0)
         {
             _watch.Cancel();
         }
+    }
+
+    // An open offer ends when its time runs out or the player walks off, and the bot says so.
+    private static void CheckOffer(MarketOffer offer)
+    {
+        var bot = offer.Brain?.Body;
+        var player = World.FindMobile(offer.Player) as PlayerMobile;
+
+        if (bot is not { Deleted: false, Alive: true } || player is not { Deleted: false } || player.NetState == null || !player.Alive)
+        {
+            EndOffer(offer, null);
+        }
+        else if (Core.TickCount - offer.ExpiresAt >= 0)
+        {
+            EndOffer(offer, TooSlow);
+        }
+        else if (bot.Hidden || player.Map != bot.Map || !bot.InRange(player.Location, KeepRange) || !bot.CanSee(player))
+        {
+            EndOffer(offer, ChangedMind);
+        }
+    }
+
+    public const string TooSlow = "Too slow, friend. The offer's off.";
+    public const string ChangedMind = "Changed your mind? Another time, then.";
+
+    private static void EndOffer(MarketOffer offer, string why)
+    {
+        DropOffer(offer);
+
+        if (World.FindMobile(offer.Player) is PlayerMobile player && offer.Brain?.Body is { Deleted: false } bot)
+        {
+            NoteContact(player, offer.Brain, true, Core.TickCount);
+
+            if (why != null && bot.Alive && !(offer.Unprompted && why == TooSlow))
+            {
+                MarketVoice.Tell(bot, player, why);
+            }
+        }
+
+        Unhold(offer.Brain);
     }
 
     private static void Check(Deal deal)
@@ -718,6 +848,14 @@ public static class MarketTrade
 
         if (!trade.Valid)
         {
+            // The player closed the window (ModernUO cancelled it): their goods are back already.
+            Cancelled++;
+
+            if (bot is { Deleted: false, Alive: true } && player is { Deleted: false, Alive: true } && player.NetState != null)
+            {
+                MarketVoice.Tell(bot, player, ChangedMind);
+            }
+
             End(deal, false);
             return;
         }
@@ -765,7 +903,7 @@ public static class MarketTrade
             if (complaint != deal.LastComplaint)
             {
                 deal.LastComplaint = complaint;
-                bot.SayTo(player, complaint);
+                MarketVoice.Tell(bot, player, complaint);
             }
 
             return;
@@ -798,7 +936,7 @@ public static class MarketTrade
 
         if (Core.TickCount - deal.ExpiresAt >= 0)
         {
-            return "Took too long. Maybe later.";
+            return TooSlow;
         }
 
         if (player.Deleted || bot.Deleted || player.NetState == null || !player.Alive || !bot.Alive)
@@ -814,7 +952,7 @@ public static class MarketTrade
         if (bot.Hidden || player.Map != bot.Map || player.Map == null || player.Map == Map.Internal ||
             !bot.InRange(player.Location, KeepRange) || !bot.CanSee(player))
         {
-            return "";
+            return ChangedMind;
         }
 
         if (deal.Trade.To.Gold != 0 || deal.Trade.To.Plat != 0)
@@ -977,7 +1115,11 @@ public static class MarketTrade
         }
 
         BotManager.SaveProfiles();
-        BotManager.Say(offer.Brain, "Pleasure doing business.", deal.Player, holdReplies: false);
+        MarketVoice.Say(
+            offer.Brain, deal.Player,
+            $"You just traded {offer.Amount} {MarketGoods.Plural(name, offer.Amount)} with {deal.Player.Name} for {offer.Price} gold.",
+            "Pleasure doing business."
+        );
 
         logger.Information(
             "Shardfolk.Market: {Bot} {Did} {Amount} {Item} {Dir} {Player} for {Price}gp",
@@ -1005,7 +1147,7 @@ public static class MarketTrade
 
         if (!string.IsNullOrEmpty(why) && deal.Bot is { Deleted: false, Alive: true } && deal.Player is { Deleted: false })
         {
-            deal.Bot.SayTo(deal.Player, why);
+            MarketVoice.Tell(deal.Bot, deal.Player, why);
         }
 
         End(deal, false);
@@ -1047,7 +1189,7 @@ public static class MarketTrade
             BotEconomy.DepositExtraGold(deal.Bot, deal.Bot.Alive ? deal.Offer.Brain.Profile.GoldReserve : 0);
         }
 
-        deal.Offer.Brain.ReleaseControl();
+        Unhold(deal.Offer.Brain);
     }
 
     // ---- Brain lifecycle -------------------------------------------------------
@@ -1059,7 +1201,7 @@ public static class MarketTrade
 
         if (_offersByBot.TryGetValue(serial, out var offer))
         {
-            DropOffer(offer);
+            EndOffer(offer, null);
         }
 
         if (_dealsByBot.TryGetValue(serial, out var deal))
@@ -1068,6 +1210,11 @@ public static class MarketTrade
         }
 
         _swept.Remove(serial);
+
+        if (_held.Remove(serial))
+        {
+            brain.ReleaseControl();
+        }
     }
 
     /// <summary>
@@ -1120,7 +1267,9 @@ public static class MarketTrade
         _boughtFromBots.Clear();
         _swept.Clear();
         _recent.Clear();
+        _held.Clear();
         _watch.Cancel();
+        MarketVoice.ClearForTests();
         Completed = 0;
         CompletedGold = 0;
         Cancelled = 0;
@@ -1128,4 +1277,13 @@ public static class MarketTrade
 
     /// <summary>Tests: one watchdog pass now.</summary>
     internal static void WatchForTests() => Watch();
+
+    /// <summary>Tests: this bot's trade has run out of time.</summary>
+    internal static void ExpireDealForTests(Mobile bot)
+    {
+        if (_dealsByBot.TryGetValue(bot.Serial, out var deal))
+        {
+            deal.ExpiresAt = Core.TickCount - 1;
+        }
+    }
 }

@@ -50,6 +50,13 @@ public sealed class MarketAddon : IBotAddon
 
     public bool OnSpeech(Mobile speaker, string text) => MarketChat.OnSpeech(speaker, text);
 
+    // Chat about trading outside a wts/wtb line: the bot sends the player to the market words.
+    public string PromptExtra(BotBrain brain, Mobile speaker) => MarketConfig.TradeWithPlayers ? TradeGuidance : null;
+
+    public const string TradeGuidance =
+        "You can't agree prices, trades or meeting places in chat, and never promise to buy or sell anything. " +
+        "If someone wants to buy or sell, tell them to stand near you and say for example \"wts 50 boards\" to sell or \"wtb 50 boards\" to buy.";
+
     public void OnBrainStopped(BotBrain brain)
     {
         MarketTrade.OnBrainStopped(brain);
