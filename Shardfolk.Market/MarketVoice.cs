@@ -253,6 +253,12 @@ public static class MarketVoice
     {
         LastSaid = line;
         LastSource = "plain";
+
+        if (MarketConfig.Log)
+        {
+            logger.Information("Shardfolk.Market line: {Bot} -> {Player}: told: \"{Line}\"", bot.Name, player.Name, line);
+        }
+
         bot.SayTo(player, line);
     }
 

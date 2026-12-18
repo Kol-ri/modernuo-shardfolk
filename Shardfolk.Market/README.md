@@ -50,6 +50,7 @@ Near bots, a player says what they want:
 | `wtb 20 black pearl` / `wtb bandages` | The player wants to buy; one bot that has them offers its ask. The amount is 1 when left out. |
 | `deal` / `yes` | While the offer is open (30 s from when it is said): opens a secure trade with that bot. With no offer open, the bot that answered in the last 2 minutes says why (its offer ran out, or it made none); a bare `deal` with no market talk at all gets a short reply from the nearest bot. |
 
+
 With trading on, every line starting with wts or wtb is the market's: it never goes on to the
 core's chat or the LLM. A bot answers it with an offer, or the real reason there is none ("Nobody
 here is buying black pearls right now.", "1 iron ingot is too small a lot to price between NPC
@@ -73,8 +74,22 @@ with its source, `llm` or `canned (reason: ...)`: `llm off`, `backing off`, `bus
 
 From its offer until the deal completes, is cancelled or runs out, the bot stands still (its job
 paused) facing the player, and it says why a deal ends: "Too slow, friend." when the offer (30 s)
-or the trade (60 s) runs out, "Changed your mind?" when the player walks away or closes the
-trade window. Every ending frees both the bot and the player at once, so a new wts or wtb works
+or the trade (60 s) runs out, "Changed your mind?" when the player walks away, hides, logs out or
+dies.
+
+A player who closes the trade window can try again, as with a player: the bot stays put for 20 s
+and asks "Want to try again? (say deal)". "deal" opens the same deal (same count and price,
+checked again against the NPC bounds, its goods or purse and the hourly caps), or a fresh wts or
+wtb from that player starts a new one; after 20 s it says "Another time, then." and goes back to
+work. Each player gets 3 such restarts from one bot in 10 minutes; at the next cancel the bot
+declines politely, leaves, and takes no new deal from that player until the 10 minutes are up
+(other bots still do). A cancel is no sale: it never starts the 24-hour rule below. A trade
+cannot be changed once goods are in (as between players): cancel and redo it.
+
+The goods may be put in as several stacks; they count together, and every stack must pass the
+same checks. A bot whose pack is one item short of full asks for them as one stack: ModernUO
+checks a pack's item count for each stack it adds, even one that joins a stack already there,
+and drops what does not fit at the bot's feet. Every ending frees both the bot and the player at once, so a new wts or wtb works
 straight away. An offer a bot made unasked lapses without a word.
 
 One bot answers (a bot named in the line, else the bot the player is talking with, else the
@@ -100,6 +115,15 @@ killed mid-trade never drops its stake as loot. A bot deals with one player at a
 each player, moves at most `tradeGoldPerHour` gold in trades an hour. A player who bought a
 type from a bot cannot sell that type to a bot for 24 hours. A crash or restart mid-trade
 returns both sides: the player's at their next login, the bot's on its first think.
+
+### LLM timing
+
+An offer waits `llmWaitSeconds` (default 4) for the LLM's wording, then uses the canned line;
+with every LLM slot busy it uses the canned line at once. A slow or one-at-a-time LLM server
+(KoboldCpp on a CPU: about 5-10 s per short reply) needs it raised to about 10-12, at the cost
+of a pause before each offer. `[BotMarket test <bot>` shows the LLM's reply time, and with
+`log` on the log shows `canned (reason: timeout)` when the wait is too short. The 30 s offer
+clock starts only once the offer is said.
 
 ## Bot shops
 

@@ -73,7 +73,7 @@ public static class MarketChat
         var brain = BotManager.PickListener(
             player,
             text,
-            b => b.Body is { } body && (!b.IsControlled || MarketTrade.IsHeld(body)) && !MarketTrade.IsBusyFor(body, player) &&
+            b => b.Body is { } body && (!b.IsControlled || MarketTrade.IsHeld(body)) && !MarketTrade.IsBusyFor(body, player) && !MarketTrade.Declines(body, player) &&
                  Interested(b, body, side, type),
             ignoreReplyCooldown: true
         );

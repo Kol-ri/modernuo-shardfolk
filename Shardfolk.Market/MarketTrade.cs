@@ -49,6 +49,9 @@ public sealed class MarketOffer
     /// <summary>What the player asked for; more than <see cref="Amount"/> when the bot needs or has fewer.</summary>
     public int Requested { get; init; }
 
+    /// <summary>The same deal offered again after the player closed the trade window.</summary>
+    public bool Restart { get; internal set; }
+
     /// <summary>Offered by the bot unasked: nothing is said when it lapses.</summary>
     public bool Unprompted { get; internal set; }
 
@@ -293,7 +296,7 @@ public static class MarketTrade
         var now = Core.TickCount;
 
         if (!MarketConfig.TradeWithPlayers || bot == null || player == null || type == null ||
-            !CanDeal(bot, player, MarketConfig.TradeWithPlayers) || IsBusyFor(bot, player) || PlayerBusy(player) ||
+            !CanDeal(bot, player, MarketConfig.TradeWithPlayers) || IsBusyFor(bot, player) || PlayerBusy(player) || Declines(bot, player) ||
             brain.IsControlled && !IsHeld(bot) || bot.Combatant != null)
         {
             return null;
@@ -831,6 +834,11 @@ public static class MarketTrade
         {
             NoteContact(player, offer.Brain, true, Core.TickCount);
 
+            if (offer.Restart && why == TooSlow)
+            {
+                why = RestartLapsed;
+            }
+
             if (why != null && bot.Alive && !(offer.Unprompted && why == TooSlow))
             {
                 MarketVoice.Tell(bot, player, why);
@@ -853,7 +861,17 @@ public static class MarketTrade
 
             if (bot is { Deleted: false, Alive: true } && player is { Deleted: false, Alive: true } && player.NetState != null)
             {
-                MarketVoice.Tell(bot, player, ChangedMind);
+                // Like a player would: the bot waits a little and offers the same deal again.
+                var restart = TryRestart(deal, out var exhausted);
+
+                if (restart != null)
+                {
+                    MarketVoice.Tell(bot, player, $"{TryAgain} {MarketVoice.DealHint}");
+                }
+                else
+                {
+                    MarketVoice.Tell(bot, player, exhausted ? RestartsUsed : ChangedMind);
+                }
             }
 
             End(deal, false);
@@ -886,9 +904,9 @@ public static class MarketTrade
             complaint = "Those are worth more than I offered. Take them back.";
         }
 
-        if (complaint == null && deal.Offer.Side == MarketSide.BotBuys && !PackHolds(bot, deal.Trade.From))
+        if (complaint == null && deal.Offer.Side == MarketSide.BotBuys && !PackHolds(bot, deal.Trade.From, out var oneStack))
         {
-            complaint = "My pack is too full for those.";
+            complaint = oneStack ? "My pack's nearly full: put them in as one stack, please." : "My pack is too full for those.";
         }
 
         var now = Core.TickCount;
@@ -926,6 +944,99 @@ public static class MarketTrade
         Spend(player, false, now, deal.Offer.Price);
         OnCompleted(deal, now);
         End(deal, true);
+    }
+
+    // ---- Restarting after the player cancels ---------------------------------------
+
+    private const int RestartSeconds = 20;
+    private const int RestartsAllowed = 3;
+    private const long RestartWindowMs = 10 * 60 * 1000;
+
+    public const string TryAgain = "Want to try again?";
+    public const string RestartsUsed = "Let's leave it there for now. Another time, friend.";
+    public const string RestartLapsed = "No matter. Another time, then.";
+
+    // Restarts offered per (player, bot): when each was offered.
+    private static readonly Dictionary<(Serial Player, Serial Bot), List<long>> _restarts = new();
+
+    // How many restarts this player had from this bot in the last 10 minutes.
+    private static int RecentRestarts(Serial player, Serial bot, long now)
+    {
+        if (!_restarts.TryGetValue((player, bot), out var list))
+        {
+            return 0;
+        }
+
+        list.RemoveAll(at => now - at >= RestartWindowMs);
+
+        if (list.Count == 0)
+        {
+            _restarts.Remove((player, bot));
+        }
+
+        return list.Count;
+    }
+
+    /// <summary>True while this bot declines new deals with this player: it has used up its restarts with them.</summary>
+    public static bool Declines(Mobile bot, Mobile player) =>
+        bot != null && player != null && RecentRestarts(player.Serial, bot.Serial, Core.TickCount) >= RestartsAllowed;
+
+    /// <summary>
+    /// After the player closed the trade window: the same deal (count, price, side) offered again
+    /// for 20 s, the bot still held, if it still holds (goods, NPC bounds, purse, hourly caps) and
+    /// the player has restarts left with this bot. Null otherwise; <paramref name="exhausted"/> =
+    /// because the restarts are used up.
+    /// </summary>
+    private static MarketOffer TryRestart(Deal deal, out bool exhausted)
+    {
+        var old = deal.Offer;
+        var brain = old.Brain;
+        var bot = deal.Bot;
+        var player = deal.Player;
+        var now = Core.TickCount;
+        exhausted = RecentRestarts(player.Serial, bot.Serial, now) >= RestartsAllowed;
+
+        if (exhausted || !CanDeal(bot, player, MarketConfig.TradeWithPlayers) ||
+            old.Price > BudgetLeft(bot, true, now) || old.Price > BudgetLeft(player, false, now))
+        {
+            return null;
+        }
+
+        List<Item> goods = null;
+
+        if (old.Side == MarketSide.BotSells)
+        {
+            if (BlockedResale(brain, bot, old.Type, old.Amount) ||
+                !TryPickGoods(brain, bot, old.Type, old.Amount, out goods, out var hue, out var quality, out var itemFloor) ||
+                hue != old.Hue || quality != old.Quality || !MarketPrices.IsInsideBounds(old.Type, old.Amount, old.Price, itemFloor))
+            {
+                return null;
+            }
+        }
+        else if (!MarketPrices.IsInsideBounds(old.Type, old.Amount, old.Price, 0) || !Affordable(brain, bot, old.Price) ||
+                 MarketGoods.WantedAmount(brain, bot, old.Type) < old.Amount)
+        {
+            return null;
+        }
+
+        var offer = new MarketOffer
+        {
+            Brain = brain, Bot = bot.Serial, Player = player.Serial, Side = old.Side, Type = old.Type, Amount = old.Amount,
+            Requested = old.Requested, Price = old.Price, Hue = old.Hue, Quality = old.Quality, Goods = goods,
+            ExpiresAt = now + RestartSeconds * 1000L, Restart = true
+        };
+
+        if (!_restarts.TryGetValue((player.Serial, bot.Serial), out var list))
+        {
+            _restarts[(player.Serial, bot.Serial)] = list = new List<long>();
+        }
+
+        list.Add(now);
+
+        _offersByPlayer[player.Serial] = offer;
+        _offersByBot[bot.Serial] = offer;
+        NoteContact(player, brain, true, now);
+        return offer;
     }
 
     /// <summary>Why the deal must stop now, or null.</summary>
@@ -1003,9 +1114,12 @@ public static class MarketTrade
         return count == deal.BotSide.Count;
     }
 
-    // The goods must fit in the bot's pack: a full pack would drop them at its feet.
-    private static bool PackHolds(PlayerMobile bot, SecureTradeInfo info)
+    // The goods must land in the bot's pack: whatever does not fit is dropped at its feet. This
+    // follows how a finished trade adds each item (Mobile.AddToBackpack): the pack's item count
+    // is checked for every stack, even one that then joins a stack already there.
+    private static bool PackHolds(PlayerMobile bot, SecureTradeInfo info, out bool oneStackWouldFit)
     {
+        oneStackWouldFit = false;
         var pack = bot.Backpack;
 
         if (pack == null)
@@ -1013,7 +1127,9 @@ public static class MarketTrade
             return false;
         }
 
-        int items = 0, weight = 0;
+        int items = 0, weight = 0, stacks = 0;
+        List<(Type, int)> kinds = null;
+        Item first = null;
 
         foreach (var item in info.Container.Items)
         {
@@ -1022,16 +1138,46 @@ public static class MarketTrade
                 continue;
             }
 
+            stacks++;
+            first ??= item;
+            var merges = item.Stackable && ((kinds ??= new List<(Type, int)>()).Contains((item.GetType(), item.Hue)) || JoinsAStack(pack, item));
+
             if (!pack.CheckHold(bot, item, false, true, items, weight))
             {
+                // One stack of the same total would have fitted where these several do not.
+                oneStackWouldFit = stacks > 1 && first.Stackable && pack.CheckHold(bot, first, false, true, 0, 0);
                 return false;
             }
 
-            items += item.TotalItems + 1;
+            if (!merges)
+            {
+                items += item.TotalItems + 1;
+            }
+
+            if (item.Stackable)
+            {
+                kinds!.Add((item.GetType(), item.Hue));
+            }
+
             weight += item.TotalWeight + item.PileWeight;
         }
 
         return true;
+    }
+
+    // A stack in the pack this item would be added to (same kind, room left in it).
+    private static bool JoinsAStack(Container pack, Item item)
+    {
+        foreach (var other in pack.Items)
+        {
+            if (other.GetType() == item.GetType() && other.Hue == item.Hue && other.Stackable && other.Items.Count == 0 &&
+                other.Amount + item.Amount <= 60000)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>What is wrong with the player's side, or null if it is exactly the deal.</summary>
@@ -1268,6 +1414,7 @@ public static class MarketTrade
         _swept.Clear();
         _recent.Clear();
         _held.Clear();
+        _restarts.Clear();
         _watch.Cancel();
         MarketVoice.ClearForTests();
         Completed = 0;
@@ -1277,6 +1424,9 @@ public static class MarketTrade
 
     /// <summary>Tests: one watchdog pass now.</summary>
     internal static void WatchForTests() => Watch();
+
+    /// <summary>Tests: this player may not sell this type to bots for now (the 24 h rule).</summary>
+    internal static bool SellBackBlockedForTests(Mobile player, Type type) => BlockedBuyBack(player, type, Core.TickCount);
 
     /// <summary>Tests: this bot's trade has run out of time.</summary>
     internal static void ExpireDealForTests(Mobile bot)
