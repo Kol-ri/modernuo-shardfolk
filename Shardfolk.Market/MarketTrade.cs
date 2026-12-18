@@ -867,10 +867,10 @@ public static class MarketTrade
 
         if (trade.Valid)
         {
-            // A trader who died mid-trade: their side goes to the corpse, as ModernUO's own cancel
-            // before death would have dropped it there.
+            // A player who died mid-trade: their side goes to their corpse, as ModernUO's own cancel
+            // before death would have dropped it there. A dead bot keeps its side (never its corpse,
+            // where its bank gold would become loot); gold it staked goes back to its bank in End.
             ToCorpse(trade.From, deal.Player);
-            ToCorpse(trade.To, deal.Bot);
             trade.Cancel();
         }
 
@@ -917,7 +917,7 @@ public static class MarketTrade
         if (!completed && deal.Offer.Side == MarketSide.BotBuys && deal.Bot is { Deleted: false })
         {
             // The bot's stake came back to its pack as coins; bank what it does not keep on hand.
-            BotEconomy.DepositExtraGold(deal.Bot, deal.Offer.Brain.Profile.GoldReserve);
+            BotEconomy.DepositExtraGold(deal.Bot, deal.Bot.Alive ? deal.Offer.Brain.Profile.GoldReserve : 0);
         }
 
         deal.Offer.Brain.ReleaseControl();

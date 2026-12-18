@@ -17,6 +17,7 @@
 
 using System;
 using System.Collections.Generic;
+using Server.Factions;
 
 namespace Server.Shardfolk;
 
@@ -63,11 +64,13 @@ public static class MarketPrices
     {
         floor = 0;
 
-        if (type == null || !BotPrices.TryGetNpcPrice(type, out ceiling) || ceiling <= 0)
+        if (type == null || !BotPrices.NpcBuyPricesKnown || !BotPrices.TryGetNpcPrice(type, out ceiling) || ceiling <= 0)
         {
             ceiling = 0;
             return false;
         }
+
+        ceiling = LowestCharge(ceiling);
 
         if (BotPrices.TryGetNpcBuyPrice(type, out var paid))
         {
@@ -75,6 +78,20 @@ public static class MarketPrices
         }
 
         return floor < ceiling;
+    }
+
+    // A faction town's finance minister can cut its NPC prices (a negative Town.Tax), so the ceiling
+    // is what the cheapest town charges now, rounded as GenericBuyInfo.Price rounds.
+    private static int LowestCharge(int basePrice)
+    {
+        var lowestTax = 0;
+
+        foreach (var town in Town.Towns)
+        {
+            lowestTax = Math.Min(lowestTax, town.Tax);
+        }
+
+        return lowestTax == 0 ? basePrice : (int)(((long)basePrice * (100 + lowestTax) + 50) / 100);
     }
 
     public static bool IsTraded(Type type) => TryGetBounds(type, out _, out _);

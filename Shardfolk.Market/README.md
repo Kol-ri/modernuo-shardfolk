@@ -15,7 +15,8 @@ buying from a bot to sell to an NPC, never pays.
   and NPCs pay less for it than they charge (the floor: the best NPC buy price, 0 if no NPC
   buys it). Types NPCs sell for no more than they pay, and types no NPC sells (logs, most
   crafted goods), are never traded. Prices come from the shard's own shop lists, read once
-  at start-up.
+  at start-up. While a faction town has cut its NPC prices (a negative town tax), the ceiling
+  is that town's lower price.
 - The check is on the whole deal: 100 iron ingots that NPCs buy at 4 and sell at 5 go for 401
   to 499 gold. A lot too small to fit two whole prices strictly inside (one ingot) is not
   traded at all.
@@ -66,8 +67,9 @@ the same moment the trade completes. A bot's pack must have room for what it get
 
 The trade is cancelled, and each side gets its goods back, when it runs over 60 s, the bot's
 side changes, either trader dies, is deleted or hides, the player logs out, opens another
-trade, goes more than 8 tiles away or changes facet. A trader who died gets their side in
-their corpse. A bot deals with one player at a time and a player with one bot. Each bot, and
+trade, goes more than 8 tiles away or changes facet. A player who died gets their side in
+their corpse; a bot that died keeps its side (gold it put in goes back to its bank), so a bot
+killed mid-trade never drops its stake as loot. A bot deals with one player at a time and a player with one bot. Each bot, and
 each player, moves at most `tradeGoldPerHour` gold in trades an hour. A player who bought a
 type from a bot cannot sell that type to a bot for 24 hours. A crash or restart mid-trade
 returns both sides: the player's at their next login, the bot's on its first think.

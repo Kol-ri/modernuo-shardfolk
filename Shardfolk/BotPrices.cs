@@ -170,12 +170,23 @@ public static class BotPrices
     }
 
     // GenericSellInfo keeps its listed prices private and prices only an item instance, so the
-    // per-type table reads its dictionary. Missing (a ModernUO change) = no type is bought, which
-    // makes the market trade nothing rather than trade without a floor.
+    // per-type table reads its dictionary. Missing (a ModernUO change): NpcBuyPricesKnown is false,
+    // and callers that need a floor (the market) must trade nothing rather than trade without one.
     private static readonly FieldInfo _sellTable =
         typeof(GenericSellInfo).GetField("m_Table", BindingFlags.Instance | BindingFlags.NonPublic);
 
     private static bool _warnedSellTable;
+
+    /// <summary>False if what NPC shops pay could not be read: every type then looks unbought, so
+    /// anything pricing above an NPC buy price must not trade.</summary>
+    public static bool NpcBuyPricesKnown
+    {
+        get
+        {
+            Build();
+            return !_warnedSellTable;
+        }
+    }
 
     private static void AddSellInfo(IShopSellInfo sellInfo, Dictionary<Type, int> table)
     {
