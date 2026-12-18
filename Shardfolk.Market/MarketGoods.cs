@@ -75,6 +75,11 @@ public static class MarketGoods
         return key.EndsWith('s') && names.TryGetValue(key[..^1], out type);
     }
 
+    /// <summary>"iron ingots" for more than one; a name already ending in s stays as it is.</summary>
+    public static string Plural(string name, long count) =>
+        count == 1 || name.EndsWith('s') ? name :
+        name.EndsWith('y') && !name.EndsWith("ey", StringComparison.Ordinal) ? $"{name[..^1]}ies" : $"{name}s";
+
     /// <summary>"iron ingot": how bots say an item type.</summary>
     public static string NameOf(Type type) => BotPrompt.Words(type.Name).ToLowerInvariant();
 

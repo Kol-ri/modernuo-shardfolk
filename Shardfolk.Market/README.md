@@ -46,9 +46,14 @@ Near bots, a player says what they want:
 
 | Line | Meaning |
 |---|---|
-| `wts 100 iron ingots` | The player wants to sell; one bot that needs them offers its bid. |
+| `wts 100 iron ingots` / `wts iron ingots 100` | The player wants to sell; one bot that needs them offers its bid. The amount goes before or after the item. |
 | `wtb 20 black pearl` / `wtb bandages` | The player wants to buy; one bot that has them offers its ask. The amount is 1 when left out. |
-| `yes` / `deal` | While the offer is open (30 s): opens a secure trade with that bot. |
+| `yes` / `deal` | While the offer is open (30 s): opens a secure trade with that bot. Within 2 minutes of a bot's answer with no offer open, the bot says why (its offer ran out, or it made none). |
+
+An offer names the count and the total gold, e.g. "I'll pay 172 gold for 40 iron ingots (say
+deal)." A bot that needs, or has, fewer than asked offers that many instead ("I only need 40.").
+A lot too small to price (one iron ingot) gets the smallest lot that can be priced ("Make it 3 or
+more.").
 
 One bot answers (a bot named in the line, else the bot the player is talking with, else the
 nearest one that can deal). What bots buy: crafters their trade's materials (up to 500 held),

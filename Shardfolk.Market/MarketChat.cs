@@ -43,7 +43,14 @@ public static class MarketChat
         {
             if (!MarketTrade.TryGetOffer(player, out var offer))
             {
-                return false;
+                // A yes right after a bot answered a wts/wtb: say why nothing happens, not silence.
+                if (!MarketTrade.TryGetRecent(player, out var recent, out var hadOffer))
+                {
+                    return false;
+                }
+
+                BotManager.Say(recent, NoOfferLine(hadOffer), player, holdReplies: false);
+                return true;
             }
 
             MarketTrade.Accept(player, offer);
@@ -80,7 +87,7 @@ public static class MarketChat
                 return false;
             }
 
-            BotManager.Say(brain, refusal, player);
+            BotManager.Say(brain, refusal, player, holdReplies: false);
             return true;
         }
 
@@ -94,24 +101,37 @@ public static class MarketChat
             ? MarketGoods.WantedAmount(brain, bot, type) > 0
             : MarketGoods.OwnGoodsOf(brain, bot, type).Count > 0;
 
-    private static void Announce(MarketOffer offer, PlayerMobile player, bool unprompted)
+    private static void Announce(MarketOffer offer, PlayerMobile player, bool unprompted) =>
+        BotManager.Say(offer.Brain, OfferLine(offer, player, unprompted), player, holdReplies: false);
+
+    /// <summary>What the bot says for an offer: the count, the total gold and "(say deal)".</summary>
+    public static string OfferLine(MarketOffer offer, PlayerMobile player, bool unprompted)
     {
-        var name = MarketGoods.NameOf(offer.Type);
-        var what = offer.Quality == 2 ? $"exceptional {name}" : name;
+        var name = MarketGoods.Plural(MarketGoods.NameOf(offer.Type), offer.Amount);
+        var what = offer.Quality == 2 ? $"{offer.Amount} exceptional {name}" : $"{offer.Amount} {name}";
 
         if (offer.Side == MarketSide.BotBuys)
         {
-            BotManager.Say(offer.Brain, $"I'll give you {offer.Price} gold for {offer.Amount} {what}. Say yes to trade.", player, holdReplies: false);
+            return offer.Amount < offer.Requested
+                ? $"I only need {offer.Amount}. I'll pay {offer.Price} gold for {what} (say deal)."
+                : $"I'll pay {offer.Price} gold for {what} (say deal).";
         }
-        else if (unprompted)
+
+        if (unprompted)
         {
-            BotManager.Say(offer.Brain, $"{player.Name}, need {what}? {offer.Amount} for {offer.Price} gold. Say deal to trade.", player, holdReplies: false);
+            return $"{player.Name}, need {name}? {what} for {offer.Price} gold (say deal).";
         }
-        else
-        {
-            BotManager.Say(offer.Brain, $"I can sell you {offer.Amount} {what} for {offer.Price} gold. Say deal to trade.", player, holdReplies: false);
-        }
+
+        return offer.Amount < offer.Requested
+            ? $"I only have {offer.Amount}. {what} for {offer.Price} gold (say deal)."
+            : $"{what} for {offer.Price} gold (say deal).";
     }
+
+    /// <summary>What a bot says to a "deal" with no offer open: its offer ran out, or it made none.</summary>
+    public static string NoOfferLine(bool hadOffer) =>
+        hadOffer
+            ? "My offer ran out. Say wts or wtb again for a fresh one."
+            : "There's no deal on the table. Say wts or wtb with an amount first.";
 
     /// <summary>"yes", "deal", "ok", "sure", "yes deal", "deal!" - the whole line.</summary>
     public static bool IsYes(string text)
@@ -170,24 +190,34 @@ public static class MarketChat
         }
 
         rest = rest.TrimStart(':').Trim();
-        var space = rest.IndexOf(' ');
-        var first = space > 0 ? rest[..space] : rest;
 
-        // "-5", "5x", "1e3": a first word with a digit in it must be a plain amount.
-        if (first.IndexOfAnyInRange('0', '9') >= 0 && !IsDigits(first))
+        // The amount may come first ("wts 50 iron ingots") or last ("wts iron ingots 50"); any
+        // other word with a digit in it ("-5", "5x", a second number) makes the line not a trade.
+        var firstSpace = rest.IndexOf(' ');
+        var lastSpace = rest.LastIndexOf(' ');
+        var first = firstSpace > 0 ? rest[..firstSpace] : rest;
+        var last = lastSpace > 0 ? rest[(lastSpace + 1)..] : ReadOnlySpan<char>.Empty;
+        ReadOnlySpan<char> number = default;
+
+        if (firstSpace > 0 && IsDigits(first))
+        {
+            number = first;
+            rest = rest[(firstSpace + 1)..].Trim();
+        }
+        else if (lastSpace > 0 && IsDigits(last))
+        {
+            number = last;
+            rest = rest[..lastSpace].Trim();
+        }
+
+        if (rest.IndexOfAnyInRange('0', '9') >= 0)
         {
             return false;
         }
 
-
-        if (space > 0 && IsDigits(rest[..space]))
+        if (!number.IsEmpty && (!int.TryParse(number, out amount) || amount <= 0 || amount > MarketPrices.MaxAmount))
         {
-            if (!int.TryParse(rest[..space], out amount) || amount <= 0 || amount > MarketPrices.MaxAmount)
-            {
-                return false;
-            }
-
-            rest = rest[(space + 1)..].Trim();
+            return false;
         }
 
         return MarketGoods.TryFindType(rest.ToString(), out type);

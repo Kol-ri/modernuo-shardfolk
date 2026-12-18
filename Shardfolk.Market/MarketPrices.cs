@@ -150,6 +150,23 @@ public static class MarketPrices
         return true;
     }
 
+    /// <summary>
+    /// The smallest lot of <paramref name="type"/> that has a quote, for goods NPCs would pay
+    /// <paramref name="unitFloor"/> each for (0 = plain); 0 if no lot up to 1000 has one.
+    /// </summary>
+    public static int SmallestLot(Type type, long unitFloor)
+    {
+        for (var n = 1; n <= 1000; n++)
+        {
+            if (TryQuote(type, n, unitFloor * n, out _))
+            {
+                return n;
+            }
+        }
+
+        return 0;
+    }
+
     /// <summary>The golden rule for one finished deal: <paramref name="price"/> is strictly inside the bounds.</summary>
     public static bool IsInsideBounds(Type type, int amount, long price, long itemFloor) =>
         amount > 0 && TryGetBounds(type, out var floor, out var ceiling) &&

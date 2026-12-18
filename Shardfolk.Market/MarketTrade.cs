@@ -46,6 +46,9 @@ public sealed class MarketOffer
     public MarketSide Side { get; init; }
     public Type Type { get; init; }
     public int Amount { get; init; }
+    /// <summary>What the player asked for; more than <see cref="Amount"/> when the bot needs or has fewer.</summary>
+    public int Requested { get; init; }
+
     public long Price { get; init; }
     public int Hue { get; init; }
 
@@ -55,7 +58,7 @@ public sealed class MarketOffer
     /// <summary>The bot's goods for a BotSells offer (its own items, in its pack).</summary>
     public List<Item> Goods { get; init; }
 
-    public long ExpiresAt { get; init; }
+    public long ExpiresAt { get; internal set; }
 }
 
 public static class MarketTrade
@@ -191,9 +194,44 @@ public static class MarketTrade
 
     // ---- Offers -------------------------------------------------------------------
 
+    // A "yes" this soon after a bot answered a wts/wtb, with no offer open, gets told why.
+    private const int RecentMs = 2 * 60 * 1000;
+
+    private static readonly Dictionary<Serial, (BotBrain Brain, long At, bool HadOffer)> _recent = new();
+
+    private static void NoteContact(PlayerMobile player, BotBrain brain, bool hadOffer, long now) =>
+        _recent[player.Serial] = (brain, now, hadOffer);
+
+    /// <summary>
+    /// The bot that last answered this player's wts/wtb within 2 minutes, and whether that answer
+    /// was an offer (now lapsed or taken) or a refusal. False if none.
+    /// </summary>
+    public static bool TryGetRecent(Mobile player, out BotBrain brain, out bool hadOffer)
+    {
+        brain = null;
+        hadOffer = false;
+
+        if (!_recent.TryGetValue(player.Serial, out var r))
+        {
+            return false;
+        }
+
+        if (Core.TickCount - r.At >= RecentMs || r.Brain.Body is not { Deleted: false })
+        {
+            _recent.Remove(player.Serial);
+            return false;
+        }
+
+        brain = r.Brain;
+        hadOffer = r.HadOffer;
+        return true;
+    }
+
     /// <summary>
     /// Makes an offer from <paramref name="brain"/>'s bot to <paramref name="player"/>, or says why
-    /// not in <paramref name="refusal"/> (null = this bot has nothing to say about it).
+    /// not in <paramref name="refusal"/> (null = this bot has nothing to say about it). A bot that
+    /// needs, or has, fewer than <paramref name="amount"/> offers that many instead
+    /// (<see cref="MarketOffer.Requested"/> keeps what was asked).
     /// </summary>
     public static MarketOffer TryMakeOffer(BotBrain brain, PlayerMobile player, MarketSide side, Type type, int amount, out string refusal)
     {
@@ -207,95 +245,18 @@ public static class MarketTrade
             return null;
         }
 
-        if (amount <= 0 || amount > MarketPrices.MaxAmount)
+        var offer = side == MarketSide.BotBuys
+            ? BuyOffer(brain, bot, player, type, amount, now, out refusal)
+            : SellOffer(brain, bot, player, type, amount, now, out refusal);
+
+        if (offer == null)
         {
-            refusal = "That's not an amount I can deal in.";
+            if (refusal != null)
+            {
+                NoteContact(player, brain, false, now);
+            }
+
             return null;
-        }
-
-        var name = MarketGoods.NameOf(type);
-        MarketOffer offer;
-
-        if (side == MarketSide.BotBuys)
-        {
-            var wanted = MarketGoods.WantedAmount(brain, bot, type);
-
-            if (wanted <= 0)
-            {
-                return null;
-            }
-
-            if (!MarketGoods.Stacks(type) && amount != 1)
-            {
-                refusal = $"One {name} at a time, please.";
-                return null;
-            }
-
-            if (amount > wanted)
-            {
-                refusal = $"I only need {wanted} {name}.";
-                return null;
-            }
-
-            if (BlockedBuyBack(player, type, now))
-            {
-                refusal = $"You just bought {name} from one of us. Not buying it back today.";
-                return null;
-            }
-
-            if (!MarketPrices.TryQuote(type, amount, 0, out var quote))
-            {
-                refusal = amount == 1 && MarketGoods.Stacks(type) ? $"Too small a lot of {name} to price. Try more." : $"I can't price {name}.";
-                return null;
-            }
-
-            var price = quote.Bid;
-
-            if (price > int.MaxValue || !Affordable(brain, bot, price) || price > BudgetLeft(bot, true, now) ||
-                price > BudgetLeft(player, false, now) ||
-                brain.Profile.Job?.ToLowerInvariant() == "merchant" && price > brain.Profile.MaxPricePerItem)
-            {
-                refusal = $"I can't spend that on {name} right now.";
-                return null;
-            }
-
-            offer = new MarketOffer
-            {
-                Brain = brain, Bot = bot.Serial, Player = player.Serial, Side = side, Type = type, Amount = amount,
-                Price = price, Hue = 0, Quality = PlainQuality(type), ExpiresAt = now + OfferSeconds * 1000L
-            };
-        }
-        else
-        {
-            if (BlockedResale(brain, bot, type, amount))
-            {
-                return null;
-            }
-
-            if (!TryPickGoods(brain, bot, type, amount, out var goods, out var hue, out var quality, out var itemFloor))
-            {
-                return null;
-            }
-
-            if (!MarketPrices.TryQuote(type, amount, itemFloor, out var quote))
-            {
-                refusal = amount == 1 && MarketGoods.Stacks(type) ? $"Too small a lot of {name} to price. Try more." : $"I can't price my {name}.";
-                return null;
-            }
-
-            var price = quote.Ask;
-
-            if (price > int.MaxValue || price > BudgetLeft(bot, true, now) || price > BudgetLeft(player, false, now))
-            {
-                refusal = "That's more trading than I can do this hour.";
-                return null;
-            }
-
-            offer = new MarketOffer
-            {
-                Brain = brain, Bot = bot.Serial, Player = player.Serial, Side = side, Type = type, Amount = amount,
-                Price = price, Hue = hue, Quality = quality, Goods = goods, ExpiresAt = now + OfferSeconds * 1000L
-            };
         }
 
         if (_offersByPlayer.TryGetValue(player.Serial, out var old))
@@ -305,7 +266,171 @@ public static class MarketTrade
 
         _offersByPlayer[player.Serial] = offer;
         _offersByBot[bot.Serial] = offer;
+        NoteContact(player, brain, true, now);
         return offer;
+    }
+
+    private static MarketOffer BuyOffer(BotBrain brain, PlayerMobile bot, PlayerMobile player, Type type, int amount, long now, out string refusal)
+    {
+        refusal = null;
+        var name = MarketGoods.NameOf(type);
+        var wanted = MarketGoods.WantedAmount(brain, bot, type);
+
+        if (wanted <= 0)
+        {
+            return null;
+        }
+
+        if (amount <= 0 || amount > MarketPrices.MaxAmount)
+        {
+            refusal = "That's not an amount I can deal in.";
+            return null;
+        }
+
+        if (!MarketGoods.Stacks(type) && amount != 1)
+        {
+            refusal = $"One {name} at a time, please.";
+            return null;
+        }
+
+        if (BlockedBuyBack(player, type, now))
+        {
+            refusal = $"You just bought {name} from one of us. Not buying it back today.";
+            return null;
+        }
+
+        var take = Math.Min(amount, wanted);
+
+        if (!MarketPrices.TryQuote(type, take, 0, out var quote))
+        {
+            refusal = TooSmall(type, take, 0, take < amount ? wanted : MarketPrices.MaxAmount, take < amount);
+            return null;
+        }
+
+        var price = quote.Bid;
+
+        if (price > int.MaxValue || !Affordable(brain, bot, price) || price > BudgetLeft(bot, true, now) ||
+            price > BudgetLeft(player, false, now) ||
+            brain.Profile.Job?.ToLowerInvariant() == "merchant" && price > brain.Profile.MaxPricePerItem)
+        {
+            refusal = $"I can't spend {price} gold on {take} {MarketGoods.Plural(name, take)} right now.";
+            return null;
+        }
+
+        return new MarketOffer
+        {
+            Brain = brain, Bot = bot.Serial, Player = player.Serial, Side = MarketSide.BotBuys, Type = type, Amount = take,
+            Requested = amount, Price = price, Hue = 0, Quality = PlainQuality(type), ExpiresAt = now + OfferSeconds * 1000L
+        };
+    }
+
+    private static MarketOffer SellOffer(BotBrain brain, PlayerMobile bot, PlayerMobile player, Type type, int amount, long now, out string refusal)
+    {
+        refusal = null;
+        var name = MarketGoods.NameOf(type);
+        var available = Available(brain, bot, type);
+
+        if (available <= 0)
+        {
+            return null;
+        }
+
+        if (amount <= 0 || amount > MarketPrices.MaxAmount)
+        {
+            refusal = "That's not an amount I can deal in.";
+            return null;
+        }
+
+        if (!MarketGoods.Stacks(type) && amount != 1)
+        {
+            refusal = $"One {name} at a time, please.";
+            return null;
+        }
+
+        var take = Math.Min(amount, available);
+
+        if (!TryPickGoods(brain, bot, type, take, out var goods, out var hue, out var quality, out var itemFloor))
+        {
+            return null;
+        }
+
+        if (!MarketPrices.TryQuote(type, take, itemFloor, out var quote))
+        {
+            refusal = TooSmall(type, take, itemFloor / take, available, take < amount);
+            return null;
+        }
+
+        var price = quote.Ask;
+
+        if (price > int.MaxValue || price > BudgetLeft(bot, true, now) || price > BudgetLeft(player, false, now))
+        {
+            refusal = $"{take} {MarketGoods.Plural(name, take)} would be {price} gold, more trading than I can do this hour.";
+            return null;
+        }
+
+        return new MarketOffer
+        {
+            Brain = brain, Bot = bot.Serial, Player = player.Serial, Side = MarketSide.BotSells, Type = type, Amount = take,
+            Requested = amount, Price = price, Hue = hue, Quality = quality, Goods = goods, ExpiresAt = now + OfferSeconds * 1000L
+        };
+    }
+
+    // How many of its own goods of this type (one hue) the bot can sell now; a merchant no more
+    // stacking goods than it bought.
+    private static int Available(BotBrain brain, PlayerMobile bot, Type type)
+    {
+        var own = MarketGoods.OwnGoodsOf(brain, bot, type);
+
+        if (own.Count == 0)
+        {
+            return 0;
+        }
+
+        if (!MarketGoods.Stacks(type))
+        {
+            return 1;
+        }
+
+        long total = 0;
+
+        foreach (var item in own)
+        {
+            if (item.Hue == own[0].Hue)
+            {
+                total += item.Amount;
+            }
+        }
+
+        if (brain.Profile.Job?.ToLowerInvariant() == "merchant")
+        {
+            total = Math.Min(total, MarketGoods.BoughtUnits(bot, type));
+        }
+
+        return (int)Math.Min(total, MarketPrices.MaxAmount);
+    }
+
+    /// <summary>
+    /// Why a lot of <paramref name="amount"/> cannot be priced: the real reason, with the smallest
+    /// lot that can be, if it is within <paramref name="most"/> (what the bot needs or has).
+    /// </summary>
+    internal static string TooSmall(Type type, int amount, long unitFloor, int most, bool cutDown)
+    {
+        var name = MarketGoods.NameOf(type);
+        var plural = MarketGoods.Plural(name, amount);
+        var min = MarketPrices.SmallestLot(type, unitFloor);
+        var only = cutDown ? $"I could only do {amount}, but " : "";
+
+        if (min <= 0)
+        {
+            return $"I can't price {name}: NPC shops pay as much as they charge for it.";
+        }
+
+        if (min > most)
+        {
+            return $"{only}{amount} {plural} is too small a lot to price between NPC prices; it takes {min} or more.";
+        }
+
+        return $"{only}{amount} {plural} is too small a lot to price between NPC prices. Make it {min} or more.";
     }
 
     // A merchant sells no more stacking goods than it bought.
@@ -396,6 +521,7 @@ public static class MarketTrade
     public static void Accept(PlayerMobile player, MarketOffer offer)
     {
         DropOffer(offer);
+        _recent.Remove(player.Serial);
 
         var brain = offer.Brain;
         var bot = brain?.Body;
@@ -416,6 +542,7 @@ public static class MarketTrade
         if (!bot.InRange(player.Location, OpenRange))
         {
             Fail("Come a little closer and say yes again.");
+            NoteContact(player, brain, true, Core.TickCount);
             _offersByPlayer[player.Serial] = offer;
             _offersByBot[bot.Serial] = offer;
             return;
@@ -992,6 +1119,7 @@ public static class MarketTrade
         _playerBudgets.Clear();
         _boughtFromBots.Clear();
         _swept.Clear();
+        _recent.Clear();
         _watch.Cancel();
         Completed = 0;
         CompletedGold = 0;
