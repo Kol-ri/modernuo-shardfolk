@@ -143,7 +143,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 
 | Key | Default | Meaning |
 |---|---|---|
-| `dailyRhythm` | `false` | Bots log out and in over the day (see [Daily rhythm](daily-life.md#daily-rhythm)). Turning it off (and restarting) brings every logged-out bot back over a few minutes. |
+| `dailyRhythm` | `false` | Bots log out and in over the day (see [Daily rhythm](daily-life.md#daily-rhythm)). Turning it off brings every logged-out bot back over a few minutes. `[BotRhythm on\|off` overrides it until restart. |
 | `rhythmPeakPercent` | `75` | Share of each home facet's bots online at `rhythmPeakHour`. |
 | `rhythmPeakHour` | `20` | Hour (0-23) with the most bots online. |
 | `rhythmLowPercent` | `25` | Share of each home facet's bots online at `rhythmLowHour`. |

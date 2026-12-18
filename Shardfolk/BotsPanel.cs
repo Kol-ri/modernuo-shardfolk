@@ -229,6 +229,7 @@ public sealed class BotsPanel : DynamicGump
     private const int LlmTest = 80;
     private const int UninstallSurvey = 81;
     private const int UninstallStart = 82;
+    private const int RhythmToggle = 83;
     private const int BotRowBase = 100; // + row * 4 + (0 open, 1 go, 2 watch, 3 delete)
     private const int WpRowBase = 200;  // + row
     private const int WpGoBase = 220;   // + row
@@ -1242,24 +1243,31 @@ public sealed class BotsPanel : DynamicGump
             b.AddLabel(X0 + 80, 162, GreenHue, "Status: On (until restart)");
         }
 
-        var map = _owner.Map;
-        b.AddLabel(X0, 210, LabelHue, $"Your facet: {map}");
-        Button(ref b, X0, 232, FacetDelete, "Delete every bot on my facet");
+        Button(ref b, X0, 208, RhythmToggle, "Daily rhythm");
+        var (online, offline) = BotRhythm.Totals();
+        b.AddLabel(
+            X0 + 125, 210, BotConfig.DailyRhythm ? GreenHue : LabelHue,
+            $"Status: {(BotConfig.DailyRhythm ? "On" : "Off")} (until restart); {online} online, {offline} offline"
+        );
+        b.AddLabel(X0 + 33, 228, LabelHue, $"shardfolk.dailyRhythm in modernuo.json ({(BotConfig.DailyRhythmSetting ? "on" : "off")}) sets it for good.");
 
-        Label(ref b, X0, 272, "Facet to retire or reset:");
-        FacetPicker(ref b, 295);
-        Button(ref b, X0, 360, FacetRetire, "Retire");
-        Button(ref b, X0 + 130, 360, FacetResetPreview, "Reset: preview");
-        Button(ref b, X0 + 300, 360, FacetReset, "Reset");
-        Label(ref b, X0, 392, "Retire: deletes the facet's bots, waypoints and spawn points.");
-        Label(ref b, X0, 410, "Reset: rebuilds waypoints and spawn points of a replaced map; bots are kept.");
+        Button(ref b, X0, 254, FacetDelete, "Delete every bot on my facet");
+        b.AddLabel(X0 + 250, 256, LabelHue, $"Your facet: {_owner.Map}");
+
+        Label(ref b, X0, 284, "Facet to retire or reset:");
+        FacetPicker(ref b, 306);
+        Button(ref b, X0, 358, FacetRetire, "Retire");
+        Button(ref b, X0 + 130, 358, FacetResetPreview, "Reset: preview");
+        Button(ref b, X0 + 300, 358, FacetReset, "Reset");
+        Label(ref b, X0, 390, "Retire: deletes the facet's bots, waypoints and spawn points.");
+        Label(ref b, X0, 408, "Reset: rebuilds waypoints and spawn points of a replaced map; bots are kept.");
 
         BuildUninstallSection(ref b);
     }
 
-    // Uninstall: survey lines (2 summary lines, then at most 2 for house owners) end at y 556,
+    // Uninstall: survey lines (2 summary lines, then at most 2 for house owners) end at y 554,
     // inside the content box (bottom at Height - 10).
-    private const int UninstallY = 434;
+    private const int UninstallY = 432;
     private const int UninstallOwnerLines = 2;
     private const int UninstallFacetsShown = 6;
 
@@ -2113,6 +2121,11 @@ public sealed class BotsPanel : DynamicGump
             case LlmToggle when admin:
                 {
                     Run(from, BotConfig.LlmEnabled ? "BotLlm off" : "BotLlm on");
+                    return true;
+                }
+            case RhythmToggle when admin:
+                {
+                    Run(from, BotConfig.DailyRhythm ? "BotRhythm off" : "BotRhythm on");
                     return true;
                 }
             case FacetDelete when admin:

@@ -11,6 +11,12 @@ the same times. Every 15 seconds the least keen online bots are asked to log out
 offline bots to log in, at most 1 per 400 bots of a facet at a time, so changes and the catch-up
 after a `pauseWhenEmpty` pause are spread out.
 
+`[BotRhythm on|off` (Administrator; also the **Daily rhythm** button on the `[Bots` panel's Admin
+page) switches the rhythm until restart. Switched on, the curve takes over at once, with the same
+per-tick cap, so bots log out a few at a time. Switched off (or with `dailyRhythm` off), every
+logged-out bot comes back over about 3 minutes, and a bot asked to log out stays; each switch
+starts that count afresh.
+
 A bot asked to log out finishes its current step first, and never leaves while fighting, fleeing,
 hunting or looting, while an add-on controls it (a party companion), or inside a dungeon while a
 player can see it. Unwatched, it leaves on the spot. Watched, it first walks to its own house, else

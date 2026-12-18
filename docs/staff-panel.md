@@ -134,6 +134,12 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
   reply time, or the error, at the top of the panel. An Administrator's Test uses the saved
   settings. After a save, the panel and your journal show the backup's full path, and the
   console logs it. **Back**, at the bottom of the page, returns to the Admin page.
+- **Daily rhythm** + **Status**: the button runs `[BotRhythm off` when the
+  [daily rhythm](daily-life.md#daily-rhythm) is on and `[BotRhythm on` when it is off. The status
+  shows on or off (until restart) and the bots online and offline. The switch is not saved: a
+  restart goes back to `shardfolk.dailyRhythm` in `modernuo.json`, which sets it for good (the
+  line under the button shows its value). Turned on, bots log out by the curve at the usual
+  per-tick cap; turned off, the logged-out bots come back over about 3 minutes.
 - **Delete every bot on my facet**: `[BotDeleteFacet confirm` (asks first, with the count of
   active and dormant bots; nothing is deleted if you change facet before answering).
 - **Facet buttons + Retire**: `[BotRetireFacet <facet>` (asks first, with the bot, waypoint and

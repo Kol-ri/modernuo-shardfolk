@@ -114,6 +114,9 @@ internal static class BotsPanelHelp
         "saving (a throw-away client; nothing is saved or applied); OK with the reply time, or the error, shows at " +
         "the top. Administrators test the saved settings. <B>Save</B> shows the backup's full path. <B>Back</B>, at " +
         "the bottom, returns to the Admin page.<BR>" +
+        "<B>Daily rhythm</B> [BotRhythm on|off]: turns the daily rhythm on or off until restart. On: bots log out " +
+        "by the curve, a few at a time. Off: the logged-out bots come back over about 3 minutes. " +
+        "shardfolk.dailyRhythm in modernuo.json sets it for good.<BR>" +
         "<B>Delete every bot on my facet</B> [BotDeleteFacet confirm]: active and dormant (asks first, with the " +
         "count; nothing happens if you change facet meanwhile).<BR>" +
         "<B>Facet + Retire</B> [BotRetireFacet]: deletes the facet's bots, waypoints and spawn points (asks first, " +
