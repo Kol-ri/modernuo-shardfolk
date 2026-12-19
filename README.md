@@ -51,8 +51,8 @@ dotnet build Projects/Application/Application.csproj -c Release
 cd Distribution && dotnet ModernUO.dll
 ```
 
-The log shows `Shardfolk X.Y.Z loaded`, `Shardfolk: add-on Shardfolk.Parties loaded` and
-`Shardfolk: add-on Shardfolk.Social loaded`.
+The log shows `Shardfolk X.Y.Z loaded`, `Shardfolk: add-on Shardfolk.Parties loaded`,
+`Shardfolk: add-on Shardfolk.Social loaded` and `Shardfolk: add-on Shardfolk.Market loaded`.
 Then, in game with an Owner account (the one ModernUO offers to create at first start):
 
 1. **A new ModernUO world is empty**: no NPCs, no forges. Bots find their towns, vendors,
@@ -98,6 +98,7 @@ covers each step in more detail.
 | [ModernUO patches](patches/README.md) | The bot death patch and the party invite patch |
 | [Shardfolk.Parties](Shardfolk.Parties/README.md) | Bot companions in player parties, orders, danger, growth, settings |
 | [Shardfolk.Social](Shardfolk.Social/README.md) | Bot memory of players, bot chatter, storage, settings |
+| [Shardfolk.Market](Shardfolk.Market/README.md) | Market prices, wts/wtb trades with bots, bot shops, settings, commands |
 
 ## Versions and branches
 

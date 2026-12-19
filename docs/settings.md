@@ -137,7 +137,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `chatFollowUpSeconds` | `30` | A player who speaks again within this long without naming a bot is answered by the bot that answered them last, if it can still hear them. See [Chat](chat-and-llm.md#chat). |
 | `chatAmbientCooldownSeconds` | `20` | After a bot answers a line from a player that named no bot and followed no conversation, no bot answers such a line from that player for this long. |
 | `typingMsPerChar` | `60` | Fake typing delay. |
-| `maxMemoryNotes` | `12` | Remembered events per bot. |
+| `maxMemoryNotes` | `12` | Remembered events per bot. The same note again moves to the newest place instead of being added twice. |
 
 ### [Daily rhythm](daily-life.md#daily-rhythm)
 

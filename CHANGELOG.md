@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fixed: a bot's memory no longer fills with the same note (such as "Talked with Lacey." repeated): a repeated note moves to the newest place, and repeats saved before are merged once at start-up. Docs: the README lists the Shardfolk.Market page; settings and chat pages describe the memory rule.
+
 ## v2.9.0 (2026-12-19)
 
 - New `[BotRhythm [on|off]` (Administrator) and a **Daily rhythm** button + status line on the `[Bots` panel's Admin page, under the LLM rows: switch the daily rhythm on or off until restart, like `[BotLlm` (`shardfolk.dailyRhythm` still sets it for good and is what a restart goes back to); with no argument the command shows the state, the `shardfolk.dailyRhythm` value and the online/offline counts. Each switch is logged with who made it. Switched on, bots log out by the curve at the usual per-tick cap and a bring-back in progress ends; switched off, the logged-out bots come back over about 3 minutes, counted afresh. The Admin page's rows below moved down a little (your facet now shows beside its Delete button).

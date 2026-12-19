@@ -236,9 +236,27 @@ public static class BotManager
         CountPlayers();
         Timer.StartTimer(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), CountPlayers);
 
+        var mergedNotes = 0;
+        var mergedBots = 0;
+
         foreach (var loaded in BotProfileStore.Load())
         {
             AddProfile(loaded);
+
+            // Profiles saved before Remember deduplicated can hold the same note many times.
+            var merged = loaded.MergeRepeatedMemory();
+
+            if (merged > 0)
+            {
+                mergedNotes += merged;
+                mergedBots++;
+            }
+        }
+
+        if (mergedNotes > 0)
+        {
+            logger.Information("Shardfolk: merged {Notes} repeated memory notes in {Bots} bots", mergedNotes, mergedBots);
+            SaveProfiles();
         }
 
         // No bots.json and no .bak, yet bot bodies stand in the world: the file was lost, not

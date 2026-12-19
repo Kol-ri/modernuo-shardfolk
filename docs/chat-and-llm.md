@@ -25,7 +25,9 @@ The LLM's system prompt puts the stable parts first, so the LLM server can reuse
 `llmWorldNote`, the reply rules, the bot's persona and trade; then one line of context (time of day
 on the `rhythmTimeZone` clock, region and nearest named waypoint, what it is doing, one thing it
 sells and one it wants, its latest death) and its memory notes ("Talked with X." notes merged into
-one list; `bots.json` is unchanged), then any add-on's line about the speaker (`Shardfolk.Social`).
+one list; `bots.json` is unchanged; a bot's memory keeps each note once, a repeat moving to the newest
+place, and repeats saved by an earlier version are merged once at start-up), then any add-on's line about the
+speaker (`Shardfolk.Social`).
 The whole prompt stays under about 350 tokens (1,400 characters), dropping the add-on lines first
 (piece by piece), then the oldest memory notes. The last `llmHistoryLines` exchanges with the
 same speaker go along as chat messages, where-answers included. `[BotStats` shows the average
