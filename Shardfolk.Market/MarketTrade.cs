@@ -660,6 +660,20 @@ public static class MarketTrade
                 stake.Add(new Gold(stack));
                 left -= stack;
             }
+
+            // A cancelled trade returns the stake through AddToBackpack, which drops what the pack
+            // cannot hold at the bot's feet: part of it came from the bank, so it must fit first.
+            if (!StakeFitsBack(bot, stake))
+            {
+                foreach (var pile in stake)
+                {
+                    pile.Delete();
+                }
+
+                Banker.Deposit(bot, (int)offer.Price);
+                Fail("My pack is too heavy to trade right now.");
+                return;
+            }
         }
 
         var trade = new SecureTrade(player, bot);
@@ -1174,6 +1188,33 @@ public static class MarketTrade
     }
 
     // A stack in the pack this item would be added to (same kind, room left in it).
+    /// <summary>True if the bot's pack could take every pile of its stake back (weight and item slots).</summary>
+    private static bool StakeFitsBack(PlayerMobile bot, List<Item> stake)
+    {
+        var pack = bot.Backpack;
+
+        if (pack == null)
+        {
+            return false;
+        }
+
+        int items = 0, weight = 0;
+        var joins = JoinsAStack(pack, stake[0]);
+
+        foreach (var pile in stake)
+        {
+            if (!pack.CheckHold(bot, pile, false, !joins, items, weight))
+            {
+                return false;
+            }
+
+            items += joins ? 0 : 1;
+            weight += pile.PileWeight;
+        }
+
+        return true;
+    }
+
     private static bool JoinsAStack(Container pack, Item item)
     {
         foreach (var other in pack.Items)
