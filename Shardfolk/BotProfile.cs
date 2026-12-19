@@ -243,7 +243,7 @@ public class BotProfile
 }
 
 /// <summary>
-/// Reads and writes bots.json. Load and SaveAtShutdown run on the game thread. At a world
+/// Reads and writes bots.json. Load runs on the game thread. At a world
 /// save, Serialize, WriteFile and WriteSnapshot run on the world-save writer thread, on
 /// profile copies the loop made (BotProfile.CopyForSave).
 ///
@@ -342,23 +342,8 @@ public static class BotProfileStore
     }
 
     /// <summary>
-    /// Writes bots.json at shutdown. Core has already waited for the world-save writer, but
-    /// WorldState can still read WritingSave because the loop never ran FinishWorldSave.
-    /// </summary>
-    public static void SaveAtShutdown(List<BotProfile> profiles)
-    {
-        if (ReadOnly)
-        {
-            return;
-        }
-
-        WriteFile(Serialize(profiles));
-    }
-
-    /// <summary>
     /// Writes <paramref name="json"/> as bots.json (tmp, flush, swap, previous kept as .bak).
-    /// Called on the world-save writer thread, or on the game thread at shutdown once Core has
-    /// waited for that writer; touches files only. False if nothing was written.
+    /// Called on the world-save writer thread; touches files only. False if nothing was written.
     /// </summary>
     public static bool WriteFile(string json) => !ReadOnly && BotSaveWriter.WriteAtomic(FilePath, json);
 

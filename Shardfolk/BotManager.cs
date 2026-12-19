@@ -1439,12 +1439,6 @@ public static class BotManager
     /// <summary>When the profiles were first marked changed since the last bots.json write; null if not.</summary>
     internal static DateTime? ProfilesDirtySince { get; private set; }
 
-    internal static void SaveProfilesAtShutdown()
-    {
-        BotProfileStore.SaveAtShutdown(Profiles);
-        ProfilesDirtySince = null;
-    }
-
     /// <summary>
     /// Copies every profile into <paramref name="copies"/> for a world-save write (fields and
     /// lists, no JSON), so the writer thread never reads a profile the loop is changing.

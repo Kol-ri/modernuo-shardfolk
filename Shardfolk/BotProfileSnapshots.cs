@@ -1,10 +1,12 @@
 // =====================================================================================
 //  Shardfolk / BotProfileSnapshots.cs
 //
-//  Saves the bot profiles with every world save and at shutdown. That is the only time
-//  bots.json is written: profiles change all the time (memory notes, homes, new and deleted
-//  bots), and writing them in step with the world file that holds the bodies keeps the two
-//  matching after a crash.
+//  Saves the bot profiles with every world save. That is the only time bots.json is written:
+//  profiles change all the time (memory notes, homes, new and deleted bots), and writing them
+//  in step with the world file that holds the bodies keeps the two matching after a crash or
+//  a stop. Not at shutdown: ModernUO does not save the world then, so a profile deleted since
+//  the last save would be gone from bots.json while its body came back with the world (an
+//  orphan), and a stop that does save the world already wrote bots.json with that save.
 //
 //  With each world save, bots.json is rewritten and, if shardfolk.profileBackups (default
 //  20) is above 0, a copy goes to Backups/Shardfolk/bots-<save time>.json, the newest that
@@ -141,13 +143,8 @@ public sealed class BotProfileSnapshots : BotSaveJob
         BotStats.RecordSave(new BotStats.SaveTime(pending.At, pending.Count, pending.LoopMs, writerMs, written));
     }
 
+    /// <summary>Nothing: bots.json holds the profiles of the last world save, like the bodies (see the file header).</summary>
     public override void WriteAtShutdown()
     {
-        if (BotProfileStore.ReadOnly || !BotManager.ProfilesLoaded)
-        {
-            return;
-        }
-
-        BotManager.SaveProfilesAtShutdown();
     }
 }

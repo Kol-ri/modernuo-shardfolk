@@ -4,7 +4,7 @@ Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
 
 | File | Holds | Written by |
 |---|---|---|
-| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, with every world save and at shutdown, in step with the bodies (safely, with `bots.json.bak`; see [Keeping bots.json safe](#keeping-botsjson-safe)) |
+| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, with every world save and only then, in step with the bodies (safely, with `bots.json.bak`; see [Keeping bots.json safe](#keeping-botsjson-safe)) |
 | `spawnpoints.json` | Where new bots may appear | `[BotAddSpawn`, `[BotAddTownSpawns`, `[BotResetFacet`, `[BotRetireFacet` |
 | `waypoints.json` | Places bots go to work | `[BotAddWaypoint`, `[BotAutoWaypoints`, `[BotCheckWaypoints fix`, ... |
 | `roads-<facet>.bin` | A facet's road graph (see [Road graph](walking.md#road-graph)) | `[BotRoads build` |
@@ -44,13 +44,18 @@ them, for example:
 without a save brings back bodies and profiles together. They still drift apart if one is
 restored without the other (a world save from one time with a `bots.json` from another), or
 if the server dies in the moment between writing the world save and writing `bots.json`.
+Before 2.9.0, `bots.json` was also written at shutdown: bots deleted after the last world
+save (`[BotDelete`, `[BotDeleteFacet`) and then a stop without a save left their bodies as
+orphans.
 Start-up logs every orphan it finds, and
 deletes them if `shardfolk.removeOrphans` is on; `[BotOrphans` lists them and
-`[BotOrphans delete` removes them by hand. An orphan is a `PlayerMobile` with no account and
+`[BotOrphans delete` removes them by hand, those logged out on the internal map too. An orphan is a `PlayerMobile` with no account and
 no `Player` flag that is not in `bots.json`, so a real player's character can never be one.
 Nothing is deleted if `bots.json` was not loaded, has no profiles, or there are at least as
-many orphans as bots (that means a broken or replaced `bots.json`), and an orphan that owns
-a house is always kept (deleting it would leave the house without an owner). A deletion,
+many orphans as bots (that means a broken or replaced `bots.json`). An Administrator who knows
+`bots.json` is right passes the last two checks with `[BotOrphans delete force` (or the staff
+panel's confirm, which shows the count and facets first); it never passes the first, and the
+log records who did it. An orphan that owns a house is always kept (deleting it would leave the house without an owner). A deletion,
 like any change, only lasts once the world has been saved.
 
 ## Keeping bots.json safe
@@ -67,8 +72,8 @@ like any change, only lasts once the world has been saved.
   `shardfolk.profileBackups` (default 20). On the game loop the profiles are only copied;
   the JSON is made and both files are written after the save, off the loop. Creating,
   deleting or moving bots does not write `bots.json` at once: it waits for the next world
-  save, like the bodies, so after a crash profiles and bodies still match. A normal
-  shutdown writes `bots.json` once more. `[BotStats` shows the last writes and their times.
+  save, like the bodies, so after a crash or a stop without a save (ModernUO saves no world
+  at shutdown) profiles and bodies still match. `[BotStats` shows the last writes and their times.
 - **Falling back.** If `bots.json` cannot be read at start-up, it is copied to
   `bots.json.broken-<date-time>`, `bots.json.bak` is loaded instead and put back as
   `bots.json`, and a warning is logged.

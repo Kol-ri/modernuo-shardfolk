@@ -128,7 +128,7 @@ list) and run `[BotDeleteFacet confirm`, which deletes
 every bot on the facet you stand on, active or idle. Then run `[BotOrphans`: it should list
 nothing. If it lists bodies, go to each location it gives and remove the body with
 ModernUO's `[Delete` command (`[BotOrphans delete` refuses once no bots are left, as a
-guard against a lost `bots.json`). Deleting a bot that owns a house leaves the house
+guard against a lost `bots.json`; from 2.9.0, `[BotOrphans delete force` deletes them). Deleting a bot that owns a house leaves the house
 without an owner. Then `[save`, and set `shardfolk.enabled` to `false` by hand.
 
 If no bots were deleted before the module was removed, the bodies are still in the save.
