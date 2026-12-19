@@ -27,6 +27,9 @@ public static class MarketVoice
     /// <inheritdoc cref="LastSaid"/>
     internal static string LastSource { get; private set; }
 
+    /// <summary>Tests: when set, every market line said is added to it, in order.</summary>
+    internal static List<string> SaidLog;
+
     /// <summary>The LLM request: (brain, listener, situation, meaning, onReply(line, outcome, raw)). Tests replace it.</summary>
     internal static Action<BotBrain, Mobile, string, string, Action<string, string, string>> Ask = DefaultAsk;
 
@@ -79,7 +82,7 @@ public static class MarketVoice
     /// <summary>
     /// Null if <paramref name="phrased"/> may stand for <paramref name="plain"/>: the same numbers,
     /// none missing and none added, and, if given, the item's word. Else why not: "missing count",
-    /// "missing gold", "missing number N", "extra number N", "missing item", "empty", "too long".
+    /// "missing gold", "missing number N", "extra number N", "missing item", "empty", "too long", "meta text".
     /// </summary>
     public static string Check(string plain, string phrased, string mustName, long count = -1, long gold = -1)
     {
@@ -91,6 +94,11 @@ public static class MarketVoice
         if (phrased.Length > 160)
         {
             return "too long";
+        }
+
+        if (BotLlm.IsMetaText(phrased))
+        {
+            return "meta text";
         }
 
         var got = Numbers(phrased);
@@ -253,6 +261,7 @@ public static class MarketVoice
     {
         LastSaid = line;
         LastSource = "plain";
+        SaidLog?.Add(line);
 
         if (MarketConfig.Log)
         {
@@ -266,6 +275,7 @@ public static class MarketVoice
     {
         LastSaid = null;
         LastSource = null;
+        SaidLog = null;
         Ask = DefaultAsk;
         LlmBusy = () => BotLlm.ForegroundFull;
     }
@@ -345,6 +355,7 @@ public static class MarketVoice
 
             LastSaid = line;
             LastSource = source;
+            SaidLog?.Add(line);
 
             if (MarketConfig.Log)
             {

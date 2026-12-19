@@ -12,6 +12,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
 using Server.Multis;
@@ -30,6 +32,9 @@ public static class MarketShops
 
     // Wages kept on the vendor, in days of its current charge.
     private const int WageDays = 3;
+
+    // Bank gold a bot needs to open a shop: 3 days of the smallest vendor charge (60 gp a day).
+    internal const int NewShopBankGold = 180;
 
     // Bot serial -> its vendor's serial.
     private static readonly Dictionary<uint, uint> _shops = new();
@@ -87,8 +92,10 @@ public static class MarketShops
             return;
         }
 
-        // Only an existing shop is tended without goods to put out; a new one waits for goods.
-        if (FindShop(bot, house) == null && (ShopsOn(house.Map) >= MarketConfig.ShopsPerFacet || MarketGoods.AllOwnGoods(brain, bot).Count == 0))
+        // Only an existing shop (or stock left in the moving crate by a vendor that quit) is tended
+        // without goods to put out; a new one waits for goods.
+        if (FindShop(bot, house) == null && !HasCrateGoods(house) &&
+            (ShopsOn(house.Map) >= MarketConfig.ShopsPerFacet || MarketGoods.AllOwnGoods(brain, bot).Count == 0))
         {
             _nextTend[bot.Serial] = now + TendEveryMs;
             return;
@@ -130,41 +137,66 @@ public static class MarketShops
         return null;
     }
 
-    /// <summary>At home: place the vendor if there is none, pay wages, collect, note sales, restock.</summary>
-    public static void Tend(BotBrain brain, PlayerMobile bot)
+    /// <summary>
+    /// At home: place the vendor if there is none, pay wages, collect, note sales, restock. Returns
+    /// what it did (also logged), or null if it could not tend.
+    /// </summary>
+    public static string Tend(BotBrain brain, PlayerMobile bot)
     {
         if (!MarketConfig.BotShops || bot.Deleted || !bot.Alive || MarketTrade.IsBusy(bot))
         {
-            return;
+            return null;
         }
 
         var house = HouseOf(bot);
 
         if (house == null || !house.Region.Contains(bot.Location) && bot.GetDistanceToSqrt(house.Sign?.Location ?? house.BanLocation) > 4)
         {
-            return;
+            return null;
         }
 
-        var vendor = FindShop(bot, house) ?? PlaceShop(brain, bot, house);
+        var vendor = FindShop(bot, house);
+        string recovered = null;
+
+        if (vendor == null && HasCrateGoods(house))
+        {
+            // Its vendor quit unpaid: the stock and gold went to the house's moving crate.
+            recovered = RecoverFromCrate(bot, house);
+            _shops.Remove(bot.Serial.Value);
+            MarketPrices.Dirty = true;
+            logger.Information("Shardfolk.Market: {Bot}'s vendor had quit unpaid; {Recovered}", bot.Name, recovered);
+        }
+
+        vendor ??= PlaceShop(brain, bot, house);
 
         if (vendor == null)
         {
-            return;
+            return recovered;
         }
 
         _shops[bot.Serial.Value] = vendor.Serial.Value;
         MarketPrices.Dirty = true;
 
-        NoteSales(bot, vendor);
-        PayAndCollect(bot, vendor);
-        Restock(brain, bot, vendor);
+        var (sold, soldGold) = NoteSales(bot, vendor);
+        var (paid, banked) = PayAndCollect(bot, vendor);
+        var listed = Restock(brain, bot, vendor);
         Remember(vendor);
+
+        var report =
+            $"{sold} listing(s) sold since the last visit ({soldGold} gp), paid {paid} gp wages, banked {banked} gp takings, " +
+            $"{listed} listed; the vendor holds {vendor.HoldGold} gp and charges {Charge(vendor)} gp a day";
+
+        logger.Information("Shardfolk.Market: {Bot} tended its shop at {Spot} on {Map}: {Report}", bot.Name, vendor.Location, vendor.Map, report);
+        return report;
     }
+
+    private static int Charge(PlayerVendor vendor) => BaseHouse.NewVendorSystem ? vendor.ChargePerRealWorldDay : vendor.ChargePerDay;
 
     private static PlayerVendor PlaceShop(BotBrain brain, PlayerMobile bot, BaseHouse house)
     {
+        // A bot that could not pay wages for a while opens no shop: it would only quit again.
         if (ShopsOn(house.Map) >= MarketConfig.ShopsPerFacet || MarketGoods.AllOwnGoods(brain, bot).Count == 0 ||
-            !house.CanPlaceNewVendor() || !TryFindSpot(house, out var spot))
+            Banker.GetBalance(bot) < NewShopBankGold || !house.CanPlaceNewVendor() || !TryFindSpot(house, out var spot))
         {
             return null;
         }
@@ -218,12 +250,16 @@ public static class MarketShops
         return false;
     }
 
-    private static void NoteSales(PlayerMobile bot, PlayerVendor vendor)
+    // Listings gone since the last visit, and their gold.
+    private static (int Sold, long Gold) NoteSales(PlayerMobile bot, PlayerVendor vendor)
     {
         if (!_listed.TryGetValue(vendor.Serial.Value, out var listed))
         {
-            return;
+            return (0, 0);
         }
+
+        var sold = 0;
+        long gold = 0;
 
         foreach (var (serial, (type, amount, price)) in listed)
         {
@@ -234,10 +270,15 @@ public static class MarketShops
 
             // Gone from the vendor: bought by a player (a bot never buys from its own shop).
             MarketPrices.Record(type, amount, false, price);
+            sold++;
+            gold += price;
         }
+
+        return (sold, gold);
     }
 
-    private static void PayAndCollect(PlayerMobile bot, PlayerVendor vendor)
+    // Wages paid into the vendor, and takings banked.
+    private static (long Paid, long Banked) PayAndCollect(PlayerMobile bot, PlayerVendor vendor)
     {
         var newSystem = BaseHouse.NewVendorSystem;
         var wages = (long)(newSystem ? vendor.ChargePerRealWorldDay : vendor.ChargePerDay) * WageDays;
@@ -257,9 +298,11 @@ public static class MarketShops
                 {
                     vendor.BankAccount += need;
                 }
+
+                return (need, 0);
             }
 
-            return;
+            return (0, 0);
         }
 
         // Takings: everything on the vendor above the wages it keeps.
@@ -268,16 +311,20 @@ public static class MarketShops
         if (takings > 0 && Banker.Deposit(bot, takings))
         {
             vendor.HoldGold -= takings;
+            return (0, takings);
         }
+
+        return (0, 0);
     }
 
-    private static void Restock(BotBrain brain, PlayerMobile bot, PlayerVendor vendor)
+    // Reprices and restocks; returns how many listings the vendor has.
+    private static int Restock(BotBrain brain, PlayerMobile bot, PlayerVendor vendor)
     {
         var pack = vendor.Backpack;
 
         if (pack == null)
         {
-            return;
+            return 0;
         }
 
         var listings = 0;
@@ -311,7 +358,7 @@ public static class MarketShops
 
         if (listings >= MaxListings)
         {
-            return;
+            return listings;
         }
 
         foreach (var item in MarketGoods.AllOwnGoods(brain, bot))
@@ -347,6 +394,8 @@ public static class MarketShops
             MarketGoods.NoteGone(bot, item, item.Amount);
             listings++;
         }
+
+        return listings;
     }
 
     // The bots' asking price for this listing as it is (quality included).
@@ -378,6 +427,377 @@ public static class MarketShops
         }
 
         _listed[vendor.Serial.Value] = listed;
+    }
+
+    // ---- A vendor that quit ------------------------------------------------------------
+
+    private static bool HasCrateGoods(BaseHouse house) => house.MovingCrate is { Deleted: false, Items.Count: > 0 };
+
+    /// <summary>
+    /// A vendor that quit unpaid left its stock and gold in the house's moving crate (packed in
+    /// packing boxes): the gold goes to the bot's bank, the goods to its pack, else its bank box.
+    /// Anything that fits in neither stays in the crate. Returns what was moved.
+    /// </summary>
+    private static string RecoverFromCrate(PlayerMobile bot, BaseHouse house)
+    {
+        int pack = 0, bank = 0, left = 0;
+        long gold = 0;
+        var crate = house.MovingCrate;
+        var boxes = new List<Item>(crate.Items);
+
+        foreach (var box in boxes)
+        {
+            List<Item> items = box is Container ? new List<Item>(box.Items) : [box];
+
+            foreach (var item in items)
+            {
+                var worth = item switch
+                {
+                    Gold g        => g.Amount,
+                    BankCheck c   => c.Worth,
+                    _             => -1
+                };
+
+                if (worth >= 0)
+                {
+                    if (Banker.Deposit(bot, worth))
+                    {
+                        gold += worth;
+                        item.Delete();
+                    }
+                    else
+                    {
+                        left++;
+                    }
+
+                    continue;
+                }
+
+                if (bot.Backpack?.TryDropItem(bot, item, false) == true)
+                {
+                    pack++;
+                }
+                else if (bot.BankBox?.TryDropItem(bot, item, false) == true)
+                {
+                    bank++;
+                }
+                else
+                {
+                    left++;
+                }
+            }
+
+            if (box is Container { Deleted: false, Items.Count: 0 } emptied)
+            {
+                emptied.Delete();
+            }
+        }
+
+        return $"{pack} item(s) back to its pack, {bank} to its bank box, {gold} gp to its bank, {left} left in the moving crate";
+    }
+
+    // ---- Dev setup ([BotMarket shop / tend, shardfolk.devCommands) ------------------
+
+    /// <summary>
+    /// Dev: one pay day of the bot's vendor, now, through ModernUO's own pay timer tick: it pays
+    /// one day's charge from the gold it holds, or quits if that is short. Repeatable. A vendor that
+    /// quits leaves its stock and gold in the house's moving crate, which the bot takes back at
+    /// once, as it would at its next visit; the floor around the vendor is checked.
+    /// </summary>
+    internal static string DevPayday(BotBrain brain, PlayerMobile bot)
+    {
+        var house = AnyHouseOf(bot);
+
+        if (house == null || FindShop(bot, house) is not { } vendor)
+        {
+            return $"{brain.Profile.Name} has no vendor.";
+        }
+
+        var charge = Charge(vendor);
+        var held = vendor.HoldGold;
+        var spot = vendor.Location;
+        var map = vendor.Map;
+        var listed = CountListings(vendor);
+        var floorBefore = LooseItemsNear(map, spot);
+
+        if (!RunPayDay(vendor))
+        {
+            return "Could not reach the vendor's pay timer (ModernUO changed PlayerVendor).";
+        }
+
+        if (!vendor.Deleted)
+        {
+            return $"{brain.Profile.Name}'s vendor was paid {held - vendor.HoldGold} gp and holds {vendor.HoldGold} gp now; " +
+                   $"it quits at a pay day that finds less than {charge} gp.";
+        }
+
+        var recovered = HasCrateGoods(house) ? RecoverFromCrate(bot, house) : "nothing was in the moving crate";
+        _shops.Remove(bot.Serial.Value);
+        MarketPrices.Dirty = true;
+        var floor = LooseItemsNear(map, spot) - floorBefore;
+
+        return $"{brain.Profile.Name}'s vendor quit unpaid (it held {held} gp, owed {charge} gp, had {listed} listing(s)): " +
+               $"{recovered}; {(floor == 0 ? "nothing new on the floor" : $"{floor} new item(s) on the floor near it")}.";
+    }
+
+    /// <summary>
+    /// One pay day of <paramref name="vendor"/>, now: ModernUO's PayTimer tick, run directly (its
+    /// own schedule is unchanged). False if PlayerVendor no longer has that timer.
+    /// </summary>
+    internal static bool RunPayDay(PlayerVendor vendor)
+    {
+        var timer = typeof(PlayerVendor).GetField("_payTimer", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(vendor) as Timer;
+        var tick = timer?.GetType().GetMethod("OnTick", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        if (tick == null)
+        {
+            return false;
+        }
+
+        tick.Invoke(timer, null);
+        return true;
+    }
+
+    private static int CountListings(PlayerVendor vendor)
+    {
+        var listings = 0;
+
+        foreach (var item in vendor.Backpack?.Items ?? [])
+        {
+            if (vendor.GetVendorItem(item) is { IsForSale: true })
+            {
+                listings++;
+            }
+        }
+
+        return listings;
+    }
+
+    private static int LooseItemsNear(Map map, Point3D spot)
+    {
+        var count = 0;
+
+        foreach (var item in map.GetItemsInRange(spot, 3))
+        {
+            if (item.Parent == null && item.Movable)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    // How far from a bot's home the dev setup looks for a house spot.
+    private const int DevSiteRange = 120;
+
+    // Goods of its own make the dev setup gives a crafter that has none.
+    private const int DevStockCount = 6;
+
+    /// <summary>
+    /// Dev: a crafter bot's shop, now. A small brick house on the first spot near its home that the
+    /// normal placement rules allow, if it has no house; a few goods of its own make, if it has
+    /// none; then it is moved into its house and tends at once. Returns what was done.
+    /// </summary>
+    internal static string DevSetUp(BotBrain brain, PlayerMobile bot)
+    {
+        var name = brain.Profile.Name;
+
+        if (!BotCrafting.IsCrafter(brain.Profile))
+        {
+            return $"{name} is not a crafter.";
+        }
+
+        if (!MarketConfig.BotShops)
+        {
+            return "shardfolk.market.botShops is off.";
+        }
+
+        if (bot.Deleted || !bot.Alive || bot.Map == null || bot.Map == Map.Internal || bot.Backpack == null)
+        {
+            return $"{name} is not alive in the world.";
+        }
+
+        var house = AnyHouseOf(bot);
+        var placed = false;
+
+        if (house == null)
+        {
+            var near = bot.Map.Name == brain.Profile.HomeMap ? brain.Home : bot.Location;
+            house = DevPlaceHouse(bot, near);
+
+            if (house == null)
+            {
+                return $"No house spot found within {DevSiteRange} tiles of {near} on {bot.Map} for {name}.";
+            }
+
+            placed = true;
+            brain.Profile.Remember("Got a house.");
+        }
+
+        var stocked = DevStock(brain, bot);
+
+        // A new shop needs NewShopBankGold in the bank; a fresh bot rarely has it.
+        var topUp = Math.Max(0, NewShopBankGold - Banker.GetBalance(bot));
+
+        if (topUp > 0 && !Banker.Deposit(bot, topUp))
+        {
+            topUp = 0;
+        }
+
+        var tended = DevTendNow(brain, bot, house);
+
+        return $"{name}: {(placed ? "placed a house" : "has a house")} at {house.Location} on {house.Map}" +
+               $"{(stocked > 0 ? $", made {stocked} goods to sell" : "")}{(topUp > 0 ? $", {topUp} gp put in its bank for wages" : "")}; tend: {tended}";
+    }
+
+    /// <summary>Dev: moves the bot into its house and tends its shop now. Returns the tend report or why not.</summary>
+    internal static string DevTendNow(BotBrain brain, PlayerMobile bot, BaseHouse house = null)
+    {
+        house ??= AnyHouseOf(bot);
+
+        if (house == null)
+        {
+            return $"{brain.Profile.Name} has no house.";
+        }
+
+        if (!TryFindSpot(house, out var spot))
+        {
+            return "no free spot inside its house to stand on.";
+        }
+
+        bot.MoveToWorld(spot, house.Map);
+
+        return Tend(brain, bot) ??
+               "could not tend (in a trade, botShops off, or for a new shop: no goods of its own, less than 180 gp in its bank, shopsPerFacet reached, or no room for a vendor).";
+    }
+
+    private static BaseHouse AnyHouseOf(PlayerMobile bot)
+    {
+        foreach (var house in BaseHouse.GetHouses(bot))
+        {
+            if (house is { Deleted: false } && house.IsOwner(bot))
+            {
+                return house;
+            }
+        }
+
+        return null;
+    }
+
+    // Rings of candidate spots out from near, every 4 tiles: the first the placement rules allow.
+    private static BaseHouse DevPlaceHouse(PlayerMobile bot, Point3D near)
+    {
+        var map = bot.Map;
+        var deed = new Multis.Deeds.SmallBrickHouseDeed();
+        bot.Backpack.DropItem(deed);
+
+        for (var r = 8; r <= DevSiteRange; r += 4)
+        {
+            for (var dx = -r; dx <= r; dx += 4)
+            {
+                for (var dy = -r; dy <= r; dy += 4)
+                {
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r)
+                    {
+                        continue;
+                    }
+
+                    var x = near.X + dx;
+                    var y = near.Y + dy;
+                    var site = new Point3D(x, y, map.GetAverageZ(x, y));
+                    var center = new Point3D(site.X - deed.Offset.X, site.Y - deed.Offset.Y, site.Z - deed.Offset.Z);
+
+                    if (HousePlacement.Check(bot, deed.MultiID, center, out _, deed.HouseDirection) == HousePlacementResult.Valid &&
+                        BotEconomy.TryPlaceHouse(bot, site))
+                    {
+                        return AnyHouseOf(bot);
+                    }
+                }
+            }
+        }
+
+        deed.Delete();
+        return null;
+    }
+
+    // A crafter with nothing of its own make to sell gets a few of the traded things its craft makes.
+    private static int DevStock(BotBrain brain, PlayerMobile bot)
+    {
+        if (MarketGoods.AllOwnGoods(brain, bot).Count > 0)
+        {
+            return 0;
+        }
+
+        var made = 0;
+
+        foreach (var entry in BotCrafting.Catalogue(BotCrafting.SpecOf(brain.Profile)))
+        {
+            if (made >= DevStockCount)
+            {
+                break;
+            }
+
+            if (!MarketPrices.IsTraded(entry.Type) || MarketGoods.Stacks(entry.Type))
+            {
+                continue;
+            }
+
+            Item item;
+
+            try
+            {
+                item = entry.Type.CreateInstance<Item>();
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+
+            if (item == null)
+            {
+                continue;
+            }
+
+            item.PlayerConstructed = true;
+            bot.Backpack.DropItem(item);
+
+            if (!TryAsk(item, out _) || !MarketGoods.IsOwnGoods(brain, bot, item))
+            {
+                item.Delete();
+                continue;
+            }
+
+            made++;
+        }
+
+        return made;
+    }
+
+    /// <summary>One line per bot shop: where, what it holds, and the bot's bank.</summary>
+    internal static List<string> Describe()
+    {
+        var lines = new List<string>();
+
+        foreach (var (botSerial, vendorSerial) in _shops)
+        {
+            var bot = World.FindMobile((Serial)botSerial);
+
+            if (World.FindMobile((Serial)vendorSerial) is not PlayerVendor { Deleted: false } vendor)
+            {
+                lines.Add($"{bot?.Name ?? $"bot {botSerial}"}: vendor gone");
+                continue;
+            }
+
+            var listings = CountListings(vendor);
+
+            lines.Add(
+                $"{bot?.Name ?? $"bot {botSerial}"}: \"{vendor.ShopName}\" at {vendor.Location} on {vendor.Map}, {listings} listed, " +
+                $"vendor holds {vendor.HoldGold} gp, charges {Charge(vendor)} gp a day; bot's bank {(bot != null ? Banker.GetBalance(bot) : 0)} gp"
+            );
+        }
+
+        return lines;
     }
 
     /// <summary>The bot is gone for good (deleted): its shop closes. Stock and takings go with it.</summary>

@@ -593,12 +593,52 @@ public static class BotLlm
         return all;
     }
 
+    // Talk about the reply instead of a reply: the model narrating whose part it plays or
+    // announcing its answer ("Let me play Lacey's role:", "Sure, here's my response:").
+    private static readonly string[] MetaPhrases =
+    {
+        "respond as", "responding as", "reply as", "replying as", "as yourself", "my response", "my reply",
+        "the role of", "your role", "in character", "out of character"
+    };
+
+    /// <summary>
+    /// True if the line talks about the reply instead of being one: a meta phrase, "play X's role",
+    /// or a line ending in ':' (an announcement of text that never came). Any thread.
+    /// </summary>
+    public static bool IsMetaText(ReadOnlySpan<char> line)
+    {
+        line = line.Trim();
+
+        if (line.EndsWith(':'))
+        {
+            return true;
+        }
+
+        // "play Lacey's role", not "the guild's role in town".
+        var role = line.IndexOf("'s role", StringComparison.OrdinalIgnoreCase);
+
+        if (role > 0 && BotChat.ContainsWord(line[..role], "play"))
+        {
+            return true;
+        }
+
+        foreach (var phrase in MetaPhrases)
+        {
+            if (BotChat.ContainsWord(line, phrase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Turns a model reply into one short chat line a UO player could have typed, or null
     /// (use a canned line). Keeps the first line; drops a "Name:" / "Name says:" prefix,
     /// *actions*, (asides), quotes, markdown and anything outside printable Latin-1 (emojis);
-    /// rejects AI talk, blocked words, links and code-like text; cuts long lines at a sentence
-    /// end or a space. Pure string work: runs off the game thread.
+    /// rejects AI talk, meta text about the reply, blocked words, links and code-like text;
+    /// cuts long lines at a sentence end or a space. Pure string work: runs off the game thread.
     /// </summary>
     /// <summary>One chat line from model text (see Clean), or null. Pure string work, any thread.</summary>
     public static string CleanLine(string text) => Clean(text);
@@ -686,6 +726,11 @@ public static class BotLlm
         if (result.IndexOfAny("<>{}[]") >= 0)
         {
             return Reject("brackets", text);
+        }
+
+        if (IsMetaText(result))
+        {
+            return Reject("meta text", text);
         }
 
         if (result.Contains("http", StringComparison.OrdinalIgnoreCase) || result.Contains("www.", StringComparison.OrdinalIgnoreCase))

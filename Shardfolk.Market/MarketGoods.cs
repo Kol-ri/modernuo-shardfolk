@@ -229,6 +229,48 @@ public static class MarketGoods
         return 0;
     }
 
+    /// <summary>Why <see cref="WantedAmount"/> is 0 for this bot and type, for the market log.</summary>
+    public static string WhyNotWanted(BotBrain brain, PlayerMobile bot, Type type)
+    {
+        var profile = brain?.Profile;
+
+        if (profile == null || bot?.Backpack == null)
+        {
+            return "no pack";
+        }
+
+        if (!MarketPrices.IsTraded(type))
+        {
+            return "not a traded type";
+        }
+
+        var job = profile.Job?.ToLowerInvariant();
+        var held = Held(bot, type);
+
+        if (job == "crafter" && IsMaterialOf(BotCrafting.SpecOf(profile), type))
+        {
+            return $"demand met (holds {held} in pack and bank, keeps {MaterialKeep})";
+        }
+
+        if (job == "mage" && Array.IndexOf(Reagents, type) >= 0)
+        {
+            return $"demand met (holds {held} in pack and bank, keeps {BotConfig.MageReagentsWanted * 3})";
+        }
+
+        if ((job == "mage" || job == "adventurer") && type == typeof(Bandage))
+        {
+            return $"demand met (holds {held} in pack and bank, keeps {BandageKeep})";
+        }
+
+        if (job == "merchant")
+        {
+            return "not on its want list";
+        }
+
+        var what = job == "crafter" ? BotCrafting.SpecOf(profile).Label : job ?? "no job";
+        return $"does not use it ({what})";
+    }
+
     private static bool IsMaterialOf(CraftSpec spec, Type type)
     {
         foreach (var group in spec.Materials)

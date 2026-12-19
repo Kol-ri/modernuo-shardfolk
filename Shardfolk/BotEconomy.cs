@@ -35,7 +35,8 @@ public static class BotEconomy
     // (PlayerVendorBuyGump.OnResponse). If you update ModernUO and that code changes,
     // compare the two.
     //
-    // Returns true if something was bought.
+    // Returns true if something was bought. What it decided (bought, or why nothing) goes to
+    // [BotWatch and, with shardfolk.vendorLog on, to the log.
     public static bool TryBuyFromPlayerVendor(PlayerMobile bot, PlayerVendor vendor, BotProfile profile)
     {
         if (vendor?.Backpack == null || bot.Backpack == null || vendor.Deleted)
@@ -44,8 +45,14 @@ public static class BotEconomy
         }
 
         // Same gate the gump uses: range, line of sight/visibility, bans, alive.
-        if (!vendor.CanInteractWith(bot, false) || vendor.IsOwner(bot))
+        if (vendor.IsOwner(bot))
         {
+            return false;
+        }
+
+        if (!vendor.CanInteractWith(bot, false))
+        {
+            NoteShopping(bot, vendor, $"out of reach ({Distance(bot.Location, vendor.Location)} tiles, or no line of sight)");
             return false;
         }
 
@@ -54,6 +61,8 @@ public static class BotEconomy
 
         // Snapshot first so we never modify the vendor's pack while enumerating it.
         var candidates = new List<VendorItem>();
+        List<string> passed = null;
+        int listings = 0, unwanted = 0;
 
         foreach (var item in vendor.Backpack.Items)
         {
@@ -64,22 +73,29 @@ public static class BotEconomy
                 continue;
             }
 
-            // The server blocks buying items listed less than a minute ago. Match that.
-            if (vi.Created + TimeSpan.FromMinutes(1.0) > Core.Now)
-            {
-                continue;
-            }
+            listings++;
+            var why = WhyNotListing(profile, vi, budget);
 
-            if (!IsGoodBuy(profile, vi.Item, vi.Price, budget))
+            if (why == null)
             {
-                continue;
+                candidates.Add(vi);
             }
-
-            candidates.Add(vi);
+            else if (why == NotWanted)
+            {
+                unwanted++;
+            }
+            else
+            {
+                (passed ??= []).Add($"{vi.Item.Amount} {vi.Item.GetType().Name} at {vi.Price} gp: {why}");
+            }
         }
 
         if (candidates.Count == 0)
         {
+            NoteShopping(
+                bot, vendor,
+                $"nothing to buy: {listings} listing(s), {unwanted} not wanted{(passed != null ? $"; {string.Join("; ", passed)}" : "")}"
+            );
             return false;
         }
 
@@ -91,34 +107,92 @@ public static class BotEconomy
 
         if (gold < price || gold - price < profile.GoldReserve / 4)
         {
-            return false; // Can't afford it, or it would leave the bot broke.
+            // Can't afford it, or it would leave the bot broke.
+            NoteShopping(bot, vendor, $"can't afford {chosen.Item.GetType().Name} at {price} gp (has {gold} gp, keeps {profile.GoldReserve / 4} gp)");
+            return false;
         }
 
         if (!bot.Backpack.CheckHold(bot, chosen.Item, false, true))
         {
-            return false; // Pack full.
+            NoteShopping(bot, vendor, $"pack too full for {chosen.Item.GetType().Name}");
+            return false;
         }
 
         // Pay before taking the item, so a failed payment leaves it on the vendor.
         if (!TryPay(bot, price))
         {
+            NoteShopping(bot, vendor, $"could not pay {price} gp");
             return false;
         }
 
         if (!bot.PlaceInBackpack(chosen.Item))
         {
             Refund(bot, price);
+            NoteShopping(bot, vendor, $"could not take {chosen.Item.GetType().Name}");
             return false;
         }
 
         vendor.HoldGold += price; // The vendor holds the owner's takings.
         profile.RecordSpend(now, price);
         BotStats.Add(BotStat.GoldPlayerVendors, price);
+        NoteShopping(bot, vendor, $"bought {chosen.Item.Amount} {chosen.Item.GetType().Name} for {price} gp");
 
         profile.Remember($"Bought {chosen.Item.GetType().Name} for {price}gp from {vendor.Name}'s shop.");
         BotEvents.RaiseVendorBought(BotManager.GetBrain(bot), vendor, vendor.Owner, BotPrompt.Words(chosen.Item.GetType().Name), chosen.Item.Amount, price);
         BotEvents.RaiseItemBought(BotManager.GetBrain(bot), vendor, vendor.Owner, chosen.Item, price);
         return true;
+    }
+
+    private const string NotWanted = "not on its want list";
+
+    /// <summary>
+    /// Why the bot passes over this listing, or null if it would buy it: listed under a minute
+    /// ago, not on its want list, over its own price limit, over this hour's spending left, or
+    /// over <see cref="FairPriceCap(Item)"/> (the cap is named).
+    /// </summary>
+    public static string WhyNotListing(BotProfile profile, VendorItem vi, int budgetLeft)
+    {
+        // The server blocks buying items listed less than a minute ago. Match that.
+        if (vi.Created + TimeSpan.FromMinutes(1.0) > Core.Now)
+        {
+            return "listed less than a minute ago";
+        }
+
+        var item = vi.Item;
+        var price = vi.Price;
+
+        if (item == null || !WantsItem(profile, item))
+        {
+            return NotWanted;
+        }
+
+        if (price <= 0)
+        {
+            return "no price";
+        }
+
+        if (price > profile.MaxPricePerItem)
+        {
+            return $"over its own limit of {profile.MaxPricePerItem} gp";
+        }
+
+        if (price > budgetLeft)
+        {
+            return $"over its spending left this hour ({budgetLeft} gp)";
+        }
+
+        var cap = FairPriceCap(item);
+        return price > cap ? $"over the most it pays for it ({cap} gp)" : null;
+    }
+
+    private static void NoteShopping(PlayerMobile bot, PlayerVendor vendor, string outcome)
+    {
+        BotManager.GetBrain(bot)?.Watch?.Add($"shop {vendor.Name}: {outcome}");
+
+        if (BotConfig.VendorLog)
+        {
+            logger.Information("Shardfolk vendor: {Bot} at {Vendor}'s shop ({Owner}): {Outcome}", bot.Name, vendor.Name, vendor.Owner?.Name, outcome);
+        }
     }
 
     /// <summary>

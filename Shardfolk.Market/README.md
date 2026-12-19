@@ -70,14 +70,20 @@ plain line is said at once; LLM off, failed or slower than `llmWaitSeconds`: the
 offer's 30 s start when it is said. With `log` on (or `[BotMarket log on`) every line is logged
 with its source, `llm` or `canned (reason: ...)`: `llm off`, `backing off`, `busy`, `timeout`,
 `failed`, `filtered` (the core's reply filter dropped it), `echo`, `missing count`, `missing gold`,
-`missing number N`, `extra number N`, `missing item`, with the LLM's own text when it was not used.
+`missing number N`, `extra number N`, `missing item`, `meta text` (talk about the reply, such as
+"Let me play Lacey's role:"), with the LLM's own text when it was not used. When no bot takes a
+wts or wtb, the log also has each bot in earshot and why not (too far, in another deal, demand
+met, does not use it, restarts used up) and the player's own hourly gold left and sell-back rule.
 
 From its offer until the deal completes, is cancelled or runs out, the bot stands still (its job
 paused) facing the player, and it says why a deal ends: "Too slow, friend." when the offer (30 s)
 or the trade (60 s) runs out, "Changed your mind?" when the player walks away, hides, logs out or
-dies.
+dies. Offers come only from a bot within 8 tiles, the distance an offer lasts. After a completed
+deal the bot stays put while it thanks the player and 8 s more (`llmWaitSeconds` + 8 s), so a
+quick wts or wtb for the rest still finds it there.
 
-A player who closes the trade window can try again, as with a player: the bot stays put for 20 s
+A player who closes the trade window (and is still within 8 tiles) can try again, as with a
+player: the bot stays put for 20 s
 and asks "Want to try again? (say deal)". "deal" opens the same deal (same count and price,
 checked again against the NPC bounds, its goods or purse and the hourly caps), or a fresh wts or
 wtb from that player starts a new one; after 20 s it says "Another time, then." and goes back to
@@ -89,7 +95,8 @@ cannot be changed once goods are in (as between players): cancel and redo it.
 The goods may be put in as several stacks; they count together, and every stack must pass the
 same checks. A bot whose pack is one item short of full asks for them as one stack: ModernUO
 checks a pack's item count for each stack it adds, even one that joins a stack already there,
-and drops what does not fit at the bot's feet. Every ending frees both the bot and the player at once, so a new wts or wtb works
+and drops what does not fit at the bot's feet. The same goes for the gold a player pays for a
+bot's goods: with a nearly full pack the bot asks for it as one pile. Every ending frees both the bot and the player at once, so a new wts or wtb works
 straight away. An offer a bot made unasked lapses without a word.
 
 One bot answers (a bot named in the line, else the bot the player is talking with, else the
@@ -133,13 +140,18 @@ if it was not, so players can reach the vendor). About every 20 minutes the bot 
 and tends it:
 
 - **Wages**: keeps 3 days of the vendor's charge on it, paid from the bot's own bank. A bot
-  that cannot pay loses its vendor as a player would (the stock goes to the house's moving
-  crate).
+  that cannot pay loses its vendor as a player would (ModernUO puts the stock and the vendor's
+  gold in the house's moving crate); at its next visit the bot takes them back: the gold to its
+  bank, the goods to its pack, else its bank box. A new shop needs 180 gp in the bot's bank
+  (3 days of the smallest charge), so a bot that could not pay does not reopen at once.
 - **Takings**: everything above the wages goes to the bot's bank.
 - **Stock**: at most 12 listings, only its own goods (made by it, or bought, for a merchant,
   no more of a stacking type than it bought), priced at the bots' asking price for that lot
   and repriced each visit. A listing that can no longer be priced goes back to the bot.
 - Sales count in the market's history as bots selling to players.
+
+Each visit is logged: listings sold since the last visit, wages paid, takings banked, listings,
+and the gold on the vendor. `[BotMarket shops` lists every bot shop.
 
 A deleted bot's shop is removed with its stock and takings.
 
@@ -167,5 +179,9 @@ Out-of-range values are clamped. All are read at start-up.
 | `[BotMarket <item> [amount]` | GameMaster | One item type, with what bots pay and ask for a lot of that amount (or why it is not traded). |
 | `[BotMarket test <bot name>` | GameMaster | A sample offer from that bot (something it needs, else its own goods): the canned line, the LLM's line with how long it took (no time limit here), and which a real offer would use and why. Nothing is offered. |
 | `[BotMarket log [on\|off]` | GameMaster | Shows, or switches until restart, the market line log (`shardfolk.market.log`). |
+| `[BotMarket shops` | GameMaster | Every bot shop: where its vendor is, listings, the gold on the vendor and its daily charge, and the bot's bank. |
+| `[BotMarket shop <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: gives a crafter bot a shop now. A small brick house on the first spot near its home the normal placement rules allow (if it has none), a few goods of its own craft (if it has none), enough bank gold for the 180 gp a new shop needs, then it is moved into its house and tends at once. |
+| `[BotMarket tend <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: moves the bot into its house and tends its shop now (wages, takings, stock), and shows what it did. |
+| `[BotMarket tend <bot name> payday` | GameMaster, `shardfolk.devCommands` | Testing: one pay day of the bot's vendor, now, through ModernUO's own pay code; run it again for the next day. It shows the outcome: paid (and what the vendor still holds), or quit unpaid, with what came back to the bot from the moving crate and whether anything new lies on the floor. |
 
 `[BotStats` gets a Market line: trades and gold since start-up, cancelled and open trades, bot shops.

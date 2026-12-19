@@ -7,6 +7,11 @@
 //  [BotMarket test <bot>     a sample offer from that bot: the canned line, the LLM's line, and
 //                             which a real offer would use
 //  [BotMarket log [on|off]   log every market line and its source, until restart
+//  [BotMarket shops          every bot shop: where, listings, vendor gold, the bot's bank
+//  [BotMarket shop <bot>     dev (shardfolk.devCommands): give a crafter bot a house near home,
+//                             a few goods if it has none, and its shop now
+//  [BotMarket tend <bot>     dev: move the bot into its house and tend its shop now
+//  [BotMarket tend <bot> payday  dev: one pay day of its vendor now (paid, or quits); repeatable
 // =====================================================================================
 
 using System;
@@ -21,7 +26,7 @@ public static class MarketCommands
 
     internal static void Register() => CommandSystem.Register("BotMarket", AccessLevel.GameMaster, BotMarket_OnCommand);
 
-    [Usage("BotMarket [item] [amount] | test <bot name> | log [on|off]")]
+    [Usage("BotMarket [item] [amount] | test <bot name> | log [on|off] | shops | shop <bot name> | tend <bot name> [payday]")]
     [Description("Shows the bot market: prices and the last 7 days' volumes per item type, or one item type in detail.")]
     private static void BotMarket_OnCommand(CommandEventArgs e)
     {
@@ -42,6 +47,55 @@ public static class MarketCommands
             }
 
             TestLine(from, string.Join(" ", e.Arguments, 1, e.Length - 1));
+            return;
+        }
+
+        if (e.Arguments[0].Equals("shops", StringComparison.OrdinalIgnoreCase))
+        {
+            var lines = MarketShops.Describe();
+            BotReply.Send(from, lines.Count == 0 ? "No bot shops yet." : $"Bot shops ({lines.Count}):");
+
+            foreach (var line in lines)
+            {
+                BotReply.Send(from, line);
+            }
+
+            return;
+        }
+
+        if (e.Arguments[0].Equals("shop", StringComparison.OrdinalIgnoreCase) ||
+            e.Arguments[0].Equals("tend", StringComparison.OrdinalIgnoreCase))
+        {
+            var setUp = e.Arguments[0].Equals("shop", StringComparison.OrdinalIgnoreCase);
+
+            if (!BotConfig.DevCommands)
+            {
+                BotReply.Send(from, "That is a dev command: set shardfolk.devCommands to True first.");
+                return;
+            }
+
+            if (e.Length < 2)
+            {
+                BotReply.Send(from, $"Usage: [BotMarket {(setUp ? "shop <bot name>" : "tend <bot name> [payday]")}");
+                return;
+            }
+
+            var payday = !setUp && e.Length > 2 && e.Arguments[^1].Equals("payday", StringComparison.OrdinalIgnoreCase);
+            var botName = string.Join(" ", e.Arguments, 1, e.Length - (payday ? 2 : 1));
+
+            if (BotManager.FindBrainByName(botName) is not { Body: { Deleted: false } body } shopBrain)
+            {
+                BotReply.Send(from, $"No bot called \"{botName}\".");
+                return;
+            }
+
+            if (payday)
+            {
+                BotReply.Send(from, MarketShops.DevPayday(shopBrain, body));
+                return;
+            }
+
+            BotReply.Send(from, setUp ? MarketShops.DevSetUp(shopBrain, body) : $"{shopBrain.Profile.Name}: {MarketShops.DevTendNow(shopBrain, body)}");
             return;
         }
 

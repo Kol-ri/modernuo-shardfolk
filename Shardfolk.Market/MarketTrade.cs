@@ -84,7 +84,8 @@ public static class MarketTrade
     public static bool IsOpen(MarketOffer offer) =>
         offer != null && _offersByPlayer.TryGetValue(offer.Player, out var o) && o == offer && Core.TickCount - o.ExpiresAt < 0;
     private const int OpenRange = 3;
-    private const int KeepRange = 8;
+    // An offer or trade lasts while the player stays this close; offers are only made this close.
+    internal const int KeepRange = 8;
     private const int WatchMs = 250;
 
     // A player who bought a type from a bot cannot sell that type to a bot for this long.
@@ -168,7 +169,7 @@ public static class MarketTrade
         b.Spent += gold;
     }
 
-    private static bool BlockedBuyBack(Mobile player, Type type, long now) =>
+    internal static bool BlockedBuyBack(Mobile player, Type type, long now) =>
         _boughtFromBots.TryGetValue((player.Serial, type), out var at) && now - at < BuyBackBlockMs;
 
     // ---- State --------------------------------------------------------------------
@@ -296,8 +297,8 @@ public static class MarketTrade
         var now = Core.TickCount;
 
         if (!MarketConfig.TradeWithPlayers || bot == null || player == null || type == null ||
-            !CanDeal(bot, player, MarketConfig.TradeWithPlayers) || IsBusyFor(bot, player) || PlayerBusy(player) || Declines(bot, player) ||
-            brain.IsControlled && !IsHeld(bot) || bot.Combatant != null)
+            !CanDeal(bot, player, MarketConfig.TradeWithPlayers) || !bot.InRange(player.Location, KeepRange) || IsBusyFor(bot, player) ||
+            PlayerBusy(player) || Declines(bot, player) || brain.IsControlled && !IsHeld(bot) || bot.Combatant != null)
         {
             return null;
         }
@@ -797,7 +798,9 @@ public static class MarketTrade
 
         _offerScratch.Clear();
 
-        if (_dealsByBot.Count == 0 && _offersByBot.Count == 0)
+        CheckLingering();
+
+        if (_dealsByBot.Count == 0 && _offersByBot.Count == 0 && _lingerUntil.Count == 0)
         {
             _watch.Cancel();
         }
@@ -904,9 +907,13 @@ public static class MarketTrade
             complaint = "Those are worth more than I offered. Take them back.";
         }
 
-        if (complaint == null && deal.Offer.Side == MarketSide.BotBuys && !PackHolds(bot, deal.Trade.From, out var oneStack))
+        // Whatever the player puts in (goods, or the gold for a bot's sale) must fit in the bot's
+        // pack: what does not is dropped at its feet when the trade completes.
+        if (complaint == null && !PackHolds(bot, deal.Trade.From, out var oneStack))
         {
-            complaint = oneStack ? "My pack's nearly full: put them in as one stack, please." : "My pack is too full for those.";
+            complaint = deal.Offer.Side == MarketSide.BotBuys
+                ? oneStack ? "My pack's nearly full: put them in as one stack, please." : "My pack is too full for those."
+                : oneStack ? "My pack's nearly full: put the gold in as one pile, please." : "My pack is too full to take your gold.";
         }
 
         var now = Core.TickCount;
@@ -996,7 +1003,8 @@ public static class MarketTrade
         var now = Core.TickCount;
         exhausted = RecentRestarts(player.Serial, bot.Serial, now) >= RestartsAllowed;
 
-        if (exhausted || !CanDeal(bot, player, MarketConfig.TradeWithPlayers) ||
+        // A player who closed the window by walking off is not asked again.
+        if (exhausted || !CanDeal(bot, player, MarketConfig.TradeWithPlayers) || !bot.InRange(player.Location, KeepRange) ||
             old.Price > BudgetLeft(bot, true, now) || old.Price > BudgetLeft(player, false, now))
         {
             return null;
@@ -1335,8 +1343,67 @@ public static class MarketTrade
             BotEconomy.DepositExtraGold(deal.Bot, deal.Bot.Alive ? deal.Offer.Brain.Profile.GoldReserve : 0);
         }
 
+        if (completed)
+        {
+            Linger(deal.Offer.Brain);
+            return;
+        }
+
         Unhold(deal.Offer.Brain);
     }
+
+    // After a deal the bot stays put while it thanks the player (the LLM may take up to
+    // llmWaitSeconds) and a little longer, so a quick "wts" for the rest finds it still there.
+    internal const int LingerSeconds = 8;
+
+    private static void Linger(BotBrain brain)
+    {
+        var bot = brain.Body;
+
+        if (bot == null || !_held.Contains(bot.Serial))
+        {
+            return;
+        }
+
+        _lingerUntil[bot.Serial] = (brain, Core.TickCount + (MarketConfig.LlmWaitSeconds + LingerSeconds) * 1000L);
+        StartWatch();
+    }
+
+    // Bots lingering after a deal: when they go back to their jobs.
+    private static readonly Dictionary<Serial, (BotBrain Brain, long Until)> _lingerUntil = new();
+    private static readonly List<Serial> _lingerScratch = new();
+
+    private static void CheckLingering()
+    {
+        if (_lingerUntil.Count == 0)
+        {
+            return;
+        }
+
+        var now = Core.TickCount;
+        _lingerScratch.Clear();
+
+        foreach (var (serial, (_, until)) in _lingerUntil)
+        {
+            if (now - until >= 0)
+            {
+                _lingerScratch.Add(serial);
+            }
+        }
+
+        foreach (var serial in _lingerScratch)
+        {
+            if (_lingerUntil.Remove(serial, out var entry))
+            {
+                Unhold(entry.Brain);
+            }
+        }
+
+        _lingerScratch.Clear();
+    }
+
+    /// <summary>True while the bot stays put after a finished deal.</summary>
+    public static bool IsLingering(Mobile bot) => bot != null && _lingerUntil.ContainsKey(bot.Serial);
 
     // ---- Brain lifecycle -------------------------------------------------------
 
@@ -1356,6 +1423,7 @@ public static class MarketTrade
         }
 
         _swept.Remove(serial);
+        _lingerUntil.Remove(serial);
 
         if (_held.Remove(serial))
         {
@@ -1415,6 +1483,7 @@ public static class MarketTrade
         _recent.Clear();
         _held.Clear();
         _restarts.Clear();
+        _lingerUntil.Clear();
         _watch.Cancel();
         MarketVoice.ClearForTests();
         Completed = 0;
@@ -1424,6 +1493,15 @@ public static class MarketTrade
 
     /// <summary>Tests: one watchdog pass now.</summary>
     internal static void WatchForTests() => Watch();
+
+    /// <summary>Tests: the lingering after a deal runs out now.</summary>
+    internal static void EndLingerForTests(Mobile bot)
+    {
+        if (bot != null && _lingerUntil.TryGetValue(bot.Serial, out var entry))
+        {
+            _lingerUntil[bot.Serial] = (entry.Brain, Core.TickCount - 1);
+        }
+    }
 
     /// <summary>Tests: this player may not sell this type to bots for now (the 24 h rule).</summary>
     internal static bool SellBackBlockedForTests(Mobile player, Type type) => BlockedBuyBack(player, type, Core.TickCount);

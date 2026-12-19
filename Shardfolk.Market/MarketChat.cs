@@ -10,12 +10,15 @@
 
 using System;
 using System.Collections.Generic;
+using Server.Logging;
 using Server.Mobiles;
 
 namespace Server.Shardfolk;
 
 public static class MarketChat
 {
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(MarketChat));
+
     // A bot that offered on its own waits this long before the next unprompted offer.
     private const int OfferCooldownMs = 15 * 60 * 1000;
 
@@ -73,13 +76,19 @@ public static class MarketChat
         var brain = BotManager.PickListener(
             player,
             text,
-            b => b.Body is { } body && (!b.IsControlled || MarketTrade.IsHeld(body)) && !MarketTrade.IsBusyFor(body, player) && !MarketTrade.Declines(body, player) &&
-                 Interested(b, body, side, type),
+            b => WhyNot(b, player, side, type) == null,
             ignoreReplyCooldown: true
         );
 
         if (brain == null)
         {
+            if (MarketConfig.Log)
+            {
+                logger.Information(
+                    "Shardfolk.Market: nobody took {Player}'s \"{Text}\": {Reasons}", player.Name, text, WhyNobody(player, text, side, type)
+                );
+            }
+
             var plural = MarketGoods.Plural(MarketGoods.NameOf(type), 2);
             Reply(
                 AnyBot(player, text), player, text,
@@ -145,11 +154,84 @@ public static class MarketChat
         }
     }
 
-    // side is the bot's side: a player's "wts" is the bot buying.
-    private static bool Interested(BotBrain brain, PlayerMobile bot, MarketSide side, Type type) =>
-        side == MarketSide.BotBuys
-            ? MarketGoods.WantedAmount(brain, bot, type) > 0
-            : MarketGoods.OwnGoodsOf(brain, bot, type).Count > 0;
+    /// <summary>
+    /// Null if this bot takes the player's wts/wtb; else why not, for the market log. side is the
+    /// bot's side: a player's "wts" is the bot buying.
+    /// </summary>
+    internal static string WhyNot(BotBrain brain, PlayerMobile player, MarketSide side, Type type)
+    {
+        if (brain.Body is not { } bot)
+        {
+            return "no body";
+        }
+
+        if (brain.IsControlled && !MarketTrade.IsHeld(bot))
+        {
+            return $"busy ({brain.Activity})";
+        }
+
+        if (!bot.InRange(player.Location, MarketTrade.KeepRange))
+        {
+            return $"too far ({BotEconomy.Distance(bot.Location, player.Location)} tiles, offers need {MarketTrade.KeepRange})";
+        }
+
+        if (MarketTrade.IsBusyFor(bot, player))
+        {
+            return "in a deal with someone else";
+        }
+
+        if (MarketTrade.Declines(bot, player))
+        {
+            return "declines: restarts used up with this player";
+        }
+
+        if (side == MarketSide.BotBuys)
+        {
+            return MarketGoods.WantedAmount(brain, bot, type) > 0 ? null : MarketGoods.WhyNotWanted(brain, bot, type);
+        }
+
+        return MarketGoods.OwnGoodsOf(brain, bot, type).Count > 0 ? null : "has none of its own to sell";
+    }
+
+    // Every bot in earshot and why it did not take the line, then the player's own limits.
+    private static string WhyNobody(PlayerMobile player, string text, MarketSide side, Type type)
+    {
+        var reasons = new List<string>();
+
+        BotManager.PickListener(
+            player, text,
+            b =>
+            {
+                if (reasons.Count < 8)
+                {
+                    reasons.Add($"{b.Profile.Name}: {WhyNot(b, player, side, type) ?? "would take it"}");
+                }
+
+                return false;
+            },
+            ignoreReplyCooldown: true
+        );
+
+        if (reasons.Count == 0)
+        {
+            reasons.Add("no bot in earshot");
+        }
+
+        var now = Core.TickCount;
+        var left = MarketTrade.BudgetLeft(player, false, now);
+
+        if (left != long.MaxValue)
+        {
+            reasons.Add($"player's trade gold left this hour: {left}");
+        }
+
+        if (side == MarketSide.BotBuys && MarketTrade.BlockedBuyBack(player, type, now))
+        {
+            reasons.Add("player is under the sell-back rule for this item (bought it from a bot today)");
+        }
+
+        return string.Join("; ", reasons);
+    }
 
     // The offer is said (phrased by the LLM if it keeps the count and gold); its 30 s start then.
     private static void Announce(MarketOffer offer, PlayerMobile player, string situation) =>

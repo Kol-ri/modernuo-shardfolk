@@ -3997,9 +3997,7 @@ public sealed class BotBrain
         }
 
         var system = BuildSystemPrompt(bot, listener);
-        var user =
-            $"{situation}\nTell {listener.Name} this in one short line, in your own words and your own manner " +
-            $"(not word for word), keeping every number exactly as written: \"{meaning}\"";
+        var user = PhrasingPrompt(bot.Name, listener.Name, situation, meaning);
 
         BotLlm.RequestReply(
             system,
@@ -4020,6 +4018,17 @@ public sealed class BotBrain
             }
         );
     }
+
+    /// <summary>
+    /// The user message of a phrasing request. Small models otherwise answer about the task
+    /// ("Let me play Lacey's role:") instead of speaking, so it names who speaks to whom and
+    /// asks for the spoken words only.
+    /// </summary>
+    internal static string PhrasingPrompt(string botName, string listenerName, string situation, string meaning) =>
+        $"{situation}\nYou are {botName}, speaking to {listenerName}. Say this to them in one short line, in your own " +
+        $"words and your own manner (not word for word), keeping every number exactly as written: \"{meaning}\"\n" +
+        $"Answer with only the words {botName} says aloud: no narration, no actions, no notes about roles or " +
+        "responses, nothing before or after the line.";
 
     /// <summary>A canned line that fits what <paramref name="heard"/> is about.</summary>
     private string CannedReply(string heard)
