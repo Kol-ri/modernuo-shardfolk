@@ -2,9 +2,10 @@
 
 An add-on adds optional behaviour to Shardfolk without the core knowing it exists. The core
 calls add-ons only through `IBotAddon` (`Shardfolk/BotAddons.cs`) and tells them what
-happens to bots through `BotEvents` (`Shardfolk/BotEvents.cs`). The two shipped add-ons,
-[Shardfolk.Parties](../Shardfolk.Parties/README.md) and
-[Shardfolk.Social](../Shardfolk.Social/README.md), are the worked examples on this page.
+happens to bots through `BotEvents` (`Shardfolk/BotEvents.cs`). The shipped add-ons,
+[Shardfolk.Parties](../Shardfolk.Parties/README.md),
+[Shardfolk.Social](../Shardfolk.Social/README.md) and
+[Shardfolk.Market](../Shardfolk.Market/README.md), are the worked examples on this page.
 
 Shardfolk is compiled as part of ModernUO's `UOContent.dll`, so an add-on follows
 ModernUO's own `CLAUDE.md` code rules and `dev-docs/` like everything else in it.
@@ -124,6 +125,7 @@ bot's think.
 | Event | Arguments | Raised by | When |
 |---|---|---|---|
 | `VendorBought` | `(BotBrain brain, Mobile vendor, Mobile owner, string item, int amount, int price)` | core | A bot bought from a vendor. `owner` is the player who owns a player vendor, null for an NPC shop; `price` is the total. |
+| `ItemBought` | `(BotBrain brain, Mobile vendor, Mobile owner, Item item, int price)` | core | Right after `VendorBought` for a player vendor: the item the bot now holds and the total paid. Market uses it for merchant stock and prices. |
 | `PartyChanged` | `(BotBrain brain, Mobile player, bool joined)` | an add-on, with `BotEvents.RaisePartyChanged` | A bot joined (`true`) or left (`false`) a player's party. Parties raises it. |
 | `FightEnded` | `(BotBrain brain, Mobile foe, BotFightOutcome outcome, bool killed)` | core, and add-ons with `BotEvents.RaiseFightEnded` | A fight is over. The core raises `Defended`, `Hunted` or `Fled`; Parties raises `Controlled` for its companions. |
 | `Died` | `(BotBrain brain, Mobile killer, string place)` | core | A bot died. `killer` may be null; `place` is text such as "at Britain Mine". Not raised for a controlled bot. |
@@ -137,6 +139,17 @@ BotEvents.PartyChanged += OnPartyChanged;
 BotEvents.FightEnded += OnFightEnded;
 BotEvents.Died += OnDied;
 ```
+
+## Other core hooks
+
+| Member | What it is for |
+|---|---|
+| `BotManager.PickListener(speaker, text, accepts, ignoreReplyCooldown)` | The one bot that should answer a spoken line, by chat's own order (named, then talking with, then nearest), among bots that can reply and that `accepts`; with `ignoreReplyCooldown`, bots still on their reply cooldown too (for request lines, not chat). For an add-on that answers lines itself (Market's `wts`/`wtb`). |
+| `BotBrain.RequestPhrasing(listener, situation, meaning, onReply)` | Asks the LLM to say `meaning` in the bot's own voice (its usual system prompt) through the usual request path and reply filter; `onReply(line, outcome, raw)` gets the line (outcome `ok`) or null and why (`llm off`, `backing off`, `busy`, `timeout`, `failed`, `filtered`, `cancelled`, `echo`), and the text before the filter. Checking the line still means `meaning` is the caller's job. |
+| `BotLlm.ForegroundFull` | True when a player's request now would find every LLM slot taken (a background request does not count: it is cancelled for it). For an add-on that would rather not wait. |
+| `BotBrain.StartErrand(description, map, place, range, atArrival)` | Sends an idle, unplanned bot to a place by its normal walking, then runs `atArrival`; the job planner goes on afterwards. False if the bot is busy. |
+| `BotEconomy.PlayerVendorPriceCap` | A `Func<Item, long?>` an add-on sets to lower what bots pay at player vendors (null = no opinion). It can only lower the core cap, never raise it. |
+| `BotPrices.TryGetNpcBuyPrice(type)` / `NpcBuyPriceFor(item)` / `NpcSoldTypes` | What NPC shops pay for a type or for an item as it is (quality included), and every type an NPC shop sells, next to `TryGetNpcPrice` (what they charge). |
 
 ## Core members an add-on uses
 

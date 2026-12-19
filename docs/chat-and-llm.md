@@ -10,7 +10,7 @@ At most one bot answers each line a player says aloud, chosen among the bots in 
 2. Otherwise the bot this player is talking with: the one that answered them within `chatFollowUpSeconds`.
 3. Otherwise, unless a bot answered such a line from this player within `chatAmbientCooldownSeconds`, the first bot in random order that passes its Chattiness roll.
 
-LLM replies are cleaned before a bot says them: only the first line; no "Name:" prefix, *actions*, (asides), quotes, markdown or emojis; cut at the end of a sentence or word to fit 120 characters. A reply that talks like an AI, contains a blocked word (built-in list plus `llmBlockedWords`), a link or brackets, or repeats the player's line is dropped. Whenever there is no usable reply, the bot says a canned line that fits the line it heard (a greeting, thanks, a farewell, trade talk or a question). Rejected replies are logged at Debug level. Party chat (the Parties add-on) keeps its own rules: a companion answers when named or whispered to.
+LLM replies are cleaned before a bot says them: only the first line; no "Name:" prefix, *actions*, (asides), quotes, markdown or emojis; cut at the end of a sentence or word to fit 120 characters. A reply that talks like an AI, talks about the reply instead of giving one ("respond as", "my response", "play Lacey's role", a line ending in ":"), contains a blocked word (built-in list plus `llmBlockedWords`), a link or brackets, or repeats the player's line is dropped. Whenever there is no usable reply, the bot says a canned line that fits the line it heard (a greeting, thanks, a farewell, trade talk or a question). Rejected replies are logged at Debug level. Party chat (the Parties add-on) keeps its own rules: a companion answers when named or whispered to.
 
 A where-question ("where", "how do I get to", "how do I find", "way to", "directions to") naming a
 place on the speaker's facet (a waypoint label, or a town or dungeon region name; the longest
@@ -51,3 +51,27 @@ LLM replies are optional: without an LLM server, bots answer with canned lines.
   test it before saving, and save it to `modernuo.json`; Administrators see it read-only (see
   [Staff panel, Admin](staff-panel.md#admin-administrators-only)).
 
+
+## LLM timing for add-on lines (Shardfolk.Market)
+
+With `Shardfolk.Market`, a bot's trade offer waits `shardfolk.market.llmWaitSeconds` (default 4)
+for the LLM to put the offer in the bot's own words, then says the canned line. The market
+always decides the item, count and price; the LLM's wording is used only if it keeps exactly
+those numbers. When every LLM slot is busy, the canned line is said at once, without waiting.
+
+A slow or one-at-a-time LLM server (for example KoboldCpp on a CPU, about 5-10 s for a short
+reply with a bot's full system prompt) almost never answers within 4 s, so offers stay canned.
+Raise `llmWaitSeconds` to about 10-12 for it, at the cost of a pause before each offer. The
+30 s in which a player can say "deal" start only once the offer is said, so the pause does not
+shorten them.
+
+To check:
+
+- `[BotMarket test <bot name>` asks the LLM for a sample offer with no time limit and shows its
+  line, how long it took, and whether a real offer would use it (or the canned line, and why).
+- With `shardfolk.market.log` on (or `[BotMarket log on` until restart), the log has one
+  `Shardfolk.Market line:` entry per line a bot says: `llm`, or `canned (reason: timeout)` when
+  the wait is too short (followed by "LLM answered after N ms, too late"), or another reason
+  (`busy`, `llm off`, `missing gold`, ...).
+
+See [Shardfolk.Market](../Shardfolk.Market/README.md#trading-with-players).

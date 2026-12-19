@@ -428,6 +428,27 @@ public sealed class BotBrain
         return true;
     }
 
+    /// <summary>
+    /// An add-on's errand: walks to <paramref name="place"/> (within <paramref name="range"/>) by
+    /// the bot's normal walking, then runs <paramref name="atArrival"/>; the job planner goes on
+    /// afterwards. Only for an online, living bot with nothing planned, not fighting, not under
+    /// control and not about to log out; false (nothing planned) otherwise. Game loop.
+    /// </summary>
+    public bool StartErrand(string description, Map map, Point3D place, int range, Action<PlayerMobile> atArrival)
+    {
+        if (atArrival == null || map == null || map == Map.Internal || IsControlled || _fight != null || LogoutPending ||
+            _current != null || _plan.Count > 0 || Body is not { Deleted: false, Alive: true } bot || bot.Map != map)
+        {
+            return false;
+        }
+
+        _plan.Enqueue(BotStep.WalkTo(description, map, place, range));
+        _plan.Enqueue(BotStep.Do(description, atArrival));
+        Activity = description;
+        Watch?.Add($"errand: {description}");
+        return true;
+    }
+
     /// <summary>Back to the job: the planner starts fresh on the next think.</summary>
     public void ReleaseControl()
     {
@@ -3944,6 +3965,70 @@ public sealed class BotBrain
 
         BotLlm.RequestReply(system, history, user, reply => DeliverReply(botSerial, speakerSerial, text, reply));
     }
+
+    /// <summary>
+    /// Asks the LLM to say <paramref name="meaning"/> to <paramref name="listener"/> in this bot's
+    /// own voice (its usual system prompt, add-ons' prompt text included), after
+    /// <paramref name="situation"/> (e.g. "Ann says: wts 50 boards"). <paramref name="onReply"/>
+    /// runs on the game thread with (line, outcome, raw): the line through the usual reply filter,
+    /// or null with the outcome saying why ("llm off", "backing off", "busy", "timeout", "failed",
+    /// "filtered", "cancelled", "echo" = it only repeated the situation); outcome "ok" with a line.
+    /// raw is the LLM's text before the filter. Checking that the line still means
+    /// <paramref name="meaning"/> is the caller's job. Game thread.
+    /// </summary>
+    public void RequestPhrasing(Mobile listener, string situation, string meaning, Action<string, string, string> onReply)
+    {
+        if (!BotConfig.LlmEnabled)
+        {
+            onReply(null, "llm off", null);
+            return;
+        }
+
+        if (BotLlm.BackoffSecondsLeft > 0)
+        {
+            onReply(null, "backing off", null);
+            return;
+        }
+
+        if (Body is not { Deleted: false } bot || listener == null || string.IsNullOrWhiteSpace(meaning))
+        {
+            onReply(null, "failed", null);
+            return;
+        }
+
+        var system = BuildSystemPrompt(bot, listener);
+        var user = PhrasingPrompt(bot.Name, listener.Name, situation, meaning);
+
+        BotLlm.RequestReply(
+            system,
+            user,
+            reply =>
+            {
+                var outcome = BotLlm.LastOutcome ?? "failed";
+                var raw = BotLlm.LastRaw;
+
+                if (reply != null && BotChat.SameLine(reply, situation))
+                {
+                    onReply(null, "echo", raw);
+                }
+                else
+                {
+                    onReply(reply, reply != null ? "ok" : outcome == "ok" ? "filtered" : outcome, raw);
+                }
+            }
+        );
+    }
+
+    /// <summary>
+    /// The user message of a phrasing request. Small models otherwise answer about the task
+    /// ("Let me play Lacey's role:") instead of speaking, so it names who speaks to whom and
+    /// asks for the spoken words only.
+    /// </summary>
+    internal static string PhrasingPrompt(string botName, string listenerName, string situation, string meaning) =>
+        $"{situation}\nYou are {botName}, speaking to {listenerName}. Say this to them in one short line, in your own " +
+        $"words and your own manner (not word for word), keeping every number exactly as written: \"{meaning}\"\n" +
+        $"Answer with only the words {botName} says aloud: no narration, no actions, no notes about roles or " +
+        "responses, nothing before or after the line.";
 
     /// <summary>A canned line that fits what <paramref name="heard"/> is about.</summary>
     private string CannedReply(string heard)

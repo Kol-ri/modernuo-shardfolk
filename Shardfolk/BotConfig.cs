@@ -398,6 +398,10 @@ public static class BotConfig
     /// rescue...). For diagnosing pathing; noisy with many bots.</summary>
     public static readonly bool WalkLog = Bool("walkLog", false);
 
+    /// <summary>shardfolk.vendorLog: logs what a bot decided at each player vendor it browses (what it
+    /// bought, or why nothing: out of reach, not wanted, price over its cap, too little gold, pack full).</summary>
+    public static readonly bool VendorLog = Bool("vendorLog", false);
+
     /// <summary>
     /// shardfolk.openDoors: bots open closed doors in their way, by player rules (never a locked
     /// door; a house door only in a house the bot owns or co-owns). Off = doors are walls to bots.

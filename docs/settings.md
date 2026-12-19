@@ -63,7 +63,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `shopRange` | `2` | How close a bot must be to a player vendor to buy. |
 | `vendorSearchRange` | `80` | How far from home to look for vendors, bankers and player shops. |
 | `houseDeedCost` | `45000` | What a builder pays for a house deed. |
-| `vendorPriceMultiplier` | `3` | Bots skip a player-vendor listing that costs more than this many times what an NPC shop charges for the same item (times its amount). NPC prices come from the shard's own shop lists. |
+| `vendorPriceMultiplier` | `3` | Bots skip a player-vendor listing that costs more than this many times what an NPC shop charges for the same item (times its amount), and never pay that NPC price or more (at most the NPC price less 1 gp), so values of 1 and above all mean "below the NPC price". NPC prices come from the shard's own shop lists. |
 | `vendorFlatPriceCap` | `500` | The most a bot pays for one player-vendor listing of an item that no NPC shop sells. |
 | `vendorSpendPerHour` | `2000` | The most gold one bot spends at player vendors in an hour; a listing over it is never bought. `0` = no limit. |
 
@@ -177,6 +177,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `walkStuckSeconds` | `10` | A walk gives up when it has not got a tile closer in this long (counted in think ticks, like `walkTimeoutSeconds`); the bot sidesteps and tries once more. A bot a player sees, stuck on the way to a goal more than `farTravelTiles` away, walks out of sight instead and fast-travels. |
 | `walkBlockMinutes` | `10` | A goal a bot still could not reach after sidestepping, that stayed watched too long, or that was too crowded with other mobiles to stand within 3 tiles of its range at the end of a fast trip, is skipped by that bot for this long. |
 | `walkLog` | `false` | Logs one line per walk event, with the step it belongs to (see [Walking and travel](walking.md) for the lines). For diagnosing pathing. |
+| `vendorLog` | `false` | Logs what a bot decided at each player vendor it browses: what it bought, or why nothing (out of reach, not on its want list, over its price cap with the cap, listed under a minute ago, too little gold above a quarter of its reserve, pack full). `[BotWatch` shows the same lines. |
 | `openDoors` | `true` | Bots open closed doors in their way, by player rules: never a locked door, and a house door only in a house the bot owns or co-owns. Off = doors are walls to bots (and count as walls in the walk-away test). See [Walking and travel](walking.md). |
 | `roadGraph` | `true` | A bot a player sees, walking farther than `walkLegTiles`, follows a route over the facet's road graph. Off, or with no graph file for the facet, bots walk with legs alone. See [Road graph](walking.md#road-graph). |
 | `roadGridTiles` | `16` | One graph node per this many tiles. A file built with another value is not loaded: run `[BotRoads build` after changing it. |

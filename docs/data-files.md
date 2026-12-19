@@ -10,6 +10,7 @@ Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
 | `roads-<facet>.bin` | A facet's road graph (see [Road graph](walking.md#road-graph)) | `[BotRoads build` |
 | `social.json` | What bots remember about players (`Shardfolk.Social`, json storage) | the server, with every world save and at shutdown, like `bots.json` (with `social.json.bak`) |
 | `social.db` (+ `-wal`, `-shm`) | The same, SQLite storage (`Shardfolk.Social`, optional) | the server's background writer, every few seconds |
+| `market.json` | Trade history of the last 7 days, the goods merchants bought, and each bot's shop (`Shardfolk.Market`) | the server, with every world save and at shutdown, like `bots.json` (with `market.json.bak`) |
 
 Each spawn point and waypoint names its facet, or is `"Both"`: Felucca and Trammel, whose
 towns, mines and forges share coordinates. A "Both" entry is used only on those two (and only
@@ -35,6 +36,7 @@ them, for example:
 /Distribution/Data/Shardfolk/roads-*.bin*
 /Distribution/Data/Shardfolk/social.json*
 /Distribution/Data/Shardfolk/social.db*
+/Distribution/Data/Shardfolk/market.json*
 /Distribution/Backups
 ```
 

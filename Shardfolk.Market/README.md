@@ -1,0 +1,187 @@
+# Shardfolk.Market (add-on)
+
+A market between players and bots: every traded item type has a market price that follows
+trades with players, players buy from and sell to bots through real secure trades, and
+crafter and merchant bots with a house keep a player vendor. No ModernUO patch; works with or
+without the other add-ons.
+
+## The golden rule
+
+Every price a bot pays or asks is strictly between what NPC shops pay players for those
+goods and what NPC shops charge players for them. Buying from an NPC to sell to a bot, or
+buying from a bot to sell to an NPC, never pays.
+
+- An item type is traded only if some NPC shop sells it (the ceiling: the cheapest NPC price)
+  and NPCs pay less for it than they charge (the floor: the best NPC buy price, 0 if no NPC
+  buys it). Types NPCs sell for no more than they pay, and types no NPC sells (logs, most
+  crafted goods), are never traded. Prices come from the shard's own shop lists, read once
+  at start-up. While a faction town has cut its NPC prices (a negative town tax), the ceiling
+  is that town's lower price.
+- The check is on the whole deal: 100 iron ingots that NPCs buy at 4 and sell at 5 go for 401
+  to 499 gold. A lot too small to fit two whole prices strictly inside (one ingot) is not
+  traded at all.
+- What NPCs pay for the actual goods counts too: an exceptional or magic item is never sold
+  for less than an NPC would pay for it.
+- Bots buy at `spreadPercent` below the reference price and sell at `spreadPercent` above it,
+  so buying from one bot to sell to another never pays either.
+
+## Market prices
+
+Each traded type's reference price starts in the middle of its NPC floor and ceiling, and
+moves with the last 7 days of trades between bots and players, by up to `swingPercent`: bots
+selling to players pushes it up, bots buying from players pushes it down (so dumping goods on
+bots lowers what they pay). A few trades barely move it; it never leaves the NPC bounds.
+Trades between bots (a bot buying at a bot's shop) do not count.
+
+Bots buying at player vendors pay at most the market bid for a traded type. (For any item,
+with or without this add-on, the core never pays the NPC price or more.)
+
+`Data/Shardfolk/market.json` holds the trade history, the goods merchants bought and each
+bot's shop; it is written with every world save and at shutdown (crash-safe, previous file
+kept as `market.json.bak`). It is runtime data: never commit it.
+
+## Trading with players
+
+Near bots, a player says what they want:
+
+| Line | Meaning |
+|---|---|
+| `wts 100 iron ingots` / `wts iron ingot 100` | The player wants to sell; one bot that needs them offers its bid. The amount goes before or after the item, which may be singular or plural. |
+| `wtb 20 black pearl` / `wtb bandages` | The player wants to buy; one bot that has them offers its ask. The amount is 1 when left out. |
+| `deal` / `yes` | While the offer is open (30 s from when it is said): opens a secure trade with that bot. With no offer open, the bot that answered in the last 2 minutes says why (its offer ran out, or it made none); a bare `deal` with no market talk at all gets a short reply from the nearest bot. |
+
+
+With trading on, every line starting with wts or wtb is the market's: it never goes on to the
+core's chat or the LLM. A bot answers it with an offer, or the real reason there is none ("Nobody
+here is buying black pearls right now.", "1 iron ingot is too small a lot to price between NPC
+prices. Make it 3 or more.", or how to say it, for a line it cannot read). Other talk about
+trading still goes to chat; there the add-on's prompt text tells the LLM that the bot cannot
+agree prices or meeting places in chat and should send the player to `wts`/`wtb`.
+
+An offer names the count and the total gold and ends with "(say deal)", e.g. "I'll pay 172 gold
+for 40 iron ingots. (say deal)". A bot that needs, or has, fewer than asked offers that many
+instead ("I only need 40."). The market decides the item, count and price. With the LLM on, the
+bot's own voice phrases offers, thanks and refusals (through the core's usual request and reply
+filter); the phrasing is used only if it has exactly the plain line's numbers (none missing, none
+added) and, for an offer, the item, else the plain line. "(say deal)" is always added after it.
+Numbers may be digits ("112gp", "112 coins") or words ("fifty", "a hundred and twelve"); any number
+not in the plain line ("no one" counts as 1) means the plain line. With every LLM slot busy the
+plain line is said at once; LLM off, failed or slower than `llmWaitSeconds`: the plain line. An
+offer's 30 s start when it is said. With `log` on (or `[BotMarket log on`) every line is logged
+with its source, `llm` or `canned (reason: ...)`: `llm off`, `backing off`, `busy`, `timeout`,
+`failed`, `filtered` (the core's reply filter dropped it), `echo`, `missing count`, `missing gold`,
+`missing number N`, `extra number N`, `missing item`, `meta text` (talk about the reply, such as
+"Let me play Lacey's role:"), with the LLM's own text when it was not used. When no bot takes a
+wts or wtb, the log also has each bot in earshot and why not (too far, in another deal, demand
+met, does not use it, restarts used up) and the player's own hourly gold left and sell-back rule.
+
+From its offer until the deal completes, is cancelled or runs out, the bot stands still (its job
+paused) facing the player, and it says why a deal ends: "Too slow, friend." when the offer (30 s)
+or the trade (60 s) runs out, "Changed your mind?" when the player walks away, hides, logs out or
+dies. Offers come only from a bot within 8 tiles, the distance an offer lasts. After a completed
+deal the bot stays put while it thanks the player and 8 s more (`llmWaitSeconds` + 8 s), so a
+quick wts or wtb for the rest still finds it there.
+
+A player who closes the trade window (and is still within 8 tiles) can try again, as with a
+player: the bot stays put for 20 s
+and asks "Want to try again? (say deal)". "deal" opens the same deal (same count and price,
+checked again against the NPC bounds, its goods or purse and the hourly caps), or a fresh wts or
+wtb from that player starts a new one; after 20 s it says "Another time, then." and goes back to
+work. Each player gets 3 such restarts from one bot in 10 minutes; at the next cancel the bot
+declines politely, leaves, and takes no new deal from that player until the 10 minutes are up
+(other bots still do). A cancel is no sale: it never starts the 24-hour rule below. A trade
+cannot be changed once goods are in (as between players): cancel and redo it.
+
+The goods may be put in as several stacks; they count together, and every stack must pass the
+same checks. A bot whose pack is one item short of full asks for them as one stack: ModernUO
+checks a pack's item count for each stack it adds, even one that joins a stack already there,
+and drops what does not fit at the bot's feet. The same goes for the gold a player pays for a
+bot's goods: with a nearly full pack the bot asks for it as one pile. Every ending frees both the bot and the player at once, so a new wts or wtb works
+straight away. An offer a bot made unasked lapses without a word.
+
+One bot answers (a bot named in the line, else the bot the player is talking with, else the
+nearest one that can deal). What bots buy: crafters their trade's materials (up to 500 held),
+mages reagents, adventurers and mages bandages, merchants what is on their want list. What
+bots sell: what they made (crafters), iron ore and ingots (miners), what they bought
+(merchants). Non-stacking goods go one at a time. Now and then a crafter, miner or merchant
+with goods to spare offers some to a player standing close by, by its Chattiness (at most one
+such offer per bot every 15 minutes, and per player every 5).
+
+In the trade window the bot puts in exactly its side (the goods, or the gold) and accepts
+only once the player has accepted with exactly theirs: gold coins for the price (no account
+gold, nothing else), or the goods of the offered type, amount, hue and quality (several
+stacks are fine). It buys only plain goods: hue 0, regular quality, no magic levels, full
+hit points, not blessed, insured, a quest item or a container. Everything is checked again in
+the same moment the trade completes. A bot's pack must have room for what it gets.
+
+The trade is cancelled, and each side gets its goods back, when it runs over 60 s, the bot's
+side changes, either trader dies, is deleted or hides, the player logs out, opens another
+trade, goes more than 8 tiles away or changes facet. A player who died gets their side in
+their corpse; a bot that died keeps its side (gold it put in goes back to its bank), so a bot
+killed mid-trade never drops its stake as loot. A bot deals with one player at a time and a player with one bot. Each bot, and
+each player, moves at most `tradeGoldPerHour` gold in trades an hour. A player who bought a
+type from a bot cannot sell that type to a bot for 24 hours. A crash or restart mid-trade
+returns both sides: the player's at their next login, the bot's on its first think.
+
+### LLM timing
+
+An offer waits `llmWaitSeconds` (default 4) for the LLM's wording, then uses the canned line;
+with every LLM slot busy it uses the canned line at once. A slow or one-at-a-time LLM server
+(KoboldCpp on a CPU: about 5-10 s per short reply) needs it raised to about 10-12, at the cost
+of a pause before each offer. `[BotMarket test <bot>` shows the LLM's reply time, and with
+`log` on the log shows `canned (reason: timeout)` when the wait is too short. The 30 s offer
+clock starts only once the offer is said.
+
+## Bot shops
+
+A crafter or merchant bot that owns a house, and has goods to sell, places one player vendor
+inside it, while its facet has fewer than `shopsPerFacet` bot shops (its house is made public
+if it was not, so players can reach the vendor). About every 20 minutes the bot walks home
+and tends it:
+
+- **Wages**: keeps 3 days of the vendor's charge on it, paid from the bot's own bank. A bot
+  that cannot pay loses its vendor as a player would (ModernUO puts the stock and the vendor's
+  gold in the house's moving crate); at its next visit the bot takes them back: the gold to its
+  bank, the goods to its pack, else its bank box. A new shop needs 180 gp in the bot's bank
+  (3 days of the smallest charge), so a bot that could not pay does not reopen at once.
+- **Takings**: everything above the wages goes to the bot's bank.
+- **Stock**: at most 12 listings, only its own goods (made by it, or bought, for a merchant,
+  no more of a stacking type than it bought), priced at the bots' asking price for that lot
+  and repriced each visit. A listing that can no longer be priced goes back to the bot.
+- Sales count in the market's history as bots selling to players.
+
+Each visit is logged: listings sold since the last visit, wages paid, takings banked, listings,
+and the gold on the vendor. `[BotMarket shops` lists every bot shop.
+
+A deleted bot's shop is removed with its stock and takings.
+
+## Settings (`shardfolk.market.*`)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | Off = the add-on does not register; bots buy at player vendors by the core rules only. |
+| `swingPercent` | `30` | How far (0-90 %) the last 7 days of trades with players move a reference price from the middle of its NPC prices. |
+| `spreadPercent` | `10` | Bots buy this much (1-45 %) below the reference price and sell this much above it. Prices stay strictly inside the NPC bounds either way. |
+| `tradeWithPlayers` | `true` | `wts`/`wtb` offers and secure trades with bots, and bots' own offers. |
+| `tradeGoldPerHour` | `5000` | The most gold one bot, and one player, moves in trades between players and bots in an hour. `0` = no limit. |
+| `botShops` | `true` | Crafters and merchants with a house keep a player vendor. |
+| `shopsPerFacet` | `20` | The most bot shops on one facet. |
+| `llmWaitSeconds` | `4` | With the LLM on, how long a bot waits for it to phrase an offer, thanks or refusal before saying the plain line (0-20; 0 = always the plain line). All LLM slots busy: the plain line at once. |
+| `log` | `false` | Log every market line a bot says with its source (`llm`, or `canned` and why) and the LLM's text when not used. `[BotMarket log on\|off` switches it until restart. |
+
+Out-of-range values are clamped. All are read at start-up.
+
+## Commands
+
+| Command | Access | What it does |
+|---|---|---|
+| `[BotMarket` | GameMaster | The settings, open offers and trades, trades since start-up, bot shops, and the item types traded in the last 7 days (most traded first): NPC floor and ceiling, reference, bid and ask per unit, units bots bought and sold. |
+| `[BotMarket <item> [amount]` | GameMaster | One item type, with what bots pay and ask for a lot of that amount (or why it is not traded). |
+| `[BotMarket test <bot name>` | GameMaster | A sample offer from that bot (something it needs, else its own goods): the canned line, the LLM's line with how long it took (no time limit here), and which a real offer would use and why. Nothing is offered. |
+| `[BotMarket log [on\|off]` | GameMaster | Shows, or switches until restart, the market line log (`shardfolk.market.log`). |
+| `[BotMarket shops` | GameMaster | Every bot shop: where its vendor is, listings, the gold on the vendor and its daily charge, and the bot's bank. |
+| `[BotMarket shop <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: gives a crafter bot a shop now. A small brick house on the first spot near its home the normal placement rules allow (if it has none), a few goods of its own craft (if it has none), enough bank gold for the 180 gp a new shop needs, then it is moved into its house and tends at once. |
+| `[BotMarket tend <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: moves the bot into its house and tends its shop now (wages, takings, stock), and shows what it did. |
+| `[BotMarket tend <bot name> payday` | GameMaster, `shardfolk.devCommands` | Testing: one pay day of the bot's vendor, now, through ModernUO's own pay code; run it again for the next day. It shows the outcome: paid (and what the vendor still holds), or quit unpaid, with what came back to the bot from the moving crate and whether anything new lies on the floor. |
+
+`[BotStats` gets a Market line: trades and gold since start-up, cancelled and open trades, bot shops.

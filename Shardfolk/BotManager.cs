@@ -648,6 +648,72 @@ public static class BotManager
         }
     }
 
+    /// <summary>
+    /// For an add-on answering a spoken line itself: the one bot that should answer it, by the
+    /// same order as chat - the nearest bot named in it; none if it names only someone in range
+    /// who can't take it; else the bot this player is talking with; else the nearest. Only bots
+    /// that can reply (alive, in hearing range, off their reply cooldown) and that
+    /// <paramref name="accepts"/> take part. With <paramref name="ignoreReplyCooldown"/>, a bot still
+    /// typing or on its reply cooldown takes part too (for lines that are requests, not chat).
+    /// Null if there is none. Game loop.
+    /// </summary>
+    public static BotBrain PickListener(Mobile speaker, string text, Predicate<BotBrain> accepts, bool ignoreReplyCooldown = false)
+    {
+        if (speaker?.Map == null || speaker.Map == Map.Internal || string.IsNullOrWhiteSpace(text) || accepts == null)
+        {
+            return null;
+        }
+
+        var followUpBot = FollowUpBot(speaker.Serial, Core.TickCount);
+
+        BotBrain named = null, followUp = null, nearest = null;
+        int namedDistance = int.MaxValue, nearestDistance = int.MaxValue;
+        var namesSomeone = false;
+
+        foreach (var m in speaker.Map.GetMobilesInRange<PlayerMobile>(speaker.Location, BotConfig.HearingRange))
+        {
+            if (m == speaker)
+            {
+                continue;
+            }
+
+            var isNamed = BotChat.IsNamed(text, m.Name);
+            namesSomeone |= isNamed;
+
+            if (!Brains.TryGetValue(m.Serial.Value, out var brain) || !(brain.CanReply(speaker) || ignoreReplyCooldown && brain.Body is { Deleted: false, Alive: true }) ||
+                !accepts(brain))
+            {
+                continue;
+            }
+
+            var distance = BotEconomy.Distance(speaker.Location, m.Location);
+
+            if (isNamed && distance < namedDistance)
+            {
+                named = brain;
+                namedDistance = distance;
+            }
+
+            if (m.Serial == followUpBot)
+            {
+                followUp = brain;
+            }
+
+            if (distance < nearestDistance)
+            {
+                nearest = brain;
+                nearestDistance = distance;
+            }
+        }
+
+        if (named != null)
+        {
+            return named;
+        }
+
+        return namesSomeone ? null : followUp ?? nearest;
+    }
+
     /// <summary>The bot this player is talking with, or Serial.MinusOne. Drops an expired entry.</summary>
     private static Serial FollowUpBot(Serial speaker, long now)
     {
