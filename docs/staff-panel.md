@@ -104,9 +104,14 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
 - The `[BotStats` report, in a scrolling box.
 - **Reset stats**: `[BotStats reset` (asks first).
 - **Chat name test**: `[BotChatTest` (only with `devCommands`).
-- **Find orphans**: lists bot bodies with no profile, paged. It scans every facet, so it runs only
-  when pressed.
-- **Delete orphans** (Admin): `[BotOrphans delete` (asks first, with the count; house owners are kept).
+- **Find orphans**: lists bot bodies with no profile, paged, on every facet and logged out on
+  the internal map. It scans the whole world, so it runs only when pressed.
+- **Delete orphans** (Admin): `[BotOrphans delete`. It asks first, with the count per facet and
+  how many own a house (those are kept). If the safety guard refuses (as many orphans as bots,
+  or no bots at all: what a broken or replaced `bots.json` looks like), the question says so
+  and Yes runs `[BotOrphans delete force`: only when you know `bots.json` is right. The log
+  records who deleted how many, and whether past the guard. Nothing is deleted if `bots.json`
+  was not loaded.
 
 ## Admin (Administrators only)
 

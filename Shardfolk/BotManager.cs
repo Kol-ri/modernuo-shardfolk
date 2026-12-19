@@ -1429,21 +1429,15 @@ public static class BotManager
     }
 
     /// <summary>
-    /// Marks the profiles changed. bots.json is written with every world save and at shutdown,
-    /// in step with the world file that holds the bodies: a profile written sooner would not
-    /// match the bodies after a crash (a new bot without a body, or a deleted one back as an
-    /// orphan).
+    /// Marks the profiles changed. bots.json is written with every world save and only then,
+    /// in step with the world file that holds the bodies: a profile written at any other time
+    /// would not match the bodies after a crash or a stop without a save (a new bot without a
+    /// body, or a deleted one back as an orphan).
     /// </summary>
     public static void SaveProfiles() => ProfilesDirtySince ??= DateTime.Now;
 
     /// <summary>When the profiles were first marked changed since the last bots.json write; null if not.</summary>
     internal static DateTime? ProfilesDirtySince { get; private set; }
-
-    internal static void SaveProfilesAtShutdown()
-    {
-        BotProfileStore.SaveAtShutdown(Profiles);
-        ProfilesDirtySince = null;
-    }
 
     /// <summary>
     /// Copies every profile into <paramref name="copies"/> for a world-save write (fields and

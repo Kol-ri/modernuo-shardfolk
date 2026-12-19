@@ -1984,7 +1984,7 @@ public sealed class BotsPanel : DynamicGump
                 }
             case OrphansFind:
                 {
-                    var found = BotOrphans.Find();
+                    var found = BotOrphans.FindAll();
                     s.Orphans = new List<string>(found.Count);
 
                     foreach (var m in found)
@@ -2649,7 +2649,7 @@ public sealed class BotsPanel : DynamicGump
     private bool ConfirmDeleteOrphans(Mobile from)
     {
         var s = _state;
-        var orphans = BotOrphans.Find();
+        var orphans = BotOrphans.FindAll();
 
         if (orphans.Count == 0)
         {
@@ -2657,24 +2657,36 @@ public sealed class BotsPanel : DynamicGump
             return false;
         }
 
-        if (BotOrphans.WhyUnsafeToDelete(orphans) is { } reason)
+        if (BotOrphans.WhyNeverDelete(orphans) is { } never)
         {
-            s.Say(RedHue, $"These may not be real orphans and will not be deleted: {reason}.");
+            s.Say(RedHue, $"These may not be real orphans and will not be deleted: {never}.");
             return false;
         }
 
+        var guard = BotOrphans.WhyGuardRefuses(orphans);
+
         BotsConfirmGump.DisplayTo(
-            from, s, AccessLevel.Administrator,
-            $"Delete {orphans.Count} orphan bot bodies? Any that own a house are kept.",
+            from, s, AccessLevel.Administrator, DeleteOrphansText(orphans.Count, BotOrphans.Summary(orphans), guard),
             m =>
             {
                 s.Orphans = null;
-                Command(m, "BotOrphans delete");
-            }
+                Command(m, guard == null ? "BotOrphans delete" : "BotOrphans delete force");
+            },
+            guard == null ? BotsConfirmGump.DefaultHeight : DeleteOrphansForceHeight
         );
 
         return true;
     }
+
+    private const int DeleteOrphansForceHeight = 250;
+
+    /// <summary>The Delete orphans confirm text: the count and facets, and the guard's warning when it refuses.</summary>
+    internal static string DeleteOrphansText(int count, string summary, string guard) =>
+        guard == null
+            ? $"Delete {count} orphan bot bodies ({summary})? Any that own a house are kept."
+            : $"Delete {count} orphan bot bodies ({summary})? The safety guard refuses: {guard}. " +
+              "Delete them anyway only if you know bots.json is right (for example, bots deleted just before an unsaved " +
+              "stop). Any that own a house are kept, and the log records who did it.";
 
     private bool ConfirmDeleteFacet(Mobile from)
     {
@@ -2776,7 +2788,7 @@ public sealed class BotsConfirmGump : DynamicGump
     private readonly Action<Mobile> _onYes;
     private readonly int _height;
 
-    private const int DefaultHeight = 180;
+    internal const int DefaultHeight = 180;
 
     public override bool Singleton => true;
 

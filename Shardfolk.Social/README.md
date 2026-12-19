@@ -62,7 +62,7 @@ at once, and normal chat takes over.
 `storage` is read at start-up:
 
 - `json` (default): `Data/Shardfolk/social.json`, written with every world save and at
-  shutdown by the same writer as `bots.json` (copied on the game loop, written off it, with
+  shutdown (copied on the game loop, written off it, crash-safe like `bots.json`, with
   `social.json.bak`). Needs nothing extra.
 - `sqlite`: `Data/Shardfolk/social.db` (WAL, `synchronous=NORMAL`), for long memories:
   `sqliteNotesPerPlayer` notes per player, `sqlitePlayersPerBot` players per bot. Only the

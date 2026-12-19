@@ -32,8 +32,8 @@ their house, crafter state and danger memory, and are listed as offline by `[Bot
 `[GoBot <name>`, `[BotWatch` (with its play style and next planned change) and the `[Bots` panel.
 `[BotStats` and `[BotList` show online/offline per facet and logins/logouts in the last hour.
 `[BotRetireFacet` and `[BotDeleteFacet` find offline bots by the facet they logged out on.
-`[BotOrphans` also lists bot bodies with no profile that wait on the internal map (it does not
-delete those).
+`[BotOrphans` also lists bot bodies with no profile that wait on the internal map, and
+`[BotOrphans delete` removes those too.
 
 ## Idle life
 
