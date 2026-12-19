@@ -49,6 +49,8 @@ The start-up log then shows `Shardfolk: add-on Shardfolk.Parties loaded`.
 `Shardfolk.Social` needs no patch: keep its folder and rebuild. Its optional SQLite storage
 needs one package in the shard's own project file (see [Shardfolk.Social, Storage](../Shardfolk.Social/README.md#storage)).
 
+`Shardfolk.Market` needs no patch either: keep its folder and rebuild.
+
 ## First run
 
 1. Log in with an Administrator (or higher) account: `[BotAutoWaypoints` needs it, the

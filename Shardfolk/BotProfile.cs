@@ -132,14 +132,58 @@ public class BotProfile
 
     public string LogoutMap { get; set; }
 
+    /// <summary>Adds a note as the newest; the same note already held (trimmed, case ignored)
+    /// moves to the newest place instead of being added twice.</summary>
     public void Remember(string note)
     {
+        for (var i = Memory.Count - 1; i >= 0; i--)
+        {
+            if (SameNote(Memory[i], note))
+            {
+                Memory.RemoveAt(i);
+                break;
+            }
+        }
+
         Memory.Add(note);
         while (Memory.Count > BotConfig.MaxMemoryNotes)
         {
             Memory.RemoveAt(0);
         }
     }
+
+    /// <summary>Collapses identical notes, keeping each note's newest occurrence in its place and
+    /// the order of the rest. For profiles saved before <see cref="Remember"/> deduplicated.
+    /// Returns how many notes were removed.</summary>
+    public int MergeRepeatedMemory()
+    {
+        if (Memory == null)
+        {
+            return 0;
+        }
+
+        var removed = 0;
+
+        for (var i = Memory.Count - 1; i > 0; i--)
+        {
+            for (var j = i - 1; j >= 0; j--)
+            {
+                if (SameNote(Memory[j], Memory[i]))
+                {
+                    Memory.RemoveAt(j);
+                    i--; // The kept note moved down one place.
+                    removed++;
+                }
+            }
+        }
+
+        return removed;
+    }
+
+    internal static bool SameNote(string a, string b) =>
+        a == null || b == null
+            ? a == b
+            : a.AsSpan().Trim().Equals(b.AsSpan().Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A new copy for a world-save write; see <see cref="CopyInto"/>.</summary>
     public BotProfile CopyForSave()
