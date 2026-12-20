@@ -251,13 +251,17 @@ public static class MarketTrade
 
     // ---- Offers -------------------------------------------------------------------
 
-    // A "yes" this soon after a bot answered a wts/wtb, with no offer open, gets told why.
+    // A "yes" this soon after a bot answered a wts/wtb, with no offer open, gets told why; a price
+    // question or counter-offer this soon is about that same wts/wtb.
     private const int RecentMs = 2 * 60 * 1000;
 
-    private static readonly Dictionary<Serial, (BotBrain Brain, long At, bool HadOffer)> _recent = new();
+    private static readonly Dictionary<Serial, RecentTalk> _recent = new();
 
-    private static void NoteContact(PlayerMobile player, BotBrain brain, bool hadOffer, long now) =>
-        _recent[player.Serial] = (brain, now, hadOffer);
+    /// <summary>The last wts/wtb a bot answered for a player: the bot, when, whether it made an offer, and what was asked.</summary>
+    public readonly record struct RecentTalk(BotBrain Brain, long At, bool HadOffer, MarketSide Side, Type Type, int Amount);
+
+    private static void NoteContact(PlayerMobile player, BotBrain brain, bool hadOffer, long now, MarketSide side, Type type, int amount) =>
+        _recent[player.Serial] = new RecentTalk(brain, now, hadOffer, side, type, amount);
 
     /// <summary>
     /// The bot that last answered this player's wts/wtb within 2 minutes, and whether that answer
@@ -265,22 +269,28 @@ public static class MarketTrade
     /// </summary>
     public static bool TryGetRecent(Mobile player, out BotBrain brain, out bool hadOffer)
     {
-        brain = null;
-        hadOffer = false;
+        var found = TryGetRecentTalk(player, out var talk);
+        brain = talk.Brain;
+        hadOffer = talk.HadOffer;
+        return found;
+    }
 
-        if (!_recent.TryGetValue(player.Serial, out var r))
+    /// <summary>The last wts/wtb a bot answered for this player within 2 minutes. False if none.</summary>
+    public static bool TryGetRecentTalk(Mobile player, out RecentTalk talk)
+    {
+        if (player == null || !_recent.TryGetValue(player.Serial, out talk))
         {
+            talk = default;
             return false;
         }
 
-        if (Core.TickCount - r.At >= RecentMs || r.Brain.Body is not { Deleted: false })
+        if (Core.TickCount - talk.At >= RecentMs || talk.Brain.Body is not { Deleted: false })
         {
             _recent.Remove(player.Serial);
+            talk = default;
             return false;
         }
 
-        brain = r.Brain;
-        hadOffer = r.HadOffer;
         return true;
     }
 
@@ -311,7 +321,7 @@ public static class MarketTrade
         {
             if (refusal != null)
             {
-                NoteContact(player, brain, false, now);
+                NoteContact(player, brain, false, now, side, type, amount);
             }
 
             return null;
@@ -334,7 +344,7 @@ public static class MarketTrade
 
         _offersByPlayer[player.Serial] = offer;
         _offersByBot[bot.Serial] = offer;
-        NoteContact(player, brain, true, now);
+        NoteContact(player, brain, true, now, side, type, amount);
 
         // The bot stands still from its offer until the deal ends.
         Hold(brain, $"making a deal with {player.Name}");
@@ -621,7 +631,7 @@ public static class MarketTrade
             // The offer stays open (and the bot held) until its own time runs out.
             _offersByPlayer[player.Serial] = offer;
             _offersByBot[bot.Serial] = offer;
-            NoteContact(player, brain, true, Core.TickCount);
+            NoteContact(player, brain, true, Core.TickCount, offer.Side, offer.Type, offer.Requested);
             MarketVoice.Say(brain, player, null, "Come a little closer and say deal again.");
             return;
         }
@@ -849,7 +859,7 @@ public static class MarketTrade
 
         if (World.FindMobile(offer.Player) is PlayerMobile player && offer.Brain?.Body is { Deleted: false } bot)
         {
-            NoteContact(player, offer.Brain, true, Core.TickCount);
+            NoteContact(player, offer.Brain, true, Core.TickCount, offer.Side, offer.Type, offer.Requested);
 
             if (offer.Restart && why == TooSlow)
             {
@@ -1057,7 +1067,7 @@ public static class MarketTrade
 
         _offersByPlayer[player.Serial] = offer;
         _offersByBot[bot.Serial] = offer;
-        NoteContact(player, brain, true, now);
+        NoteContact(player, brain, true, now, offer.Side, offer.Type, offer.Requested);
         return offer;
     }
 

@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using Server.Logging;
 using Server.Mobiles;
+using Server.Text;
 
 namespace Server.Shardfolk;
 
@@ -53,7 +54,7 @@ public static class MarketChat
 
         if (!IsMarketLine(text))
         {
-            return false;
+            return OnPriceTalk(player, text);
         }
 
         if (!TryParse(text, out var side, out var amount, out var type))
@@ -110,6 +111,255 @@ public static class MarketChat
     }
 
     public const string HowToLine = "Say it like \"wts 50 boards\" to sell or \"wtb 50 boards\" to buy.";
+
+    // ---- Price talk ---------------------------------------------------------------
+
+    /// <summary>How a counter-offer's number is meant: per item ("50 a board"), for the lot ("400 for the lot"), or unclear.</summary>
+    public enum CounterKind
+    {
+        Either,
+        PerItem,
+        Total
+    }
+
+    /// <summary>
+    /// Within 2 minutes of a bot answering this player's wts/wtb, about that same item and amount:
+    /// a price question ("how much?") gets the bot's price as a real offer, and a counter-offer
+    /// ("50 a board", "400 for the lot") gets the bot's price back as a real offer, with a canned
+    /// line saying how it compares. The price is always the market's (its ask after Greed when the
+    /// bot sells, its bid when it buys), so a counter-offer never moves it. False = not price talk.
+    /// </summary>
+    private static bool OnPriceTalk(PlayerMobile player, string text)
+    {
+        if (!MarketTrade.TryGetRecentTalk(player, out var talk))
+        {
+            return false;
+        }
+
+        var question = IsPriceQuestion(text);
+        long number = 0;
+        var kind = CounterKind.Either;
+
+        if (!question && !TryParseCounter(text, out number, out kind))
+        {
+            return false;
+        }
+
+        if (MarketTrade.TryGetDeal(player, out var trading))
+        {
+            Reply(trading, player, null, "Let's finish this trade first.");
+            return true;
+        }
+
+        var brain = talk.Brain;
+        var offer = MarketTrade.TryMakeOffer(brain, player, talk.Side, talk.Type, talk.Amount, out var refusal);
+
+        if (offer == null)
+        {
+            Reply(brain, player, text, refusal ?? "I can't trade right now.");
+            return true;
+        }
+
+        if (question)
+        {
+            Announce(offer, player, $"{player.Name} asks: {text}");
+            return true;
+        }
+
+        var theirs = CounterTotal(number, kind, offer.Amount, offer.Requested, offer.Price);
+
+        // Canned, no LLM: the line names a price the player did not offer.
+        MarketVoice.Say(
+            offer.Brain, player, null, CounterLine(offer, player, theirs), dealHint: true, stillWanted: () => MarketTrade.IsOpen(offer),
+            onSaid: () => MarketTrade.StartOfferClock(offer), count: offer.Amount, gold: offer.Price
+        );
+        return true;
+    }
+
+    /// <summary>The answer to a counter-offer of <paramref name="theirs"/> gold in all: how it compares, then the bot's own offer.</summary>
+    public static string CounterLine(MarketOffer offer, PlayerMobile player, long theirs)
+    {
+        var meaning = OfferMeaning(offer, player, false);
+
+        if (theirs == offer.Price)
+        {
+            return $"That works. {meaning}";
+        }
+
+        if (offer.Side == MarketSide.BotSells)
+        {
+            return theirs < offer.Price ? $"Can't go that low. {meaning}" : $"No need to pay that much. {meaning}";
+        }
+
+        return theirs > offer.Price ? $"Can't pay that much. {meaning}" : $"I'll pay more than that. {meaning}";
+    }
+
+    /// <summary>
+    /// A counter-offer's gold for the whole offer: per item times the amount offered, or the total
+    /// (scaled down when the bot offers fewer than were asked for). When the line does not say
+    /// which, the reading nearer the bot's own price.
+    /// </summary>
+    public static long CounterTotal(long number, CounterKind kind, int amount, int requested, long price)
+    {
+        var perItem = number * amount;
+        var total = requested > amount && requested > 0 ? number * amount / requested : number;
+
+        return kind switch
+        {
+            CounterKind.PerItem => perItem,
+            CounterKind.Total   => total,
+            _                   => Ratio(perItem, price) <= Ratio(total, price) ? perItem : total
+        };
+
+        static double Ratio(long a, long b) => a <= 0 || b <= 0 ? double.MaxValue : Math.Max(a, b) / (double)Math.Min(a, b);
+    }
+
+    private static readonly string[] PriceQuestions =
+    {
+        "how much", "your price", "what price", "what's the price", "whats the price", "what is the price", "what do you want for", "what would you want",
+        "what would you take", "what will you take", "what'll it cost", "what will it cost", "what does it cost",
+        "what's it cost", "what would it cost", "what are you asking", "what're you asking", "what do you ask",
+        "what would you pay", "what will you pay", "what'll you pay", "what do you pay", "what you paying", "what are you paying"
+    };
+
+    /// <summary>"how much?", "what's your price", "price?", "what would you pay": asking a bot for its price.</summary>
+    public static bool IsPriceQuestion(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var t = Normalize(text);
+        var bare = t.Trim().TrimEnd('?', '!', '.').Trim();
+        return bare is "price" or "cost" or "how much" || BotChat.ContainsAnyWord(t, PriceQuestions);
+    }
+
+    private static readonly string[] PerItemWords = { "each", "apiece", "ea", "per" };
+
+    private static readonly string[] TotalWords = { "total", "altogether", "lot", "all", "everything", "them", "those" };
+
+    private static readonly string[] GoldWords = { "gold", "gp", "g", "coins", "coin" };
+
+    // A word just after the number that makes it a price: "50 for", "50 then".
+    private static readonly string[] CueAfter = { "for", "then", "and" };
+
+    // A word just before the number that makes it a price: "for 50", "how about 50", "I'll give 50".
+    private static readonly string[] CueBefore = { "for", "about", "take", "give", "pay", "it", "at", "offer", "do", "accept" };
+
+    /// <summary>
+    /// "50 a board", "50 each", "400 for the lot", "how about 45?", "500 gold": a counter-offer with
+    /// one number (digits, "1,200" and "50gp" count) in a short line, and a word that makes it a
+    /// price. False for other lines with a number ("I need 50 more").
+    /// </summary>
+    public static bool TryParseCounter(string text, out long number, out CounterKind kind)
+    {
+        number = 0;
+        kind = CounterKind.Either;
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var words = Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        if (words.Length is 0 or > 10)
+        {
+            return false;
+        }
+
+        var at = -1;
+        var goldSuffix = false;
+
+        for (var i = 0; i < words.Length; i++)
+        {
+            var w = words[i];
+
+            if (w.AsSpan().IndexOfAnyInRange('0', '9') < 0)
+            {
+                continue;
+            }
+
+            var digits = 0;
+
+            while (digits < w.Length && char.IsAsciiDigit(w[digits]))
+            {
+                digits++;
+            }
+
+            var suffix = w[digits..];
+
+            // A second number, or a word like "5x" or "x2": not a counter-offer.
+            if (at >= 0 || digits == 0 || suffix.Length > 0 && Array.IndexOf(GoldWords, suffix) < 0 || digits > 9)
+            {
+                return false;
+            }
+
+            at = i;
+            goldSuffix = suffix.Length > 0;
+            number = long.Parse(w.AsSpan(0, digits));
+        }
+
+        if (at < 0 || number <= 0)
+        {
+            return false;
+        }
+
+        var next = at + 1 < words.Length ? words[at + 1] : null;
+        var after = next != null && Array.IndexOf(GoldWords, next) >= 0 ? at + 2 : at + 1;
+        var perItem = false;
+        var total = false;
+
+        for (var i = 0; i < words.Length; i++)
+        {
+            perItem |= Array.IndexOf(PerItemWords, words[i]) >= 0;
+            total |= Array.IndexOf(TotalWords, words[i]) >= 0;
+        }
+
+        // "50 a board", "50 gold an ingot".
+        if (after + 1 < words.Length && words[after] is "a" or "an" && words[after + 1] is not ("lot" or "total" or "deal"))
+        {
+            perItem = true;
+        }
+
+        var cue = goldSuffix || perItem || total || words.Length == 1 ||
+                  next != null && (Array.IndexOf(GoldWords, next) >= 0 || Array.IndexOf(CueAfter, next) >= 0) ||
+                  at > 0 && Array.IndexOf(CueBefore, words[at - 1]) >= 0;
+
+        if (!cue)
+        {
+            return false;
+        }
+
+        kind = perItem == total ? CounterKind.Either : perItem ? CounterKind.PerItem : CounterKind.Total;
+        return true;
+    }
+
+    // Lower case, straight apostrophes, digit groups joined ("1,200"), punctuation as spaces.
+    private static string Normalize(string text)
+    {
+        using var sb = ValueStringBuilder.Create(text.Length);
+
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = char.ToLowerInvariant(text[i]);
+
+            if (c is '\u2019' or '\u2018')
+            {
+                c = '\'';
+            }
+
+            if (c == ',' && i > 0 && i + 1 < text.Length && char.IsAsciiDigit(text[i - 1]) && char.IsAsciiDigit(text[i + 1]))
+            {
+                continue;
+            }
+
+            sb.Append(char.IsLetterOrDigit(c) || c == '\'' ? c : ' ', 1);
+        }
+
+        return sb.ToString();
+    }
 
     private static bool OnYes(PlayerMobile player, string text)
     {

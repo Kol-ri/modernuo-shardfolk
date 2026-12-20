@@ -82,7 +82,7 @@ public static class MarketVoice
     /// <summary>
     /// Null if <paramref name="phrased"/> may stand for <paramref name="plain"/>: the same numbers,
     /// none missing and none added, and, if given, the item's word. Else why not: "missing count",
-    /// "missing gold", "missing number N", "extra number N", "missing item", "empty", "too long", "meta text".
+    /// "missing gold", "missing number N", "extra number N", "missing item", "empty", "too long", "meta text", "question" (ends in one; the plain line does not), "asks price".
     /// </summary>
     public static string Check(string plain, string phrased, string mustName, long count = -1, long gold = -1)
     {
@@ -99,6 +99,18 @@ public static class MarketVoice
         if (BotLlm.IsMetaText(phrased))
         {
             return "meta text";
+        }
+
+        // The market names the price: a phrasing that asks the player for theirs, or turns the line
+        // into a question, invites haggling the bot cannot follow through on.
+        if (!plain.TrimEnd().EndsWith('?') && phrased.TrimEnd().TrimEnd('"', '\'', ')').EndsWith('?'))
+        {
+            return "question";
+        }
+
+        if (BotChat.ContainsAnyWord(phrased.Replace('\u2019', '\''), AsksPrice))
+        {
+            return "asks price";
         }
 
         var got = Numbers(phrased);
@@ -118,6 +130,13 @@ public static class MarketVoice
 
         return mustName == null || phrased.Contains(mustName, StringComparison.OrdinalIgnoreCase) ? null : "missing item";
     }
+
+    private static readonly string[] AsksPrice =
+    {
+        "your price", "name your", "name a price", "make me an offer", "make an offer", "what would you pay",
+        "what will you pay", "what do you offer", "how much would you", "how much will you", "what's it worth to you",
+        "what do you say"
+    };
 
     /// <summary>True if <see cref="Check"/> finds nothing wrong.</summary>
     public static bool Keeps(string plain, string phrased, string mustName) => Check(plain, phrased, mustName) == null;
