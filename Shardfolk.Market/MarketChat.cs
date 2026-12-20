@@ -205,6 +205,12 @@ public static class MarketChat
             var (brain, sales) = sellers[i];
             var line = SaleLine(sales);
 
+            // What it names it keeps for the player, so an NPC sell trip doesn't take it first.
+            for (var s = 0; s < Math.Min(sales.Count, SaleLineGoods); s++)
+            {
+                MarketTrade.KeepGoods(brain, sales[s].Type);
+            }
+
             if (i == 0)
             {
                 Reply(brain, player, null, line);
@@ -271,6 +277,9 @@ public static class MarketChat
 
         return result;
     }
+
+    /// <summary>How many kinds of goods <see cref="SaleLine"/> names.</summary>
+    public const int SaleLineGoods = 2;
 
     /// <summary>
     /// "I've got 40 iron ingots for 199 gold (about 5 each). Say wtb 40 iron ingots." With a second

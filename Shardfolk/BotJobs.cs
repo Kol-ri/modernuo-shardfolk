@@ -860,6 +860,8 @@ public static class BotJobs
     /// </summary>
     private static bool PlanCrafterSellTrip(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, CraftSpec spec, Func<Item, bool> filter)
     {
+        // Goods an add-on holds back are not offered, so they never count as unsold.
+        filter = NotHeld(brain, filter);
         var offered = new HashSet<Type>();
 
         foreach (var item in bot.Backpack.Items)
@@ -1702,6 +1704,14 @@ public static class BotJobs
         Action<PlayerMobile, int, BaseVendor> sold = null
     )
     {
+        filter = NotHeld(brain, filter);
+
+        // Everything it would sell is held back for a player: nothing to take to an NPC now.
+        if (!HasAny(bot, filter))
+        {
+            return false;
+        }
+
         var vendor = BotEconomy.FindVendorBuying(bot, brain.Home, BotConfig.VendorSearchRange, filter, brain.IsTargetBlocked);
 
         if (vendor == null)
@@ -1734,6 +1744,28 @@ public static class BotJobs
         plan.Enqueue(BotStep.Do("banking gold", b => BotEconomy.DepositExtraGold(b, keep)));
 
         return true;
+    }
+
+    /// <summary><paramref name="filter"/>, less the items an add-on holds back (<see cref="BotAddons.HoldsItem"/>).</summary>
+    private static Func<Item, bool> NotHeld(BotBrain brain, Func<Item, bool> filter) =>
+        item => filter(item) && !BotAddons.HoldsItem(brain, item);
+
+    private static bool HasAny(PlayerMobile bot, Func<Item, bool> filter)
+    {
+        if (bot.Backpack == null)
+        {
+            return false;
+        }
+
+        foreach (var item in bot.Backpack.Items)
+        {
+            if (filter(item))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsMiningGoods(Item item) => item is IronIngot or IronOre;

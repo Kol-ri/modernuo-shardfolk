@@ -99,6 +99,7 @@ runs their `Configure()` in, so do not rely on it) and walks that list at each c
 | `OnStarted()` | Once at start-up, after the bots have started and the "add-on loaded" lines. `BotManager.AllBotProfiles` holds every profile. | none | does nothing | all called |
 | `FollowsPlayer(brain, player)` | Before an LLM reply to `player`, through `BotAddons.FollowsPlayer`. | True: the add-on runs this bot as following that player (a party companion and its master), so the reply may talk about following, coming, leading or waiting (`PromiseCheck.AllowFollow`). | `false` | any true wins |
 | `RejectReply(brain, speaker, reply)` | Through `BotAddons.RejectReply`, on the game loop, before an LLM chat reply is said (after the core's filter). | Why the reply must not be said (a claim the add-on knows is false), or null. A rejected reply is replaced by a polite no and logged at Debug. Market rejects claims of goods the bot cannot sell. | `null` | first non-null wins |
+| `HoldsItem(brain, item)` | Through `BotAddons.HoldsItem`, on the game loop, when the core plans an NPC sell trip and sells. | True: the bot keeps this item for now; sell trips leave it in the backpack, and a trip with nothing else to sell is not made. Market holds goods it has offered to a player. | `false` | any true wins |
 
 Because `Describe`, `Greeting` and `CannedLine` take the first answer, return null whenever the
 add-on has nothing to say about that bot, so another add-on's text can show.

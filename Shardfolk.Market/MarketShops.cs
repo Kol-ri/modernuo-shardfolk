@@ -370,6 +370,12 @@ public static class MarketShops
 
             var type = item.GetType();
 
+            // Offered to a player who may still come to buy it from the bot itself.
+            if (MarketTrade.KeepsGoods(brain, type))
+            {
+                continue;
+            }
+
             // A merchant puts out no more of a stacking type than it bought.
             if (brain.Profile.Job?.ToLowerInvariant() == "merchant" && item.Stackable && MarketGoods.BoughtUnits(bot, type) < item.Amount)
             {

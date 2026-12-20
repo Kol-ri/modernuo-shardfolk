@@ -19,6 +19,7 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 - Add-ons: new `IBotAddon` members `Tune`, `PromptStable`, `WatchLines`, `CannedLine`, `ProvidesTraits`, `Temperament`, `JobWeight`, `OnBotCreated`, `OnStarted` and `FollowsPlayer`, all optional; `BotTraits.Of`, `BotManager.AllBotProfiles`, and `PromiseCheck` on `BotLlm.RequestReply` (see `docs/writing-addons.md`).
 - Chat: while a player's conversation partner is in range and alive but still thinking up or typing its answer, no other bot answers their unnamed lines.
 - Chat: a bot a player talks to (by name, or as their conversation partner) stops its errand, faces them and waits until 30 s after their last line or until they walk out of hearing range, then carries on; it also waits until its own answer is said. Never while fighting, fleeing, controlled or following that player as a companion. New setting `chatHoldSeconds` (30, 0 = off).
+- Market: goods a bot has offered or named to a player ("I've got 1 crossbow for 40 gold", a wtb offer) are kept for them for 8 minutes: no NPC sell trip or shop listing takes them meanwhile. New setting `market.holdGoodsMinutes` (8, 0 = off), new optional `IBotAddon.HoldsItem`; `[BotWatch` shows what a bot keeps.
 
 ## v2.9.2 (2026-12-20)
 

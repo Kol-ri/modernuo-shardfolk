@@ -65,6 +65,10 @@ still claims goods the bot cannot sell ("I have some boards", "I might have boar
 "I have plenty for sale" from a bot with nothing to sell) is dropped for a polite no; a reply that
 denies having them ("I'm out of boards") is kept.
 
+Goods a bot has offered or named to a player are kept for them for `holdGoodsMinutes` (8 by
+default): the bot does not take them to an NPC shop or list them in its own shop meanwhile, so a
+player who walks over to buy still finds them. The bot can still sell them to any player.
+
 An offer names the count and the total gold and ends with "(say deal)", e.g. "I'll pay 172 gold
 for 40 iron ingots. (say deal)". A bot that needs, or has, fewer than asked offers that many
 instead ("I only need 40."). The market decides the item, count and price. With the LLM on, the
@@ -176,6 +180,7 @@ A deleted bot's shop is removed with its stock and takings.
 | `botShops` | `true` | Crafters and merchants with a house keep a player vendor. |
 | `shopsPerFacet` | `20` | The most bot shops on one facet. |
 | `llmWaitSeconds` | `4` | With the LLM on, how long a bot waits for it to phrase an offer, thanks or refusal before saying the plain line (0-20; 0 = always the plain line). All LLM slots busy: the plain line at once. |
+| `holdGoodsMinutes` | `8` | Goods a bot has offered to a player (a wtb offer, a price answer) or named in an answer to "what's for sale" stay in its backpack this long, renewed by each new offer: its NPC sell trips and its shop leave them alone (0-60; 0 = off). `[BotWatch` shows what it keeps. |
 | `log` | `false` | Log every market line a bot says with its source (`llm`, or `canned` and why) and the LLM's text when not used. `[BotMarket log on\|off` switches it until restart. |
 
 Out-of-range values are clamped. All are read at start-up.
