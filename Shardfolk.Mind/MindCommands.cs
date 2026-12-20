@@ -73,13 +73,30 @@ public static class MindCommands
             BotReply.Send(m, $"Rolled new traits for {profile.Name} (saved with the next world save).");
         }
 
-        BotReply.Send(m, TraitsLine(profile));
-        BotReply.Send(m, $"Persona: {profile.Persona}");
+        foreach (var line in Report(profile))
+        {
+            BotReply.Send(m, line);
+        }
+    }
+
+    /// <summary>
+    /// What [BotMind &lt;name&gt; shows, every line starting with the bot's name so it cannot be taken
+    /// for another speaker's line in the journal.
+    /// </summary>
+    internal static List<string> Report(BotProfile profile)
+    {
+        var lines = new List<string>
+        {
+            $"{profile.Name}: {TraitsLine(profile)}",
+            $"{profile.Name}: Persona: {profile.Persona}"
+        };
 
         if (MindConfig.Personality)
         {
-            SendTuned(m, profile);
+            AddTuned(lines, profile);
         }
+
+        return lines;
     }
 
     /// <summary>"Mind: Warmth 62, Greed 40, Nerve 55, Talk 35 (friendly, curt)".</summary>
@@ -92,27 +109,26 @@ public static class MindCommands
         return $"Mind: Warmth {t.Warmth}, Greed {t.Greed}, Nerve {t.Nerve}, Talk {t.Talk}{manner}{rolled}";
     }
 
-    private static void SendTuned(Mobile m, BotProfile profile)
+    private static void AddTuned(List<string> lines, BotProfile profile)
     {
         var brain = BotManager.GetBrain(World.FindMobile((Serial)profile.Serial));
+        var name = profile.Name;
 
-        BotReply.Send(
-            m,
-            $"Flees at {Tuned(brain, profile, BotKnob.FleeHealthPercent, BotConfig.FleeHealthPercent):F0}% hits (setting {BotConfig.FleeHealthPercent}), from foes rated {Tuned(brain, profile, BotKnob.FleeDanger, BotConfig.FleeDanger):F2}+ ({BotConfig.FleeDanger:F2}), hunts below {Tuned(brain, profile, BotKnob.HuntMaxDanger, BotConfig.HuntMaxDanger):F2} ({BotConfig.HuntMaxDanger:F2})"
+        lines.Add(
+            $"{name}: Flees at {Tuned(brain, profile, BotKnob.FleeHealthPercent, BotConfig.FleeHealthPercent):F0}% hits (setting {BotConfig.FleeHealthPercent}), from foes rated {Tuned(brain, profile, BotKnob.FleeDanger, BotConfig.FleeDanger):F2}+ ({BotConfig.FleeDanger:F2}), hunts below {Tuned(brain, profile, BotKnob.HuntMaxDanger, BotConfig.HuntMaxDanger):F2} ({BotConfig.HuntMaxDanger:F2})"
         );
 
         var spend = BotConfig.VendorSpendPerHour > 0
             ? $"{Tuned(brain, profile, BotKnob.VendorSpendPerHour, BotConfig.VendorSpendPerHour):F0}/h ({BotConfig.VendorSpendPerHour})"
             : "no limit";
 
-        BotReply.Send(
-            m,
-            $"Greets {Tuned(brain, profile, BotKnob.GreetChance, profile.Chattiness):F0}% (Chattiness {profile.Chattiness}), hangout {Tuned(brain, profile, BotKnob.HangoutSeconds, SampleHangoutSeconds):F0}s per {SampleHangoutSeconds}s, vendor spend {spend}"
+        lines.Add(
+            $"{name}: Greets {Tuned(brain, profile, BotKnob.GreetChance, profile.Chattiness):F0}% (Chattiness {profile.Chattiness}), hangout {Tuned(brain, profile, BotKnob.HangoutSeconds, SampleHangoutSeconds):F0}s per {SampleHangoutSeconds}s, vendor spend {spend}"
         );
 
-        if (MindTone.PromptLine(BotTraits.Of(profile)) is { } line)
+        if (MindTone.PromptLine(BotTraits.Of(profile)) is { } prompt)
         {
-            BotReply.Send(m, $"Prompt: {line}");
+            lines.Add($"{name}: Prompt: {prompt}");
         }
     }
 

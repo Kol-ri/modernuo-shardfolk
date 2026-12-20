@@ -3,7 +3,8 @@
 //
 //  [BotMarket                 traded item types of the last 7 days: NPC bounds, reference,
 //                             bid and ask per unit, units bots bought and sold (GameMaster)
-//  [BotMarket <item> [amount] one item type, with the bid and ask for that lot
+//  [BotMarket <item> [amount] one item type (traded or not): NPC prices, reference, trades, and
+//                             the bid and ask for that lot
 //  [BotMarket test <bot>     a sample offer from that bot: the canned line, the LLM's line, and
 //                             which a real offer would use
 //  [BotMarket log [on|off]   log every market line and its source, until restart
@@ -15,6 +16,7 @@
 // =====================================================================================
 
 using System;
+using System.Collections.Generic;
 using Server.Commands;
 using Server.Mobiles;
 
@@ -297,15 +299,43 @@ public static class MarketCommands
 
     private static void ShowOne(Mobile from, Type type, int amount)
     {
-        Line(from, type);
+        foreach (var line in DescribeOne(type, amount))
+        {
+            BotReply.Send(from, line);
+        }
+    }
+
+    /// <summary>
+    /// [BotMarket &lt;item&gt; [amount]: one item type's NPC prices, market reference and recent trades
+    /// (shown with none too), then the bid and ask for that lot, and the lowest ask a generous bot makes.
+    /// </summary>
+    internal static List<string> DescribeOne(Type type, int amount)
+    {
+        var lines = new List<string>();
+        var name = MarketGoods.NameOf(type);
+        MarketPrices.TryGetBounds(type, out var floor, out var ceiling);
+        MarketPrices.Totals(type, out var bought, out var sold, out var gold, out var trades);
+        var reference = MarketPrices.ReferenceUnit(type);
+
+        var history = trades == 0
+            ? $"no trades in the last {MarketPrices.HistoryDays} days"
+            : $"last {MarketPrices.HistoryDays} days bots bought {bought}, sold {sold}, {trades} trades, {gold}gp";
+
+        lines.Add($"{name}: NPC shops pay {floor}gp and sell for {ceiling}gp each; market reference {reference:F2}; {history}.");
 
         if (MarketPrices.TryQuote(type, amount, 0, out var quote))
         {
-            BotReply.Send(from, $"Lot of {amount}: bots pay {quote.Bid}gp, bots ask {quote.Ask}gp (plain goods).");
+            var generous = MarketPrices.AskFor(quote, 0);
+            var greed = generous < quote.Ask ? $", a generous bot (Greed 0) down to {generous}gp" : "";
+            lines.Add(
+                $"Lot of {amount} (plain goods): bots pay {quote.Bid}gp, bots ask {quote.Ask}gp{greed}; NPCs would pay {(long)amount * floor}gp."
+            );
         }
         else
         {
-            BotReply.Send(from, $"A lot of {amount} is not traded: no two whole prices fit strictly between the NPC prices.");
+            lines.Add($"A lot of {amount} is not traded: no two whole prices fit strictly between the NPC prices.");
         }
+
+        return lines;
     }
 }

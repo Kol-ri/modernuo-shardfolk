@@ -29,11 +29,10 @@ one list; `bots.json` is unchanged; a bot's memory keeps each note once, a repea
 place, and repeats saved by an earlier version are merged once at start-up), then any add-on's line about the
 speaker (`Shardfolk.Social`). An add-on may also add stable lines right after the persona and trade
 (`Shardfolk.Mind`: "Your manner: grumpy, curt, cautious.").
-The whole prompt stays under about 350 tokens (1,400 characters), dropping the add-on lines about the
-speaker first (piece by piece), then the oldest memory notes, and the stable add-on lines last. The last
-`llmHistoryLines` exchanges with the
-same speaker go along as chat messages, where-answers included. `[BotStats` shows the average
-reply time and prompt length.
+The whole prompt stays under about 350 tokens (1,400 characters), dropping the add-on lines about
+the speaker first (piece by piece), then the oldest memory notes, and the stable add-on lines last.
+The last `llmHistoryLines` exchanges with the same speaker go along as chat messages, where-answers
+included. `[BotStats` shows the average reply time and prompt length.
 
 ## Setting up an LLM
 
