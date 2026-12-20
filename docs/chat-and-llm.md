@@ -10,7 +10,7 @@ At most one bot answers each line a player says aloud, chosen among the bots in 
 2. Otherwise the bot this player is talking with: the one that answered them within `chatFollowUpSeconds`.
 3. Otherwise, unless a bot answered such a line from this player within `chatAmbientCooldownSeconds`, the first bot in random order that passes its Chattiness roll.
 
-LLM replies are cleaned before a bot says them: only the first line; no "Name:" prefix, *actions*, (asides), quotes, markdown or emojis; cut at the end of a sentence or word to fit 120 characters. A reply that narrates instead of speaking (it starts with the bot's or the other speaker's name, He or She, followed by a body-language or movement verb such as "nods", "smiles", "walks" or "points"; starts with such a verb and no subject, as in "Nods and turns away."; or has a clause like ", gesturing ...") keeps only its "quoted" speech, and is dropped if nothing is quoted; the prompt also asks for spoken words only. A reply that talks like an AI, talks about the reply instead of giving one ("respond as", "my response", "play Lacey's role", a line ending in ":"), contains a blocked word (built-in list plus `llmBlockedWords`), a link or brackets, or repeats the player's line is dropped. Whenever there is no usable reply, the bot says a canned line that fits the line it heard (a greeting, thanks, a farewell, trade talk or a question). Rejected replies are logged at Debug level. Party chat (the Parties add-on) keeps its own rules: a companion answers when named or whispered to.
+LLM replies are cleaned before a bot says them: only the first line; no "Name:" prefix, *actions*, (asides), quotes, markdown or emojis; cut at the end of a sentence or word to fit 120 characters. A reply that narrates instead of speaking (it starts with the bot's or the other speaker's name, He or She, followed by a body-language or movement verb such as "nods", "smiles", "walks" or "points"; starts with such a verb and no subject, as in "Nods and turns away."; or has a clause like ", gesturing ...") keeps only its "quoted" speech, and is dropped if nothing is quoted; the prompt also asks for spoken words only. A reply that talks like an AI, talks about the reply instead of giving one ("respond as", "my response", "play Lacey's role", a line ending in ":"), contains a blocked word (built-in list plus `llmBlockedWords`), a link or brackets, or repeats the player's line is dropped. So is a reply that promises a deed the bot will not do ("I'll follow you", "follow me", "meet you at the bank", "I'll sell you", "I'll give you", "on my way", "wait for me", "let's go"): bots only act on real commands (a Parties companion's orders, a Market trade), and for those the add-on phrases the line itself. A party companion may still talk about following, coming and waiting to its own master. After a dropped promise, and for any request line ("follow me", "sell me ...") with no usable reply, the bot says a polite no ("not today", "maybe another time"), never a yes. Whenever there is no usable reply, the bot says a canned line that fits the line it heard (a greeting, thanks, a farewell, trade talk or a question). Rejected replies are logged at Debug level. Party chat (the Parties add-on) keeps its own rules: a companion answers when named or whispered to.
 
 A where-question ("where", "how do I get to", "how do I find", "way to", "directions to") naming a
 place on the speaker's facet (a waypoint label, or a town or dungeon region name; the longest
@@ -27,9 +27,11 @@ on the `rhythmTimeZone` clock, region and nearest named waypoint, what it is doi
 sells and one it wants, its latest death) and its memory notes ("Talked with X." notes merged into
 one list; `bots.json` is unchanged; a bot's memory keeps each note once, a repeat moving to the newest
 place, and repeats saved by an earlier version are merged once at start-up), then any add-on's line about the
-speaker (`Shardfolk.Social`).
-The whole prompt stays under about 350 tokens (1,400 characters), dropping the add-on lines first
-(piece by piece), then the oldest memory notes. The last `llmHistoryLines` exchanges with the
+speaker (`Shardfolk.Social`). An add-on may also add stable lines right after the persona and trade
+(`Shardfolk.Mind`: "Your manner: grumpy, curt, cautious.").
+The whole prompt stays under about 350 tokens (1,400 characters), dropping the add-on lines about the
+speaker first (piece by piece), then the oldest memory notes, and the stable add-on lines last. The last
+`llmHistoryLines` exchanges with the
 same speaker go along as chat messages, where-answers included. `[BotStats` shows the average
 reply time and prompt length.
 

@@ -345,7 +345,7 @@ public static class MarketShops
                 continue;
             }
 
-            if (TryAsk(item, out var ask))
+            if (TryAsk(brain, item, out var ask))
             {
                 vi.Price = ask;
                 listings++;
@@ -376,7 +376,7 @@ public static class MarketShops
                 continue;
             }
 
-            if (!TryAsk(item, out var ask))
+            if (!TryAsk(brain, item, out var ask))
             {
                 continue;
             }
@@ -398,8 +398,8 @@ public static class MarketShops
         return listings;
     }
 
-    // The bots' asking price for this listing as it is (quality included).
-    private static bool TryAsk(Item item, out int ask)
+    // The shop owner's asking price for this listing as it is (quality included, its Greed applied).
+    private static bool TryAsk(BotBrain brain, Item item, out int ask)
     {
         ask = 0;
 
@@ -410,7 +410,7 @@ public static class MarketShops
             return false;
         }
 
-        ask = (int)quote.Ask;
+        ask = (int)MarketPrices.AskFor(brain, quote);
         return true;
     }
 
@@ -762,7 +762,7 @@ public static class MarketShops
             item.PlayerConstructed = true;
             bot.Backpack.DropItem(item);
 
-            if (!TryAsk(item, out _) || !MarketGoods.IsOwnGoods(brain, bot, item))
+            if (!TryAsk(brain, item, out _) || !MarketGoods.IsOwnGoods(brain, bot, item))
             {
                 item.Delete();
                 continue;

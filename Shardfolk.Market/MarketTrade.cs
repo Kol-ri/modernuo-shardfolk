@@ -433,7 +433,7 @@ public static class MarketTrade
             return null;
         }
 
-        var price = quote.Ask;
+        var price = MarketPrices.AskFor(brain, quote);
 
         if (price > int.MaxValue || price > BudgetLeft(bot, true, now) || price > BudgetLeft(player, false, now))
         {

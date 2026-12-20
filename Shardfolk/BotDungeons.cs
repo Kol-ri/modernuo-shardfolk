@@ -501,8 +501,13 @@ public static class BotDungeons
     internal static Predicate<Point3D> TooDangerousFor(PlayerMobile bot, Map map)
     {
         var power = BotCombat.Power(bot, BotCombat.CastSkill);
-        return p => Get(map, p).Threat / power >= BotConfig.HuntMaxDanger;
+        var limit = HuntLimit(bot);
+        return p => Get(map, p).Threat / power >= limit;
     }
+
+    /// <summary>This bot's huntMaxDanger, tuned by add-ons (IBotAddon.Tune). Read once per decision.</summary>
+    internal static double HuntLimit(PlayerMobile bot) =>
+        BotAddons.Tune(BotManager.GetBrain(bot), BotKnob.HuntMaxDanger, BotConfig.HuntMaxDanger);
 
     /// <summary>
     /// The least dangerous rated Dungeon waypoint within the bot's work range that it has not recently
@@ -554,7 +559,7 @@ public static class BotDungeons
         var power = BotCombat.Power(bot, BotCombat.CastSkill);
         var label = string.IsNullOrWhiteSpace(site.Label) ? "Dungeon" : site.Label;
         return IsRated(site)
-            ? $"{label} ({site.Map?.Name} {site.Waypoint.X},{site.Waypoint.Y}): typical spawn threat {site.Threat:F1} ({site.Typical}); its power {power:F1}, danger {site.Threat / power:F2} (picks below {BotConfig.HuntMaxDanger:F2})"
+            ? $"{label} ({site.Map?.Name} {site.Waypoint.X},{site.Waypoint.Y}): typical spawn threat {site.Threat:F1} ({site.Typical}); its power {power:F1}, danger {site.Threat / power:F2} (picks below {HuntLimit(bot):F2})"
             : $"{label} ({site.Map?.Name} {site.Waypoint.X},{site.Waypoint.Y}): no hostile spawn found (not rated); its power {power:F1}";
     }
 

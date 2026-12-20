@@ -7,9 +7,10 @@
 //  add-ons' text (IBotAddon.PromptExtra) last of all. The chat history goes as separate
 //  messages (BotChatHistory), not in here.
 //
+//  Add-on text for the stable part (IBotAddon.PromptStable, a personality) follows the persona.
 //  The whole prompt stays under MaxChars (about 350 tokens at 4 characters a token): add-on
 //  text goes first (each from its end, one "; "-separated piece at a time), then memory notes,
-//  oldest first, then the extras of the context line.
+//  oldest first, then the extras of the context line, and the stable add-on text last of all.
 // =====================================================================================
 
 using System;
@@ -45,6 +46,9 @@ public static class BotPrompt
         public string Lately;
         public IReadOnlyList<string> Memory = Array.Empty<string>();
 
+        /// <summary>Add-on text for the stable part (IBotAddon.PromptStable), right after the persona and trade.</summary>
+        public IReadOnlyList<string> Stable = Array.Empty<string>();
+
         /// <summary>Add-on text, one entry per add-on, each on its own line at the end.</summary>
         public IReadOnlyList<string> Extra = Array.Empty<string>();
     }
@@ -58,6 +62,15 @@ public static class BotPrompt
         var near = p.NearWaypoint;
         var lately = p.Lately;
         var extra = new List<string>();
+        var stable = new List<string>();
+
+        foreach (var s in p.Stable ?? Array.Empty<string>())
+        {
+            if (!string.IsNullOrWhiteSpace(s))
+            {
+                stable.Add(s.Trim());
+            }
+        }
 
         foreach (var e in p.Extra ?? Array.Empty<string>())
         {
@@ -69,7 +82,7 @@ public static class BotPrompt
 
         while (true)
         {
-            var text = Compose(p, memory, near, sells, wants, lately, extra);
+            var text = Compose(p, stable, memory, near, sells, wants, lately, extra);
 
             if (text.Length <= maxChars)
             {
@@ -96,6 +109,10 @@ public static class BotPrompt
             {
                 near = null;
             }
+            else if (stable.Count > 0)
+            {
+                stable.RemoveAt(stable.Count - 1);
+            }
             else
             {
                 return text;
@@ -119,7 +136,7 @@ public static class BotPrompt
         }
     }
 
-    private static string Compose(Parts p, List<string> memory, string near, string sells, string wants, string lately, List<string> extra)
+    private static string Compose(Parts p, List<string> stable, List<string> memory, string near, string sells, string wants, string lately, List<string> extra)
     {
         using var sb = ValueStringBuilder.Create(1024);
 
@@ -139,6 +156,12 @@ public static class BotPrompt
         }
 
         sb.Append($" Your trade is {p.Job}.");
+
+        foreach (var s in stable)
+        {
+            sb.Append(' ');
+            sb.Append(s);
+        }
 
         sb.Append("\nNow: ");
         sb.Append(p.TimeOfDay ?? "day");

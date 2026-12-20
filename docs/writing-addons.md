@@ -4,8 +4,9 @@ An add-on adds optional behaviour to Shardfolk without the core knowing it exist
 calls add-ons only through `IBotAddon` (`Shardfolk/BotAddons.cs`) and tells them what
 happens to bots through `BotEvents` (`Shardfolk/BotEvents.cs`). The shipped add-ons,
 [Shardfolk.Parties](../Shardfolk.Parties/README.md),
-[Shardfolk.Social](../Shardfolk.Social/README.md) and
-[Shardfolk.Market](../Shardfolk.Market/README.md), are the worked examples on this page.
+[Shardfolk.Social](../Shardfolk.Social/README.md),
+[Shardfolk.Market](../Shardfolk.Market/README.md) and
+[Shardfolk.Mind](../Shardfolk.Mind/README.md), are the worked examples on this page.
 
 Shardfolk is compiled as part of ModernUO's `UOContent.dll`, so an add-on follows
 ModernUO's own `CLAUDE.md` code rules and `dev-docs/` like everything else in it.
@@ -87,9 +88,30 @@ runs their `Configure()` in, so do not rely on it) and walks that list at each c
 | `KeepsPlayerNotes` | Read through `BotAddons.PlayerNotesTaken` after each answer (Parties also reads it when a bot joins or leaves). | True: the core stops writing "Talked with X." into `BotProfile.Memory`. | `false` | any true wins |
 | `Greeting(brain, player)` | The bot greets a player. | A greeting in place of the core's canned one, or null. | `null` | first non-empty wins |
 | `AddStatsLines(lines)` | Building `[BotStats`, after the core's own lines. | Add lines to `lines`, each short enough for one client line. | does nothing | all called |
+| `Tune(brain, knob, value)` | Through `BotAddons.Tune`, at a decision point, never per tick: a fight starting (`FleeHealthPercent`, `FleeDanger`), a hunt scan, dungeon choice or corpse trip (`HuntMaxDanger`), a greeting roll (`GreetChance`, the bot's Chattiness), a hangout or stroll (`HangoutSeconds`), a player-vendor visit (`VendorSpendPerHour`; not asked when that setting is 0). | The value to use; return `value` to leave it. A result that is not a number is ignored. | returns `value` | each in turn, fed the previous result |
+| `PromptStable(brain)` | Before an LLM request. | Text for the stable part of the system prompt, right after the persona and trade (kept in the LLM server's cache), or null. Keep it the same from one request to the next. Trimmed only after the memory notes and the context line's extras. | `null` | all called; every non-empty text is added |
+| `WatchLines(brain, lines)` | Building `[BotWatch` for the bot, after the memory, avoided waypoints and spot. | Add lines to `lines`. | does nothing | all called |
+| `CannedLine(brain, kind)` | The core needs a canned line: a greeting (after `Greeting`), a reply to a greeting, thanks, farewell or general line, an idle emote, or a decline (`BotLineKind`). | A line in place of the core's, or null. A general or decline line may use `{0}` (what the bot is doing) and `{1}` (its trade). A `Decline` line must never agree to anything: it replaces a reply that promised a deed. | `null` | first non-empty wins |
+| `ProvidesTraits` | Read through `BotAddons.TraitsActive` by `BotTraits.Of`. | True: `BotTraits.Of` reports the traits stored in the profile; while no add-on says so, every bot is neutral. | `false` | any true wins |
+| `Temperament()` | Auto-populate and `[BotPopulate`, before a new bot's job is rolled. | A `BotTraits` temperament for it, or null. | `null` | first non-null wins |
+| `JobWeight(temperament, job, weight)` | For each job in that roll, when a temperament was given. | The job's weight; return `weight` to leave it. Below 0 counts as 0. | returns `weight` | each in turn |
+| `OnBotCreated(profile, temperament)` | A bot was created (`SpawnBot`: auto-populate, `[BotPopulate`, `[BotCreate`), its job and template set, before its brain starts. `temperament` is null for `[BotCreate`. | none | does nothing | all called |
+| `OnStarted()` | Once at start-up, after the bots have started and the "add-on loaded" lines. `BotManager.AllBotProfiles` holds every profile. | none | does nothing | all called |
+| `FollowsPlayer(brain, player)` | Before an LLM reply to `player`, through `BotAddons.FollowsPlayer`. | True: the add-on runs this bot as following that player (a party companion and its master), so the reply may talk about following, coming, leading or waiting (`PromiseCheck.AllowFollow`). | `false` | any true wins |
 
-Because `Describe` and `Greeting` take the first answer, return null whenever the add-on has
-nothing to say about that bot, so another add-on's text can show.
+Because `Describe`, `Greeting` and `CannedLine` take the first answer, return null whenever the
+add-on has nothing to say about that bot, so another add-on's text can show.
+
+## Personality traits
+
+`BotProfile` stores `Warmth`, `Greed` and `Nerve` (0-100, 50 = neutral, also for profiles saved
+before them) and `TraitsRolled` in `bots.json`; Talk is the profile's `Chattiness`. The core
+only stores them. Read them with `BotTraits.Of(profile)`: it returns the stored values while an
+installed add-on provides traits (`ProvidesTraits`), and 50s otherwise (Talk is always the
+Chattiness), so values left behind by a removed add-on change nothing. `BotTraits.Stored(profile)`
+returns them regardless, for staff commands. [Shardfolk.Mind](../Shardfolk.Mind/README.md) rolls
+them and tunes the knobs; Market reads Greed through `BotTraits.Of` for its selling price
+(`MarketPrices.AskFor`), so it never names Mind.
 
 ## Taking over a bot
 
@@ -145,7 +167,8 @@ BotEvents.Died += OnDied;
 | Member | What it is for |
 |---|---|
 | `BotManager.PickListener(speaker, text, accepts, ignoreReplyCooldown)` | The one bot that should answer a spoken line, by chat's own order (named, then talking with, then nearest), among bots that can reply and that `accepts`; with `ignoreReplyCooldown`, bots still on their reply cooldown too (for request lines, not chat). For an add-on that answers lines itself (Market's `wts`/`wtb`). |
-| `BotBrain.RequestPhrasing(listener, situation, meaning, onReply)` | Asks the LLM to say `meaning` in the bot's own voice (its usual system prompt) through the usual request path and reply filter; `onReply(line, outcome, raw)` gets the line (outcome `ok`) or null and why (`llm off`, `backing off`, `busy`, `timeout`, `failed`, `filtered`, `cancelled`, `echo`), and the text before the filter. Checking the line still means `meaning` is the caller's job. |
+| `BotBrain.RequestPhrasing(listener, situation, meaning, onReply)` | Asks the LLM to say `meaning` in the bot's own voice (its usual system prompt) through the usual request path and reply filter; `onReply(line, outcome, raw)` gets the line (outcome `ok`) or null and why (`llm off`, `backing off`, `busy`, `timeout`, `failed`, `filtered`, `cancelled`, `echo`), and the text before the filter. Checking the line still means `meaning` is the caller's job. It skips the promise filter (`PromiseCheck.Off`): use it only to phrase something the bot is really doing, such as an offer it has made. |
+| `BotLlm.RequestReply(..., PromiseCheck promises, onReply)` / `BotLlm.IsPromise(line, check)` | The reply filter drops a line that promises a deed ("I'll follow you", "meet you at the bank", "I'll sell you", "on my way", "let's go"). `PromiseCheck.All` is the default (chat replies, Social chatter through `CleanLine`); `AllowFollow` lets following, coming, leading and waiting through (a companion and its master); `Off` skips the check. A reply dropped this way reaches the callback as null with `BotLlm.LastOutcome` = `BotLlm.PromiseOutcome`; the core then says a decline line, never a yes. |
 | `BotLlm.ForegroundFull` | True when a player's request now would find every LLM slot taken (a background request does not count: it is cancelled for it). For an add-on that would rather not wait. |
 | `BotBrain.StartErrand(description, map, place, range, atArrival)` | Sends an idle, unplanned bot to a place by its normal walking, then runs `atArrival`; the job planner goes on afterwards. False if the bot is busy. |
 | `BotEconomy.PlayerVendorPriceCap` | A `Func<Item, long?>` an add-on sets to lower what bots pay at player vendors (null = no opinion). It can only lower the core cap, never raise it. |
@@ -158,9 +181,11 @@ The shipped add-ons use these public members of `BotManager`, all on the game lo
 `FindBrainByName(name)` (a running or offline bot by full name, case-insensitive, or null),
 `PlayersOnline` (real players online), `OnlinePlayers` (a span of players with a client,
 refreshed every 2 s and at each login and logout: check `NetState` before use),
-`Say(brain, line, ...)` (the bot says a line with the normal typing delay) and
-`ResurrectAndDress(bot)`. From `BotBrain`: `Profile`, `Body` (null if the bot was deleted),
-`TakeControl`, `ReleaseControl` and `IsControlled`.
+`Say(brain, line, ...)` (the bot says a line with the normal typing delay),
+`ResurrectAndDress(bot)`, `AllBotProfiles` (every profile, online, offline and dormant; read
+only) and `SaveProfiles()` (a profile changed: written with the next world save). From
+`BotBrain`: `Profile`, `Body` (null if the bot was deleted), `TakeControl`, `ReleaseControl`
+and `IsControlled`.
 
 ## Threading and data
 

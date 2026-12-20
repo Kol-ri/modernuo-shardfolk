@@ -132,6 +132,20 @@ public class BotProfile
 
     public string LogoutMap { get; set; }
 
+    // ---- Personality (BotTraits; rolled and used by an add-on such as Shardfolk.Mind) ----------
+
+    /// <summary>0 grumpy .. 100 friendly; 50 = neutral (also for profiles saved before traits).</summary>
+    public int Warmth { get; set; } = BotTraits.NeutralValue;
+
+    /// <summary>0 generous .. 100 greedy; 50 = neutral.</summary>
+    public int Greed { get; set; } = BotTraits.NeutralValue;
+
+    /// <summary>0 cautious .. 100 brave; 50 = neutral.</summary>
+    public int Nerve { get; set; } = BotTraits.NeutralValue;
+
+    /// <summary>True once an add-on has rolled Warmth, Greed and Nerve for this bot.</summary>
+    public bool TraitsRolled { get; set; }
+
     /// <summary>Adds a note as the newest; the same note already held (trimmed, case ignored)
     /// moves to the newest place instead of being added twice.</summary>
     public void Remember(string note)
@@ -231,6 +245,10 @@ public class BotProfile
         copy.LogoutY = LogoutY;
         copy.LogoutZ = LogoutZ;
         copy.LogoutMap = LogoutMap;
+        copy.Warmth = Warmth;
+        copy.Greed = Greed;
+        copy.Nerve = Nerve;
+        copy.TraitsRolled = TraitsRolled;
         Refill(copy.Dangers ??= new List<string>(), Dangers);
     }
 

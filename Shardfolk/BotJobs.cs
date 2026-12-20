@@ -1459,7 +1459,8 @@ public static class BotJobs
         }
 
         plan.Enqueue(BotStep.WalkTo("strolling around town", bot.Map, spot, 2).Spread(kind));
-        var chat = BotStep.Wait("chatting and watching the world go by", Utility.RandomMinMax(minSeconds, maxSeconds) * 1000);
+        var seconds = Math.Max(1, BotAddons.Tune(brain, BotKnob.HangoutSeconds, Utility.RandomMinMax(minSeconds, maxSeconds)));
+        var chat = BotStep.Wait("chatting and watching the world go by", (int)Math.Min(seconds * 1000, int.MaxValue));
         chat.Social = true;
         plan.Enqueue(chat);
     }

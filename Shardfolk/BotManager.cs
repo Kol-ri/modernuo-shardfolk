@@ -388,6 +388,11 @@ public static class BotManager
             logger.Information("Shardfolk: add-on {Addon} loaded", addon.Name);
         }
 
+        foreach (var addon in BotAddons.All)
+        {
+            addon.OnStarted();
+        }
+
         BotOutfits.Start();
 
         if (dormant > 0)
@@ -1492,6 +1497,9 @@ public static class BotManager
     /// <summary>Every profile, running or dormant. Read only; do not change the list.</summary>
     internal static IReadOnlyList<BotProfile> AllProfiles => Profiles;
 
+    /// <summary>Every bot profile, online, offline and dormant. Read only: change a profile through its own properties. Game loop.</summary>
+    public static IReadOnlyList<BotProfile> AllBotProfiles => Profiles;
+
     /// <summary>The profile of the bot with this serial, running or dormant, or null.</summary>
     internal static BotProfile ProfileOf(uint serial)
     {
@@ -1851,11 +1859,23 @@ public static class BotManager
     /// Returns null if the cap is reached.
     /// </summary>
     public static BotProfile SpawnBot(string name, string job, Map map, Point3D location, bool female, JobTemplate template) =>
-        SpawnBot(name, job, map, location, female, template, null);
+        SpawnBot(name, job, map, location, female, template, (string)null);
+
+    /// <summary>As above, for a bot whose job was rolled with <paramref name="temperament"/> (IBotAddon.Temperament).</summary>
+    internal static BotProfile SpawnBot(
+        string name, string job, Map map, Point3D location, bool female, JobTemplate template, BotTraits? temperament
+    ) =>
+        SpawnBot(name, job, map, location, female, template, (string)null, temperament);
 
     /// <summary>As above; a crafter gets <paramref name="speciality"/> (BotCrafting) instead of a rolled one.</summary>
     public static BotProfile SpawnBot(
         string name, string job, Map map, Point3D location, bool female, JobTemplate template, string speciality
+    ) =>
+        SpawnBot(name, job, map, location, female, template, speciality, (BotTraits?)null);
+
+    private static BotProfile SpawnBot(
+        string name, string job, Map map, Point3D location, bool female, JobTemplate template, string speciality,
+        BotTraits? temperament
     )
     {
         if (Uninstalled || Brains.Count >= BotConfig.MaxBots || string.IsNullOrWhiteSpace(name))
@@ -1907,6 +1927,12 @@ public static class BotManager
         BotOutfits.DressNew(body, profile);
 
         BotRhythm.AssignStyle(profile);
+
+        foreach (var addon in BotAddons.All)
+        {
+            addon.OnBotCreated(profile, temperament);
+        }
+
         AddProfile(profile);
         StartBrain(profile, Utility.Random(BotConfig.ThinkIntervalMs));
 

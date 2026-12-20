@@ -107,6 +107,10 @@ public sealed class BotFight
     private long _nextCastAt;
     private long _nextHealCastAt;
 
+    // Flee thresholds for this fight, tuned once when it starts (IBotAddon.Tune), not every tick.
+    private readonly int _fleeHealthPercent;
+    private readonly double _fleeDanger;
+
     private Corpse _loot;
     private long _lootUntil;
 
@@ -127,6 +131,10 @@ public sealed class BotFight
         _nextCastAt = StartedAt;
         _nextHealCastAt = StartedAt;
         _fighter = BotCombat.IsFighter(bot, brain.Profile);
+        _fleeHealthPercent = (int)Math.Clamp(Math.Round(BotAddons.Tune(brain, BotKnob.FleeHealthPercent, BotConfig.FleeHealthPercent)), 0, 100);
+
+        // 0 means "never flee from a strong foe": no add-on turns that on.
+        _fleeDanger = BotConfig.FleeDanger > 0 ? Math.Max(0.01, BotAddons.Tune(brain, BotKnob.FleeDanger, BotConfig.FleeDanger)) : 0;
     }
 
     /// <summary>Something hurt or attacked the bot: a fight to defend itself (or flee).</summary>
@@ -210,6 +218,10 @@ public sealed class BotFight
             return null;
         }
 
+        // Tuned once per scan (IBotAddon.Tune), not per creature.
+        var maxDanger = BotAddons.Tune(brain, BotKnob.HuntMaxDanger, BotConfig.HuntMaxDanger);
+        scan.MaxDanger = maxDanger;
+
         Mobile best = null;
         var bestDist = int.MaxValue;
 
@@ -242,7 +254,7 @@ public sealed class BotFight
 
             var ratio = BotCombat.DangerRatio(bot, bc, BotCombat.CastSkill);
 
-            if (ratio >= BotConfig.HuntMaxDanger)
+            if (ratio >= maxDanger)
             {
                 scan.TooDangerous++;
 
@@ -287,13 +299,13 @@ public sealed class BotFight
             CallGuardsOnce(bot, attacker);
         }
 
-        var low = bot.Hits * 100 <= bot.HitsMax * BotConfig.FleeHealthPercent;
+        var low = bot.Hits * 100 <= bot.HitsMax * _fleeHealthPercent;
 
         if (Kind != BotFightKind.Flee && attacker != null)
         {
-            var danger = BotConfig.FleeDanger > 0 ? BotCombat.DangerRatio(bot, attacker, BotCombat.CastSkill) : 0;
+            var danger = _fleeDanger > 0 ? BotCombat.DangerRatio(bot, attacker, BotCombat.CastSkill) : 0;
 
-            if (low || !_fighter || danger >= BotConfig.FleeDanger && BotConfig.FleeDanger > 0)
+            if (low || !_fighter || danger >= _fleeDanger && _fleeDanger > 0)
             {
                 if (!low && _fighter)
                 {
@@ -662,7 +674,7 @@ public sealed class BotFight
         var badly = bot.Hits < bot.HitsMax * 60 / 100 || bot.Poisoned;
 
         if (!badly || bot.Skills.Magery.Value < BotCombat.CastSkill || Core.TickCount - _nextHealCastAt < 0 ||
-            bot.Spell != null || fleeing && bot.Hits * 100 > bot.HitsMax * BotConfig.FleeHealthPercent)
+            bot.Spell != null || fleeing && bot.Hits * 100 > bot.HitsMax * _fleeHealthPercent)
         {
             return;
         }
@@ -871,6 +883,9 @@ internal struct HuntScan
     public double SafestRatio;
     public Mobile Target;
 
+    /// <summary>The bot's own hunt limit for this scan (huntMaxDanger, tuned).</summary>
+    public double MaxDanger;
+
     /// <summary>"hunt: none of 5 creatures within 8 tiles: 2 not hostile, 3 too dangerous (best an orc, 1.20 vs 1.00)".</summary>
     public readonly string Describe(PlayerMobile bot)
     {
@@ -886,7 +901,7 @@ internal struct HuntScan
 
         var dangerous = SafestTooDangerous == null
             ? ""
-            : $" (the least of them {BotCombat.Describe(SafestTooDangerous)}, {SafestRatio:F2} vs huntMaxDanger {BotConfig.HuntMaxDanger:F2})";
+            : $" (the least of them {BotCombat.Describe(SafestTooDangerous)}, {SafestRatio:F2} vs its limit {MaxDanger:F2})";
 
         return $"hunt: none of {Creatures} creatures within {BotConfig.HuntRange} tiles: {NotHostile} not hostile, {PlayersFight} a player's fight, {Unlawful} not attackable unflagged, {TooDangerous} too dangerous{dangerous}, {GivenUp} given up on lately";
     }

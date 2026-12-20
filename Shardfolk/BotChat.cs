@@ -206,6 +206,18 @@ public static class BotChat
         return false;
     }
 
+    // Things a player asks a bot to do that no core rule acts on. Answered with canned lines, such a
+    // line gets a polite no (BotLineKind.Decline), never a general line that could sound like a yes.
+    private static readonly string[] RequestPhrases =
+    {
+        "follow me", "come with me", "come here", "wait here", "wait for me", "stay here", "sell me", "give me",
+        "hunt with me", "come hunt", "lead the way", "show me the way", "take me to", "meet me", "dance for me",
+        "party up", "join my party", "join me"
+    };
+
+    /// <summary>True if <paramref name="text"/> asks the bot to do something ("follow me", "sell me some ore", "wait here").</summary>
+    public static bool IsRequest(ReadOnlySpan<char> text) => ContainsAnyWord(text, RequestPhrases);
+
     /// <summary>The kind of line <paramref name="text"/> is, checked in this order: greeting, thanks, farewell, trade, question.</summary>
     public static ChatTopic Classify(string text)
     {

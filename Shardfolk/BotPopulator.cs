@@ -537,7 +537,9 @@ public static class BotPopulator
                 break;
             }
 
-            var template = PickJob();
+            // An add-on's temperament for the new bot (null without one) weights its job roll.
+            var temperament = BotAddons.Temperament();
+            var template = PickJob(temperament);
 
             var profile = BotManager.SpawnBot(
                 name,
@@ -545,7 +547,8 @@ public static class BotPopulator
                 map,
                 spot,
                 female,
-                template
+                template,
+                temperament
             );
 
             if (profile != null)
@@ -896,7 +899,10 @@ public static class BotPopulator
         }
     }
 
-    private static JobTemplate PickJob()
+    internal static JobTemplate PickJob(BotTraits? temperament = null) => PickJob(temperament, Utility.Random);
+
+    /// <summary>A job by weight (each through IBotAddon.JobWeight for <paramref name="temperament"/>), among enabled jobs; <paramref name="random"/>(n) returns 0..n-1.</summary>
+    internal static JobTemplate PickJob(BotTraits? temperament, Func<int, int> random)
     {
         var total = 0;
 
@@ -904,11 +910,12 @@ public static class BotPopulator
         {
             if (IsJobEnabled(j.Job))
             {
-                total += j.Weight;
+                total += WeightOf(j, temperament);
             }
         }
 
-        // Every job disabled: fall back to the full list rather than spawn nothing.
+        // Every job disabled (or weighted to nothing): fall back to the full list at the templates'
+        // own weights rather than spawn nothing.
         var all = total == 0;
 
         if (all)
@@ -919,7 +926,7 @@ public static class BotPopulator
             }
         }
 
-        var roll = Utility.Random(total);
+        var roll = random(total);
 
         foreach (var j in Jobs)
         {
@@ -928,16 +935,21 @@ public static class BotPopulator
                 continue;
             }
 
-            if (roll < j.Weight)
+            var weight = all ? j.Weight : WeightOf(j, temperament);
+
+            if (roll < weight)
             {
                 return j;
             }
 
-            roll -= j.Weight;
+            roll -= weight;
         }
 
         return Jobs[0];
     }
+
+    // Without a temperament this is the template's weight, exactly as before add-ons could weigh in.
+    private static int WeightOf(JobTemplate j, BotTraits? temperament) => BotAddons.JobWeight(temperament, j.Job, j.Weight);
 
     /// <summary>Finds a template by job name, or null (used by [BotCreate for a custom job).</summary>
     /// <summary>The job names bots can have, for messages: "socialite, crafter, ...".</summary>

@@ -233,7 +233,7 @@ public static class MarketCommands
 
             if (MarketPrices.TryQuote(type, amount, MarketPrices.ItemFloor(item, amount), out var quote))
             {
-                offer = Sample(brain, bot, from, MarketSide.BotSells, type, amount, quote.Ask);
+                offer = Sample(brain, bot, from, MarketSide.BotSells, type, amount, MarketPrices.AskFor(brain, quote));
                 return true;
             }
         }

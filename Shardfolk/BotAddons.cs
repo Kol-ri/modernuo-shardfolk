@@ -6,6 +6,7 @@
 //  only ever calls through this interface, so it builds and runs with no add-on present.
 // =====================================================================================
 
+using System;
 using System.Collections.Generic;
 using Server.Mobiles;
 
@@ -59,6 +60,63 @@ public interface IBotAddon
     void AddStatsLines(List<string> lines)
     {
     }
+
+    /// <summary>
+    /// Game loop, at a decision point (never per tick): the value the bot should use for
+    /// <paramref name="knob"/>, given the value so far (the setting, or what an earlier add-on
+    /// returned). Return <paramref name="value"/> unchanged to leave it alone.
+    /// </summary>
+    double Tune(BotBrain brain, BotKnob knob, double value) => value;
+
+    /// <summary>
+    /// Game loop, before an LLM request: text for the stable part of the system prompt, right after
+    /// the bot's persona and trade (kept in the LLM server's cache), or null. It stays the same for a
+    /// bot from one request to the next; trimmed only after the memory notes and the context extras.
+    /// </summary>
+    string PromptStable(BotBrain brain) => null;
+
+    /// <summary>Game loop, building [BotWatch for this bot: add lines (each short enough for a client line).</summary>
+    void WatchLines(BotBrain brain, List<string> lines)
+    {
+    }
+
+    /// <summary>
+    /// Game loop: a canned line of this kind in the bot's own manner, in place of the core's, or null.
+    /// A <see cref="BotLineKind.Decline"/> line must never agree to anything.
+    /// </summary>
+    string CannedLine(BotBrain brain, BotLineKind kind) => null;
+
+    /// <summary>True if the add-on rolls and uses personality traits: <see cref="BotTraits.Of"/> then reports the stored ones.</summary>
+    bool ProvidesTraits => false;
+
+    /// <summary>
+    /// Game loop, before a new bot's job is rolled (auto-populate, [BotPopulate): a temperament for it,
+    /// or null. The first non-null wins; it is passed to <see cref="JobWeight"/> and <see cref="OnBotCreated"/>.
+    /// </summary>
+    BotTraits? Temperament() => null;
+
+    /// <summary>Game loop: the weight of <paramref name="job"/> in a new bot's job roll, given its temperament. Return <paramref name="weight"/> to leave it.</summary>
+    int JobWeight(BotTraits temperament, string job, int weight) => weight;
+
+    /// <summary>
+    /// Game loop: a bot was just created and its job set. <paramref name="temperament"/> is what
+    /// <see cref="Temperament"/> gave before its job roll, or null ([BotCreate, or no add-on gave one).
+    /// </summary>
+    void OnBotCreated(BotProfile profile, BotTraits? temperament)
+    {
+    }
+
+    /// <summary>Game loop, once at start-up after the bots have started: every profile is loaded (<see cref="BotManager.AllBotProfiles"/>).</summary>
+    void OnStarted()
+    {
+    }
+
+    /// <summary>
+    /// Game loop: true if this bot is following <paramref name="player"/> right now because the add-on
+    /// runs it that way (a party companion and its master). Its replies to that player may then talk
+    /// about following, coming or waiting without being taken for an empty promise.
+    /// </summary>
+    bool FollowsPlayer(BotBrain brain, Mobile player) => false;
 }
 
 public static class BotAddons
@@ -91,5 +149,141 @@ public static class BotAddons
         {
             _addons.Add(addon);
         }
+    }
+
+    /// <summary>Tests only: removes every add-on and returns them, for <see cref="RestoreForTests"/>.</summary>
+    internal static IBotAddon[] TakeAllForTests()
+    {
+        var all = _addons.ToArray();
+        _addons.Clear();
+        return all;
+    }
+
+    /// <summary>Tests only: puts back exactly the add-ons <see cref="TakeAllForTests"/> returned.</summary>
+    internal static void RestoreForTests(IBotAddon[] addons)
+    {
+        _addons.Clear();
+        _addons.AddRange(addons);
+    }
+
+    /// <summary>
+    /// <paramref name="value"/> passed through every add-on's <see cref="IBotAddon.Tune"/> in order;
+    /// unchanged when no add-on is installed or the brain is null. A result that is not a number
+    /// (NaN, infinity) is ignored. Game loop.
+    /// </summary>
+    public static double Tune(BotBrain brain, BotKnob knob, double value)
+    {
+        if (brain == null)
+        {
+            return value;
+        }
+
+        foreach (var addon in _addons)
+        {
+            var tuned = addon.Tune(brain, knob, value);
+
+            if (double.IsFinite(tuned))
+            {
+                value = tuned;
+            }
+        }
+
+        return value;
+    }
+
+    /// <summary>True if an installed add-on provides personality traits (<see cref="IBotAddon.ProvidesTraits"/>).</summary>
+    public static bool TraitsActive
+    {
+        get
+        {
+            foreach (var addon in _addons)
+            {
+                if (addon.ProvidesTraits)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>The first add-on's canned line of this kind, or null (the core then uses its own).</summary>
+    public static string CannedLine(BotBrain brain, BotLineKind kind)
+    {
+        foreach (var addon in _addons)
+        {
+            if (addon.CannedLine(brain, kind) is { Length: > 0 } line)
+            {
+                return line;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Every add-on's stable prompt text, or null if there is none.</summary>
+    internal static List<string> PromptStable(BotBrain brain)
+    {
+        List<string> result = null;
+
+        foreach (var addon in _addons)
+        {
+            if (addon.PromptStable(brain) is { } text && !string.IsNullOrWhiteSpace(text))
+            {
+                (result ??= new List<string>()).Add(text.Trim());
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The first temperament an add-on gives for a new bot, or null.</summary>
+    internal static BotTraits? Temperament()
+    {
+        foreach (var addon in _addons)
+        {
+            if (addon.Temperament() is { } t)
+            {
+                return t;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A job's weight in a new bot's roll after every add-on's <see cref="IBotAddon.JobWeight"/>; unchanged without a temperament. Never negative.</summary>
+    internal static int JobWeight(BotTraits? temperament, string job, int weight)
+    {
+        if (temperament is not { } t)
+        {
+            return weight;
+        }
+
+        foreach (var addon in _addons)
+        {
+            weight = addon.JobWeight(t, job, weight);
+        }
+
+        return Math.Max(0, weight);
+    }
+
+    /// <summary>True if an add-on runs this bot as following <paramref name="player"/> (<see cref="IBotAddon.FollowsPlayer"/>).</summary>
+    public static bool FollowsPlayer(BotBrain brain, Mobile player)
+    {
+        if (brain == null || player == null)
+        {
+            return false;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.FollowsPlayer(brain, player))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

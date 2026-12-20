@@ -54,6 +54,17 @@ public sealed class BotBrain
         "not sure, sorry", "no idea tbh", "hmm, couldnt tell you", "ask at the bank maybe", "busy {0}, ask someone else?"
     };
 
+    // Said instead of agreeing to what the bot will not do: an LLM reply dropped as an empty promise,
+    // or a request (follow me, wait here, sell me ...) answered with canned lines. Never an agreement.
+    private static readonly string[] DeclineReplies =
+    {
+        "cant right now, sorry", "not today", "busy {0}, sorry", "maybe another time", "got my own work to do",
+        "afraid not, sorry"
+    };
+
+    /// <summary>The core's decline lines (tests check none of them agrees).</summary>
+    internal static IReadOnlyList<string> CoreDeclineLines => DeclineReplies;
+
     public BotProfile Profile { get; }
 
     private readonly Serial _serial;
@@ -3542,7 +3553,7 @@ public sealed class BotBrain
         // Percent at Chattiness 100, so 10000 = 100% x 100.
         if (BotConfig.IdleEmotePercent > 0 && Utility.Random(10000) < BotConfig.IdleEmotePercent * Profile.Chattiness)
         {
-            bot.Emote(IdleEmotes[Utility.Random(IdleEmotes.Length)]);
+            bot.Emote(BotAddons.CannedLine(this, BotLineKind.Emote) ?? IdleEmotes[Utility.Random(IdleEmotes.Length)]);
             return;
         }
 
@@ -3685,7 +3696,7 @@ public sealed class BotBrain
             // Marked either way, so a failed roll isn't retried every GreetCheckMs.
             MarkGreeted(m.Serial, now);
 
-            if (RollChattiness())
+            if (RollGreeting())
             {
                 Greet(bot, m);
             }
@@ -3702,7 +3713,7 @@ public sealed class BotBrain
 
         if (line == null)
         {
-            var greeting = GreetingReplies[Utility.Random(GreetingReplies.Length)];
+            var greeting = BotAddons.CannedLine(this, BotLineKind.Greeting) ?? GreetingReplies[Utility.Random(GreetingReplies.Length)];
             var name = player.Name ?? "";
             var space = name.IndexOf(' ');
             line = Utility.Random(100) < 40 && name.Length > 0
@@ -3915,6 +3926,9 @@ public sealed class BotBrain
     /// <summary>One roll against this bot's Chattiness: true = it feels like talking.</summary>
     public bool RollChattiness() => Utility.Random(100) < Profile.Chattiness;
 
+    /// <summary>One roll to greet a player who came close: its Chattiness, tuned by add-ons (BotKnob.GreetChance).</summary>
+    private bool RollGreeting() => Utility.Random(100) < BotAddons.Tune(this, BotKnob.GreetChance, Profile.Chattiness);
+
     /// <summary>
     /// Heard <paramref name="text"/> on its own (the party add-on's path; BotManager.OnSpeech
     /// picks one bot per spoken line instead): answers if named, otherwise if its Chattiness
@@ -3963,7 +3977,18 @@ public sealed class BotBrain
         var system = BuildSystemPrompt(bot, speaker);
         var history = BotChatHistory.Get(botSerial.Value, speakerSerial.Value, Core.TickCount);
 
-        BotLlm.RequestReply(system, history, user, bot.Name, speaker.Name, reply => DeliverReply(botSerial, speakerSerial, text, reply));
+        // A companion talking to its own master really is following: it may say so.
+        var promises = BotAddons.FollowsPlayer(this, speaker) ? PromiseCheck.AllowFollow : PromiseCheck.All;
+
+        BotLlm.RequestReply(
+            system,
+            history,
+            user,
+            bot.Name,
+            speaker.Name,
+            promises,
+            reply => DeliverReply(botSerial, speakerSerial, text, reply, BotLlm.LastOutcome == BotLlm.PromiseOutcome)
+        );
     }
 
     /// <summary>
@@ -3999,11 +4024,14 @@ public sealed class BotBrain
         var system = BuildSystemPrompt(bot, listener);
         var user = PhrasingPrompt(bot.Name, listener.Name, situation, meaning);
 
+        // The caller phrases an action it has decided on (a Market offer): no promise check.
         BotLlm.RequestReply(
             system,
+            Array.Empty<BotChatHistory.Exchange>(),
             user,
             bot.Name,
             listener.Name,
+            PromiseCheck.Off,
             reply =>
             {
                 var outcome = BotLlm.LastOutcome ?? "failed";
@@ -4035,7 +4063,30 @@ public sealed class BotBrain
     /// <summary>A canned line that fits what <paramref name="heard"/> is about.</summary>
     private string CannedReply(string heard)
     {
-        var lines = BotChat.Classify(heard) switch
+        // A request the bot does not act on ("follow me", "sell me ore") gets a polite no: a general
+        // line such as "aye" would sound like a yes.
+        if (BotChat.IsRequest(heard))
+        {
+            return DeclineLine();
+        }
+
+        var topic = BotChat.Classify(heard);
+
+        BotLineKind? kind = topic switch
+        {
+            ChatTopic.Greeting => BotLineKind.Greeting,
+            ChatTopic.Thanks   => BotLineKind.Thanks,
+            ChatTopic.Farewell => BotLineKind.Farewell,
+            ChatTopic.General  => BotLineKind.General,
+            _                  => null
+        };
+
+        if (kind is { } k && BotAddons.CannedLine(this, k) is { } addonLine)
+        {
+            return FillCanned(addonLine);
+        }
+
+        var lines = topic switch
         {
             ChatTopic.Greeting => GreetingReplies,
             ChatTopic.Thanks   => ThanksReplies,
@@ -4045,12 +4096,33 @@ public sealed class BotBrain
             _                  => GeneralReplies
         };
 
-        var line = lines[Utility.Random(lines.Length)];
-        return line.Contains('{') ? string.Format(line, Activity, BotCrafting.JobLabel(Profile)) : line;
+        return FillCanned(lines[Utility.Random(lines.Length)]);
+    }
+
+    /// <summary>A neutral line or a polite no (an add-on's, in the bot's manner, else the core's). Never an agreement.</summary>
+    private string DeclineLine() =>
+        FillCanned(BotAddons.CannedLine(this, BotLineKind.Decline) ?? DeclineReplies[Utility.Random(DeclineReplies.Length)]);
+
+    // {0} = what the bot is doing, {1} = its trade. A line with a stray brace is said as it is.
+    private string FillCanned(string line)
+    {
+        if (!line.Contains('{'))
+        {
+            return line;
+        }
+
+        try
+        {
+            return string.Format(line, Activity, BotCrafting.JobLabel(Profile));
+        }
+        catch (FormatException)
+        {
+            return line;
+        }
     }
 
     /// <summary>Back on the game thread. Re-check everything: the world has moved on.</summary>
-    private void DeliverReply(Serial botSerial, Serial speakerSerial, string heard, string reply)
+    private void DeliverReply(Serial botSerial, Serial speakerSerial, string heard, string reply, bool droppedPromise)
     {
         var bot = World.FindMobile(botSerial) as PlayerMobile;
 
@@ -4073,7 +4145,7 @@ public sealed class BotBrain
         if (canned)
         {
             BotStats.Add(BotStat.CannedReply);
-            reply = CannedReply(heard);
+            reply = droppedPromise ? DeclineLine() : CannedReply(heard);
         }
 
         var speaker = World.FindMobile(speakerSerial);
@@ -4154,6 +4226,7 @@ public sealed class BotBrain
             Wants = Profile.WantList.Count > 0 ? BotPrompt.Words(Profile.WantList[Utility.Random(Profile.WantList.Count)]) : null,
             Lately = BotPrompt.LatestDeath(Profile.Memory),
             Memory = Profile.Memory,
+            Stable = BotAddons.PromptStable(this) ?? (IReadOnlyList<string>)Array.Empty<string>(),
             Extra = extra ?? (IReadOnlyList<string>)Array.Empty<string>()
         };
 

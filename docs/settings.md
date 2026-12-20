@@ -191,3 +191,4 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 
 - [Shardfolk.Parties settings (`shardfolk.parties.*`)](../Shardfolk.Parties/README.md#settings-shardfolkparties)
 - [Shardfolk.Social settings (`shardfolk.social.*`)](../Shardfolk.Social/README.md#settings-shardfolksocial)
+- [Shardfolk.Mind settings (`shardfolk.mind.*`)](../Shardfolk.Mind/README.md#settings-shardfolkmind)
