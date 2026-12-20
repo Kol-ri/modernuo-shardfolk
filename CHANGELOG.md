@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fixed: bots no longer narrate actions in chat ("Kaelen nods and starts walking..."): the prompt asks for spoken words only and the reply filter drops narration, keeping any quoted speech.
+
 ## v2.9.1 (2026-12-19)
 
 - Fixed: a bot's memory no longer fills with the same note (such as "Talked with Lacey." repeated): a repeated note moves to the newest place, and repeats saved before are merged once at start-up. Docs: the README lists the Shardfolk.Market page; settings and chat pages describe the memory rule.

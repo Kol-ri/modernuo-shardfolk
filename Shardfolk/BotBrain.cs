@@ -3963,7 +3963,7 @@ public sealed class BotBrain
         var system = BuildSystemPrompt(bot, speaker);
         var history = BotChatHistory.Get(botSerial.Value, speakerSerial.Value, Core.TickCount);
 
-        BotLlm.RequestReply(system, history, user, reply => DeliverReply(botSerial, speakerSerial, text, reply));
+        BotLlm.RequestReply(system, history, user, bot.Name, speaker.Name, reply => DeliverReply(botSerial, speakerSerial, text, reply));
     }
 
     /// <summary>
@@ -4002,6 +4002,8 @@ public sealed class BotBrain
         BotLlm.RequestReply(
             system,
             user,
+            bot.Name,
+            listener.Name,
             reply =>
             {
                 var outcome = BotLlm.LastOutcome ?? "failed";

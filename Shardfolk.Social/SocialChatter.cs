@@ -493,8 +493,8 @@ public static class SocialChatter
 
     /// <summary>
     /// The model's chat as lines, alternating A/B: "Name: text" lines whose name is either bot's
-    /// first or full name, each through the reply filter. Null unless at least 2 lines pass and
-    /// they alternate; at most <paramref name="count"/> are kept.
+    /// first or full name, each through the reply filter (which also drops narration about either
+    /// bot). Null unless at least 2 lines pass and they alternate; at most <paramref name="count"/> are kept.
     /// </summary>
     public static List<(bool ByA, string Text)> ParseChat(string reply, BotFacts a, BotFacts b, int count)
     {
@@ -536,7 +536,7 @@ public static class SocialChatter
                 return result.Count >= 2 ? result : null;
             }
 
-            var text = BotLlm.CleanLine(line[(colon + 1)..]);
+            var text = BotLlm.CleanLine(line[(colon + 1)..], a.Name, b.Name);
 
             if (text == null)
             {
