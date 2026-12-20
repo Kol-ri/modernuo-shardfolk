@@ -535,7 +535,7 @@ public static class BotManager
     /// first bot in random order that passes its Chattiness roll. Only bots that can reply
     /// (alive, in hearing range, off their reply cooldown) take part.
     /// </summary>
-    private static void AnswerSpeech(Mobile speaker, string text)
+    internal static void AnswerSpeech(Mobile speaker, string text)
     {
         // Not `using var`: the shuffle writes through the indexer, which a using variable forbids.
         var candidates = PooledRefList<BotBrain>.Create();
@@ -559,6 +559,7 @@ public static class BotManager
         BotBrain followUp = null;
         var namedDistance = int.MaxValue;
         var namesSomeone = false;
+        var partnerBusy = false;
 
         foreach (var m in speaker.Map.GetMobilesInRange<PlayerMobile>(speaker.Location, BotConfig.HearingRange))
         {
@@ -570,8 +571,15 @@ public static class BotManager
             var isNamed = BotChat.IsNamed(text, m.Name);
             namesSomeone |= isNamed;
 
-            if (!Brains.TryGetValue(m.Serial.Value, out var brain) || !brain.CanReply(speaker))
+            if (!Brains.TryGetValue(m.Serial.Value, out var brain))
             {
+                continue;
+            }
+
+            if (!brain.CanReply(speaker))
+            {
+                // The player's conversation partner is here but still thinking or typing: it answers next.
+                partnerBusy |= m.Serial == followUpBot && brain.Body is { Deleted: false, Alive: true };
                 continue;
             }
 
@@ -615,6 +623,11 @@ public static class BotManager
         if (followUp != null)
         {
             followUp.Answer(speaker, text);
+            return;
+        }
+
+        if (partnerBusy)
+        {
             return;
         }
 
@@ -753,6 +766,10 @@ public static class BotManager
 
         return entry.Bot;
     }
+
+    /// <summary>True if <paramref name="bot"/> answered <paramref name="speaker"/> within chatFollowUpSeconds. Game thread.</summary>
+    internal static bool IsTalkingWith(Mobile speaker, Mobile bot) =>
+        speaker != null && bot != null && FollowUpBot(speaker.Serial, Core.TickCount) == bot.Serial;
 
     /// <summary>A bot is answering <paramref name="speaker"/>: their next lines go to it for chatFollowUpSeconds. Game thread.</summary>
     internal static void NoteAnswer(Mobile speaker, Mobile bot)

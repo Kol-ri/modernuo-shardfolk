@@ -209,6 +209,16 @@ public sealed class BotBrain
     // Tick-count comparisons must use subtraction (see ModernUO tick-count rules): "now - deadline >= 0".
     private long _pauseUntil;
     private long _nextReplyAt;
+
+    // Conversation hold: the player it stopped for, until when (after their last line), and
+    // whether its own answer is still being thought up or typed (capped, in case a reply is lost).
+    private Serial _holdFor = Serial.MinusOne;
+    private long _holdStartedAt;
+    private long _holdUntil;
+    private bool _replyPending;
+    private long _replyPendingCap;
+    private const long ReplyPendingCapMs = 90_000;
+
     private long _nextShopAt;
     private long _deadSince;
     private long _resumeAt;
@@ -849,6 +859,11 @@ public sealed class BotBrain
                 IdleLife(bot, true);
             }
 
+            return;
+        }
+
+        if (TickHold(bot))
+        {
             return;
         }
 
@@ -3923,6 +3938,126 @@ public sealed class BotBrain
         return bot is { Deleted: false, Alive: true } && speaker != bot && Core.TickCount - _nextReplyAt >= 0;
     }
 
+    /// <summary>True while it has stopped its errand to talk with a player (chatHoldSeconds).</summary>
+    public bool IsHolding => _holdFor != Serial.MinusOne;
+
+    /// <summary>The player it is holding for, or Serial.MinusOne.</summary>
+    internal Serial HoldingFor => _holdFor;
+
+    /// <summary>
+    /// A conversation hold is allowed: on, a real player (not a bot), and the bot is not fighting,
+    /// fleeing, under an add-on's control, or following that player as its companion.
+    /// </summary>
+    private bool CanHoldFor(PlayerMobile bot, Mobile speaker) =>
+        BotConfig.ChatHoldSeconds > 0 && speaker is PlayerMobile && !BotManager.IsBot(speaker) && _fight == null &&
+        _current?.Flee != true && !IsControlled && bot.Combatant == null && !BotAddons.FollowsPlayer(this, speaker);
+
+    /// <summary>
+    /// Answering <paramref name="speaker"/>: stops for them. <paramref name="addressed"/> (named, or
+    /// their conversation partner) holds until chatHoldSeconds after this line; any answer holds at
+    /// least until its reply is said. Returns true if it is holding for this speaker.
+    /// </summary>
+    private bool TryStartHold(PlayerMobile bot, Mobile speaker, bool addressed)
+    {
+        if (bot == null || !CanHoldFor(bot, speaker))
+        {
+            return false;
+        }
+
+        var now = Core.TickCount;
+
+        // Stopped for someone else: keep that hold, only wait to say this answer.
+        if (IsHolding && _holdFor != speaker.Serial && !addressed)
+        {
+            _replyPending = true;
+            _replyPendingCap = now + ReplyPendingCapMs;
+            return false;
+        }
+
+        if (_holdFor != speaker.Serial)
+        {
+            if (!IsHolding)
+            {
+                _holdStartedAt = now;
+            }
+
+            _holdFor = speaker.Serial;
+            _holdUntil = now;
+            Watch?.Add($"holding for {speaker.Name}");
+        }
+
+        if (addressed)
+        {
+            _holdUntil = now + BotConfig.ChatHoldSeconds * 1000L;
+        }
+
+        _replyPending = true;
+        _replyPendingCap = now + ReplyPendingCapMs;
+        return true;
+    }
+
+    /// <summary>
+    /// One think of a conversation hold: true while it holds (it stands, facing the player);
+    /// false once the hold is over (quiet for chatHoldSeconds with its reply said, the player out
+    /// of hearing range or gone, or a fight, flee or control took over), and the plan resumes.
+    /// </summary>
+    internal bool TickHold(PlayerMobile bot)
+    {
+        if (!IsHolding)
+        {
+            return false;
+        }
+
+        var now = Core.TickCount;
+        var speaker = World.FindMobile(_holdFor);
+        var pending = _replyPending && now - _replyPendingCap < 0;
+
+        var over = speaker is not { Deleted: false } || !CanHoldFor(bot, speaker) ? "can't hold" :
+            speaker.Map != bot.Map || !bot.InRange(speaker.Location, BotConfig.HearingRange) ? "out of hearing" :
+            !pending && now - _holdUntil >= 0 ? "quiet" : null;
+
+        if (over != null)
+        {
+            EndHold(bot, over);
+            return false;
+        }
+
+        var facing = bot.GetDirectionTo(speaker);
+
+        if ((bot.Direction & Direction.Mask) != facing)
+        {
+            bot.Direction = facing;
+        }
+
+        return true;
+    }
+
+    /// <summary>Tests only: its reply has been said (the typing timer does not run in tests).</summary>
+    internal void ReplySaidForTests() => _replyPending = false;
+
+    /// <summary>Tests only: chatHoldSeconds have passed since the player's last line.</summary>
+    internal void ExpireHoldForTests() => _holdUntil = Core.TickCount - 1;
+
+    private void EndHold(PlayerMobile bot, string why)
+    {
+        _holdFor = Serial.MinusOne;
+        _replyPending = false;
+
+        // The errand picks up where it stopped: a step's time does not run while held, and a walk
+        // starts afresh from here (its timeouts and path were for where it stood before).
+        var held = Core.TickCount - _holdStartedAt;
+        _stepStart += held;
+        _nextWorkTick += held;
+
+        if (_current?.Kind == StepKind.Walk)
+        {
+            ResetWalk();
+        }
+
+        RestoreWorkFacing(bot);
+        Watch?.Add($"hold over ({why})");
+    }
+
     /// <summary>One roll against this bot's Chattiness: true = it feels like talking.</summary>
     public bool RollChattiness() => Utility.Random(100) < Profile.Chattiness;
 
@@ -3950,13 +4085,19 @@ public sealed class BotBrain
     public void Answer(Mobile speaker, string text)
     {
         var bot = Body;
+
+        // Before NoteAnswer, which makes every answering bot the player's partner.
+        var addressed = BotChat.IsNamed(text, Profile.Name) || BotManager.IsTalkingWith(speaker, bot);
+
         _nextReplyAt = Core.TickCount + BotConfig.ReplyCooldownSeconds * 1000L;
         BotManager.NoteAnswer(speaker, bot);
         BotStats.Add(BotStat.ChatAnswered);
         Watch?.Add($"heard {speaker.Name}: {text}");
 
+        var holding = TryStartHold(bot, speaker, addressed);
+
         // Party companions keep facing where their add-on points them.
-        if (!IsControlled && _current?.Kind != StepKind.Walk)
+        if (!IsControlled && (holding || _current?.Kind != StepKind.Walk))
         {
             FaceToward(bot, speaker);
         }
@@ -4176,10 +4317,16 @@ public sealed class BotBrain
 
         Timer.StartTimer(delay, () =>
         {
+            _replyPending = false;
+
             if (!bot.Deleted && bot.Alive)
             {
                 bot.Say(reply);
-                RestoreWorkFacing(bot);
+
+                if (!IsHolding)
+                {
+                    RestoreWorkFacing(bot);
+                }
             }
         });
 

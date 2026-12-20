@@ -17,6 +17,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 - LLM replies (and bot chatter) that promise a deed the bot will not do ("I'll follow you", "meet you at the bank", "I'll sell you", "on my way", "let's go") are dropped for a polite no. A party companion may still say it follows its own master. Request lines ("follow me", "sell me ...") answered without the LLM also get a polite no instead of a general line.
 - `bots.json` stores `Warmth`, `Greed`, `Nerve` and `TraitsRolled`; profiles without them load neutral.
 - Add-ons: new `IBotAddon` members `Tune`, `PromptStable`, `WatchLines`, `CannedLine`, `ProvidesTraits`, `Temperament`, `JobWeight`, `OnBotCreated`, `OnStarted` and `FollowsPlayer`, all optional; `BotTraits.Of`, `BotManager.AllBotProfiles`, and `PromiseCheck` on `BotLlm.RequestReply` (see `docs/writing-addons.md`).
+- Chat: while a player's conversation partner is in range and alive but still thinking up or typing its answer, no other bot answers their unnamed lines.
+- Chat: a bot a player talks to (by name, or as their conversation partner) stops its errand, faces them and waits until 30 s after their last line or until they walk out of hearing range, then carries on; it also waits until its own answer is said. Never while fighting, fleeing, controlled or following that player as a companion. New setting `chatHoldSeconds` (30, 0 = off).
 
 ## v2.9.2 (2026-12-20)
 

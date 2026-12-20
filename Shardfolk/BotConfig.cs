@@ -165,6 +165,13 @@ public static class BotConfig
     public static readonly int ChatFollowUpSeconds = Int("chatFollowUpSeconds", 30);
 
     /// <summary>
+    /// shardfolk.chatHoldSeconds: a bot a player talks to (by name, or as their conversation
+    /// partner) stops its errand, faces them and waits until this long after their last line, or
+    /// until they walk out of hearing range. 0 = off.
+    /// </summary>
+    public static int ChatHoldSeconds { get; internal set; } = Int("chatHoldSeconds", 30);
+
+    /// <summary>
     /// shardfolk.chatAmbientCooldownSeconds: after a bot answers a player's line that named no
     /// bot and followed no conversation, no bot answers such a line from that player for this long.
     /// </summary>
