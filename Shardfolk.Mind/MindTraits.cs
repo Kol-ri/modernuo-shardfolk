@@ -2,11 +2,12 @@
 //  Shardfolk.Mind / MindTraits.cs
 //
 //  Rolling a bot's Warmth, Greed and Nerve (BotTraits; Talk is its Chattiness and is never
-//  changed here). An existing bot's traits come from words in its persona text plus a
-//  spread fixed by its serial, so they come out the same on every run. A new bot gets a
-//  random temperament before its job is rolled (cautious bots lean to crafting, mining and
-//  trade, brave ones to adventuring), then its traits are fitted to that job's range.
-//  Pure functions apart from the random rolls; game loop.
+//  changed here). An existing bot's traits come from words in its persona text, measured
+//  against the average persona of all bots (persona words are lopsided), plus a spread fixed
+//  by its serial: the same bot gets the same traits while the population is the same. A new
+//  bot gets a random temperament before its job is rolled (cautious bots lean to crafting,
+//  mining and trade, brave ones to adventuring), then its traits are fitted to that job's
+//  range. Pure functions apart from the random rolls and the running average; game loop.
 // =====================================================================================
 
 using System;

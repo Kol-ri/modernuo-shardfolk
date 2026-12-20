@@ -18,13 +18,14 @@ The core keeps Warmth, Greed and Nerve in `bots.json` (`Warmth`, `Greed`, `Nerve
 next to the rest of the profile. A profile without them loads as neutral.
 
 - **Existing bots** get their traits once, at the first start-up with Mind. They come from words in
-  the bot's persona ("gruff", "blunt" and "complains" lower Warmth; "friendly" and "polite" raise it;
-  "shrewd", "haggles" and "profit" raise Greed; "battle-scarred" and "confident" raise Nerve;
-  "nervous" and "superstitious" lower it), plus a spread fixed by the bot's serial. Words are
-  measured against the average persona of all bots, and their pull is capped, so a common word
-  (most personas complain about something) does not tip the whole population: friendly and
-  grumpy, greedy and generous come out roughly even. The persona text is not changed. The log says how many bots
-  were given traits.
+  the bot's persona plus a spread fixed by the bot's serial. Strong words: "gruff", "arrogant" and
+  "blunt" lower Warmth, "friendly", "polite" and "chatty" raise it; "haggles" and "shrewd" raise
+  Greed; "battle-scarred", "confident" and "veteran" raise Nerve, "nervous" and "newcomer" lower
+  it. Common, mild words ("complains", "superstitious", asking where to find a bargain) move a
+  trait only a few points. Words are measured against the average persona of all bots, and their
+  pull is capped at 20 points, so a common word does not tip the whole population: friendly and
+  grumpy, greedy and generous come out roughly even. The persona text is not changed. The log
+  says how many bots were given traits.
 - **New bots** get a random temperament before their job is rolled. A brave temperament makes an
   adventurer or mage up to 1.5 times as likely, and a cautious one a crafter, miner or merchant.
   The traits are then fitted to the job: Warmth and Greed stay roughly centred on 50 in every
