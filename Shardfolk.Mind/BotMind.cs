@@ -1,0 +1,146 @@
+// =====================================================================================
+//  Shardfolk.Mind / BotMind.cs
+//
+//  The Mind add-on: lasting personalities. Each bot has Warmth, Greed and Nerve (stored by
+//  the core in its profile, BotTraits) and its Chattiness as Talk. Mind rolls them, and they
+//  shape what a bot says (canned lines, emotes, a line in the stable part of its LLM prompt)
+//  and what it chooses (when it flees, what it dares hunt, how often it greets, how long it
+//  lingers, how freely it spends; Market reads Greed through the core for its prices).
+//  Registers only with shardfolk.mind.enabled; with shardfolk.mind.personality off it stays
+//  registered but provides no traits, so every bot acts exactly as without it.
+// =====================================================================================
+
+using System.Collections.Generic;
+using Server.Logging;
+
+namespace Server.Shardfolk;
+
+public sealed class BotMind : IBotAddon
+{
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotMind));
+
+    private static readonly BotMind Instance = new();
+
+    public static void Configure()
+    {
+        if (!BotConfig.Enabled || !MindConfig.Enabled)
+        {
+            return;
+        }
+
+        BotAddons.Register(Instance);
+        MindCommands.Register();
+    }
+
+    public string Name => "Shardfolk.Mind";
+
+    public bool ProvidesTraits => MindConfig.Personality;
+
+    // Bots without traits (from before this add-on, or created while it was off) get theirs now,
+    // against the average persona of every bot.
+    public void OnStarted()
+    {
+        if (!MindConfig.Personality)
+        {
+            return;
+        }
+
+        MindTraits.ResetCentre();
+
+        foreach (var profile in BotManager.AllBotProfiles)
+        {
+            MindTraits.NoteLean(profile.Persona);
+        }
+
+        var rolled = RollMissing();
+
+        if (rolled > 0)
+        {
+            logger.Information("Shardfolk.Mind: rolled personality traits for {Count} bots", rolled);
+        }
+    }
+
+    /// <summary>Rolls traits for every profile that has none, from its persona and serial. Returns how many. Game loop.</summary>
+    internal static int RollMissing()
+    {
+        var rolled = 0;
+
+        foreach (var profile in BotManager.AllBotProfiles)
+        {
+            if (profile.TraitsRolled)
+            {
+                continue;
+            }
+
+            MindTraits.Apply(profile, MindTraits.Roll(profile.Persona, MindTraits.SeedOf(profile.Serial), profile.Chattiness));
+            rolled++;
+        }
+
+        if (rolled > 0)
+        {
+            BotManager.SaveProfiles();
+        }
+
+        return rolled;
+    }
+
+    public BotTraits? Temperament() => MindConfig.Personality ? MindTraits.Temperament() : null;
+
+    public int JobWeight(BotTraits temperament, string job, int weight) =>
+        MindConfig.Personality ? MindTraits.JobWeight(temperament, job, weight) : weight;
+
+    public void OnBotCreated(BotProfile profile, BotTraits? temperament)
+    {
+        if (MindConfig.Personality)
+        {
+            MindTraits.NoteLean(profile.Persona);
+            MindTraits.Apply(profile, MindTraits.ForNewBot(profile, temperament));
+        }
+    }
+
+    public double Tune(BotBrain brain, BotKnob knob, double value) =>
+        MindConfig.Personality
+            ? MindTune.Apply(BotTraits.Of(brain.Profile), knob, value, MindConfig.TraitSpread, MindConfig.NerveFleeRange)
+            : value;
+
+    public string CannedLine(BotBrain brain, BotLineKind kind) =>
+        MindConfig.Personality ? MindTone.Line(BotTraits.Of(brain.Profile), kind) : null;
+
+    public string PromptStable(BotBrain brain) =>
+        MindConfig.Personality ? MindTone.PromptLine(BotTraits.Of(brain.Profile)) : null;
+
+    public void WatchLines(BotBrain brain, List<string> lines)
+    {
+        if (MindConfig.Personality)
+        {
+            lines.Add(MindCommands.TraitsLine(brain.Profile));
+        }
+    }
+
+    public void AddStatsLines(List<string> lines)
+    {
+        if (!MindConfig.Personality)
+        {
+            lines.Add("Mind: personality off");
+            return;
+        }
+
+        int grumpy = 0, friendly = 0, cautious = 0, bold = 0, generous = 0, greedy = 0, total = 0;
+
+        foreach (var p in BotManager.AllBotProfiles)
+        {
+            var t = BotTraits.Of(p);
+            total++;
+            grumpy += t.Warmth <= MindTone.Low ? 1 : 0;
+            friendly += t.Warmth >= MindTone.High ? 1 : 0;
+            cautious += t.Nerve <= MindTone.Low ? 1 : 0;
+            bold += t.Nerve >= MindTone.High ? 1 : 0;
+            generous += t.Greed <= MindTone.Low ? 1 : 0;
+            greedy += t.Greed >= MindTone.High ? 1 : 0;
+        }
+
+        lines.Add(
+            $"Mind: {total} bots: {friendly} friendly/{grumpy} grumpy, {bold} bold/{cautious} cautious, {greedy} greedy/{generous} generous (spread {MindConfig.TraitSpread}%)"
+        );
+    }
+}

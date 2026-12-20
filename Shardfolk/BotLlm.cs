@@ -37,6 +37,19 @@ using Server.Logging;
 
 namespace Server.Shardfolk;
 
+/// <summary>How the reply filter treats a reply that promises a deed (BotLlm.Clean).</summary>
+public enum PromiseCheck
+{
+    /// <summary>Drop any reply that promises a deed: following, coming, waiting, meeting, selling, giving, leading the way.</summary>
+    All,
+
+    /// <summary>As All, but following, coming, leading and waiting may be said: the bot really is following this player (a party companion and its master).</summary>
+    AllowFollow,
+
+    /// <summary>No promise check: the caller phrases an action it has already started (a Market offer).</summary>
+    Off,
+}
+
 public static class BotLlm
 {
     private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotLlm));
@@ -274,6 +287,16 @@ public static class BotLlm
     /// </summary>
     public static void RequestReply(
         string systemPrompt, BotChatHistory.Exchange[] history, string userLine, string botName, string speakerName, Action<string> onReply
+    ) =>
+        RequestReply(systemPrompt, history, userLine, botName, speakerName, PromiseCheck.All, onReply);
+
+    /// <summary>
+    /// As above, with the promise check to apply (<see cref="PromiseCheck"/>): a reply dropped as an empty
+    /// promise reaches <paramref name="onReply"/> as null with <see cref="LastOutcome"/> = <see cref="PromiseOutcome"/>.
+    /// </summary>
+    public static void RequestReply(
+        string systemPrompt, BotChatHistory.Exchange[] history, string userLine, string botName, string speakerName,
+        PromiseCheck promises, Action<string> onReply
     )
     {
         if (!BotConfig.LlmEnabled)
@@ -298,7 +321,7 @@ public static class BotLlm
 
         // Fire and forget. Exceptions are handled inside, so nothing is left unobserved.
         _ = RunAsync(
-            new Request(systemPrompt, history ?? Array.Empty<BotChatHistory.Exchange>(), userLine, botName, speakerName, 0, true, default, preempted),
+            new Request(systemPrompt, history ?? Array.Empty<BotChatHistory.Exchange>(), userLine, botName, speakerName, 0, true, default, preempted, promises),
             (reply, _) => onReply(reply)
         );
     }
@@ -315,6 +338,9 @@ public static class BotLlm
 
     /// <inheritdoc cref="LastOutcome"/>
     public static string LastRaw { get; private set; }
+
+    /// <summary><see cref="LastOutcome"/> for a reply dropped because it promised a deed the bot is not doing.</summary>
+    public const string PromiseOutcome = "promise";
 
     /// <summary>
     /// True when a player's request now would find every slot taken by other players' requests
@@ -349,7 +375,7 @@ public static class BotLlm
         _background = cts;
 
         _ = RunAsync(
-            new Request(systemPrompt, Array.Empty<BotChatHistory.Exchange>(), userLine, null, null, maxTokens, false, cts.Token, null),
+            new Request(systemPrompt, Array.Empty<BotChatHistory.Exchange>(), userLine, null, null, maxTokens, false, cts.Token, null, PromiseCheck.All),
             (reply, cancelled) =>
             {
                 if (_background == cts)
@@ -417,7 +443,8 @@ public static class BotLlm
         int MaxTokens,
         bool Foreground,
         CancellationToken Cancel,
-        Task Preempted
+        Task Preempted,
+        PromiseCheck Promises
     );
 
     private static async Task RunAsync(Request req, Action<string, bool> onReply)
@@ -497,7 +524,11 @@ public static class BotLlm
             ep.Release();
         }
 
-        var cleaned = req.Foreground ? Clean(reply, req.BotName, req.SpeakerName) : reply;
+        var cleaned = req.Foreground ? Clean(reply, req.BotName, req.SpeakerName, req.Promises) : reply;
+
+        // Dropped only for promising a deed (the same text passes without that check): the caller says no politely.
+        var promise = req.Foreground && cleaned == null && reply != null && req.Promises != PromiseCheck.Off &&
+                      Clean(reply, req.BotName, req.SpeakerName, PromiseCheck.Off) != null;
 
         // Back to the game thread. The callback MUST re-validate everything (is the bot
         // still alive? still near the speaker?) because the world moved on while we waited.
@@ -506,7 +537,7 @@ public static class BotLlm
         Core.LoopContext.Post(() =>
         {
             InFlight--;
-            LastOutcome = cancelled ? "cancelled" : error != null ? timedOut ? "timeout" : "failed" : cleaned == null ? "filtered" : "ok";
+            LastOutcome = cancelled ? "cancelled" : error != null ? timedOut ? "timeout" : "failed" : cleaned == null ? promise ? PromiseOutcome : "filtered" : "ok";
             LastRaw = reply;
 
             if (cancelled)
@@ -649,6 +680,47 @@ public static class BotLlm
         return false;
     }
 
+    // Deeds a reply may only talk about while the bot really does them. Whole words or phrases,
+    // case ignored; curly apostrophes are straightened before the check. "Nice to meet you" and
+    // "I followed the road" are not promises; "I'll be at the bank later" names no meeting and stays.
+    private static readonly string[] FollowPromises =
+    {
+        "i'll follow", "i will follow", "follow me", "follow you", "following you", "i'll come", "i will come",
+        "come with me", "coming with you", "lead the way", "i'll lead", "i will lead", "wait for me", "wait for you",
+        "i'll wait", "i will wait"
+    };
+
+    private static readonly string[] OtherPromises =
+    {
+        "meet you at", "meet you by", "meet you in", "meet you there", "meet me at", "meet me by", "meet me in",
+        "meet me there", "i'll sell you", "i will sell you", "i'll give you", "i will give you", "on my way",
+        "let's go", "lets go", "let's head", "lets head", "i'll show you the way", "i will show you the way",
+        "i'll take you", "i will take you", "i'll bring you", "i will bring you"
+    };
+
+    /// <summary>
+    /// True if <paramref name="line"/> promises a deed that <paramref name="check"/> does not allow:
+    /// following, coming, leading or waiting (unless <see cref="PromiseCheck.AllowFollow"/>), meeting
+    /// somewhere, selling or giving, heading off together. Pure string work, any thread.
+    /// </summary>
+    public static bool IsPromise(ReadOnlySpan<char> line, PromiseCheck check = PromiseCheck.All)
+    {
+        if (check == PromiseCheck.Off || line.IsEmpty)
+        {
+            return false;
+        }
+
+        Span<char> buffer = line.Length <= 256 ? stackalloc char[line.Length] : new char[line.Length];
+
+        for (var i = 0; i < line.Length; i++)
+        {
+            buffer[i] = line[i] is '\u2018' or '\u2019' ? '\'' : line[i];
+        }
+
+        return BotChat.ContainsAnyWord(buffer, OtherPromises) ||
+               check != PromiseCheck.AllowFollow && BotChat.ContainsAnyWord(buffer, FollowPromises);
+    }
+
     /// <summary>One chat line from model text (see Clean), or null. Pure string work, any thread.</summary>
     public static string CleanLine(string text) => Clean(text, null, null);
 
@@ -667,7 +739,7 @@ public static class BotLlm
     /// and code-like text; cuts long lines at a sentence end or a space. Pure string work: runs
     /// off the game thread.
     /// </summary>
-    internal static string Clean(string text, string botName, string otherName)
+    internal static string Clean(string text, string botName, string otherName, PromiseCheck promises = PromiseCheck.All)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -776,6 +848,11 @@ public static class BotLlm
         if (IsMetaText(result))
         {
             return Reject("meta text", text);
+        }
+
+        if (IsPromise(result, promises))
+        {
+            return Reject("promise", text);
         }
 
         if (result.Contains("http", StringComparison.OrdinalIgnoreCase) || result.Contains("www.", StringComparison.OrdinalIgnoreCase))

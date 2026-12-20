@@ -53,8 +53,12 @@ public sealed class MarketAddon : IBotAddon
     // Chat about trading outside a wts/wtb line: the bot sends the player to the market words.
     public string PromptExtra(BotBrain brain, Mobile speaker) => MarketConfig.TradeWithPlayers ? TradeGuidance : null;
 
+    // A chat reply may not claim goods the bot cannot sell; the market's own lines say what it has.
+    public string RejectReply(BotBrain brain, Mobile speaker, string reply) => MarketChat.GoodsClaim(brain, reply);
+
     public const string TradeGuidance =
         "You can't agree prices, trades or meeting places in chat, and never promise to buy or sell anything. " +
+        "Never say what goods you have for sale: if asked, tell them to ask \"what's for sale?\". " +
         "If someone wants to buy or sell, tell them to stand near you and say for example \"wts 50 boards\" to sell or \"wtb 50 boards\" to buy.";
 
     public void OnBrainStopped(BotBrain brain)

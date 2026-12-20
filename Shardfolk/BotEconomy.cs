@@ -57,7 +57,7 @@ public static class BotEconomy
         }
 
         var now = Core.TickCount;
-        var budget = profile.SpendLeftThisHour(now, BotConfig.VendorSpendPerHour);
+        var budget = profile.SpendLeftThisHour(now, SpendPerHour(bot));
 
         // Snapshot first so we never modify the vendor's pack while enumerating it.
         var candidates = new List<VendorItem>();
@@ -209,6 +209,20 @@ public static class BotEconomy
     /// listing, or null for no opinion. It can only lower <see cref="FairPriceCap(Item)"/>,
     /// never raise it above the NPC shop price.
     /// </summary>
+    /// <summary>This bot's vendorSpendPerHour, tuned by add-ons (IBotAddon.Tune); 0 (no limit) stays 0.</summary>
+    internal static int SpendPerHour(PlayerMobile bot)
+    {
+        var perHour = BotConfig.VendorSpendPerHour;
+
+        if (perHour <= 0)
+        {
+            return perHour;
+        }
+
+        var tuned = BotAddons.Tune(BotManager.GetBrain(bot), BotKnob.VendorSpendPerHour, perHour);
+        return (int)Math.Clamp(Math.Round(tuned), 1, int.MaxValue);
+    }
+
     public static Func<Item, long?> PlayerVendorPriceCap { get; set; }
 
     /// <summary>The most a bot pays for this listing, using the shardfolk.vendor* settings

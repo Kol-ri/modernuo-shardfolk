@@ -49,21 +49,30 @@ Near bots, a player says what they want:
 | `wts 100 iron ingots` / `wts iron ingot 100` | The player wants to sell; one bot that needs them offers its bid. The amount goes before or after the item, which may be singular or plural. |
 | `wtb 20 black pearl` / `wtb bandages` | The player wants to buy; one bot that has them offers its ask. The amount is 1 when left out. |
 | `deal` / `yes` | While the offer is open (30 s from when it is said): opens a secure trade with that bot. With no offer open, the bot that answered in the last 2 minutes says why (its offer ran out, or it made none); a bare `deal` with no market talk at all gets a short reply from the nearest bot. |
-
+| `how much?` / `what's your price` / `what would you pay` | Within 2 minutes of a bot answering the player's wts/wtb, about that same item and amount: the bot offers again at its price (its ask after its Greed with `Shardfolk.Mind`, or its bid), a real offer `deal` accepts. |
+| `50 a board` / `50 each` / `400 for the lot` / `how about 45?` | A counter-offer, in the same 2 minutes. The bot's price does not move: it answers with a canned line saying how the two compare ("Can't go that low.", "No need to pay that much.", "Can't pay that much.", "I'll pay more than that.", "That works.") and offers again at its own price. "each", "per", "apiece" or "a board" mean per item; "total", "for the lot" or "for them" mean the whole lot; a bare number is read whichever way is nearer the bot's price. |
+| `who has anything for sale` / `what are you selling` / `anything for sale?` / `who sells iron ingots` | Up to 3 bots within 8 tiles that can sell to the player now (nearest first) each say what they carry and their ask, by the same rules as a real offer: "I've got 40 iron ingots for 199 gold (about 5 each). Say wtb 40 iron ingots." (a second kind of goods is added with "and"). With an item named, only that item. If none can, one bot says "Nobody nearby has anything to sell right now." A line that starts with "I", "I'm" or "we" (the player's own goods) is not taken. |
 
 With trading on, every line starting with wts or wtb is the market's: it never goes on to the
 core's chat or the LLM. A bot answers it with an offer, or the real reason there is none ("Nobody
 here is buying black pearls right now.", "1 iron ingot is too small a lot to price between NPC
-prices. Make it 3 or more.", or how to say it, for a line it cannot read). Other talk about
-trading still goes to chat; there the add-on's prompt text tells the LLM that the bot cannot
-agree prices or meeting places in chat and should send the player to `wts`/`wtb`.
+prices. Make it 3 or more.", or how to say it, for a line it cannot read). Questions about what
+is for sale, and price questions and counter-offers in the 2 minutes after a wts/wtb, are the
+market's too, always with canned lines. Other talk about trading still goes to chat; there the
+add-on's prompt text tells the LLM that the bot cannot agree prices or meeting places in chat,
+must not say what it has for sale, and should send the player to `wts`/`wtb`. A chat reply that
+still claims goods the bot cannot sell ("I have some boards", "I might have boards for sale", or
+"I have plenty for sale" from a bot with nothing to sell) is dropped for a polite no; a reply that
+denies having them ("I'm out of boards") is kept.
 
 An offer names the count and the total gold and ends with "(say deal)", e.g. "I'll pay 172 gold
 for 40 iron ingots. (say deal)". A bot that needs, or has, fewer than asked offers that many
 instead ("I only need 40."). The market decides the item, count and price. With the LLM on, the
 bot's own voice phrases offers, thanks and refusals (through the core's usual request and reply
 filter); the phrasing is used only if it has exactly the plain line's numbers (none missing, none
-added) and, for an offer, the item, else the plain line. "(say deal)" is always added after it.
+added) and, for an offer, the item, and does not ask the player's price ("name your price", "make me
+an offer") or end in a question the plain line does not ask; else the plain line. "(say deal)" is
+always added after it.
 Numbers may be digits ("112gp", "112 coins") or words ("fifty", "a hundred and twelve"); any number
 not in the plain line ("no one" counts as 1) means the plain line. With every LLM slot busy the
 plain line is said at once; LLM off, failed or slower than `llmWaitSeconds`: the plain line. An
@@ -176,7 +185,7 @@ Out-of-range values are clamped. All are read at start-up.
 | Command | Access | What it does |
 |---|---|---|
 | `[BotMarket` | GameMaster | The settings, open offers and trades, trades since start-up, bot shops, and the item types traded in the last 7 days (most traded first): NPC floor and ceiling, reference, bid and ask per unit, units bots bought and sold. |
-| `[BotMarket <item> [amount]` | GameMaster | One item type, with what bots pay and ask for a lot of that amount (or why it is not traded). |
+| `[BotMarket <item> [amount]` | GameMaster | Any traded item type, with or without trades: what NPC shops pay and charge, the market reference and the last 7 days' trades (or "no trades"), then what bots pay and ask for a lot of that amount, the lowest ask a generous bot makes (with `Shardfolk.Mind`), and what NPCs would pay for the lot (or why it is not traded). |
 | `[BotMarket test <bot name>` | GameMaster | A sample offer from that bot (something it needs, else its own goods): the canned line, the LLM's line with how long it took (no time limit here), and which a real offer would use and why. Nothing is offered. |
 | `[BotMarket log [on\|off]` | GameMaster | Shows, or switches until restart, the market line log (`shardfolk.market.log`). |
 | `[BotMarket shops` | GameMaster | Every bot shop: where its vendor is, listings, the gold on the vendor and its daily charge, and the bot's bank. |

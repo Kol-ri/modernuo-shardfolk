@@ -702,6 +702,18 @@ public static class BotStats
         {
             BotReply.Send(m, $"Last dungeon: {dungeon}");
         }
+
+        var lines = new List<string>();
+
+        foreach (var addon in BotAddons.All)
+        {
+            addon.WatchLines(brain, lines);
+        }
+
+        foreach (var line in lines)
+        {
+            BotReply.Send(m, line);
+        }
     }
 
     /// <summary>Starts recording <paramref name="brain"/>'s decisions, ending any other watch ([BotWatch, [Bots).</summary>

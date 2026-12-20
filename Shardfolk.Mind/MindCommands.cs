@@ -1,0 +1,280 @@
+// =====================================================================================
+//  Shardfolk.Mind / MindCommands.cs
+//
+//  [BotMind <name>          a bot's traits and the values they give it (GameMaster)
+//  [BotMind <name> reroll   rolls its traits again (saved with the next world save)
+//  [BotMind find <kind> [range]  the 5 nearest running bots that are friendly, grumpy, bold,
+//                                cautious, greedy or generous (for testing)
+// =====================================================================================
+
+using System;
+using System.Collections.Generic;
+using Server.Commands;
+using Server.Mobiles;
+
+namespace Server.Shardfolk;
+
+public static class MindCommands
+{
+    private const string Usage =
+        "Usage: [BotMind <bot name> [reroll] or [BotMind find <friendly|grumpy|bold|cautious|greedy|generous> [range]";
+
+    private const int FindDefaultRange = 100;
+    private const int FindMaxRange = 100;
+    private const int FindCount = 5;
+
+    // A sample hangout length for showing how Talk stretches it.
+    private const int SampleHangoutSeconds = 60;
+
+    internal static void Register() => CommandSystem.Register("BotMind", AccessLevel.GameMaster, BotMind_OnCommand);
+
+    private static void BotMind_OnCommand(CommandEventArgs e)
+    {
+        var m = e.Mobile;
+        var arg = e.ArgString.Trim();
+
+        if (arg.Length == 0)
+        {
+            BotReply.Send(m, Usage);
+            return;
+        }
+
+        if (TryFind(m, arg))
+        {
+            return;
+        }
+
+        var reroll = false;
+
+        if (arg.EndsWith(" reroll", StringComparison.OrdinalIgnoreCase))
+        {
+            reroll = true;
+            arg = arg[..^" reroll".Length].Trim();
+        }
+
+        var profile = FindProfile(arg);
+
+        if (profile == null)
+        {
+            BotReply.Send(m, $"No bot named '{arg}'.");
+            return;
+        }
+
+        if (!MindConfig.Personality)
+        {
+            BotReply.Send(m, "Personality is off (shardfolk.mind.personality): every bot acts neutral.");
+        }
+
+        if (reroll)
+        {
+            // A fresh seed, not the serial: a re-roll should come out different.
+            MindTraits.Apply(profile, MindTraits.Roll(profile.Persona, (ulong)Utility.RandomMinMax(1, int.MaxValue), profile.Chattiness));
+            BotManager.SaveProfiles();
+            BotReply.Send(m, $"Rolled new traits for {profile.Name} (saved with the next world save).");
+        }
+
+        foreach (var line in Report(profile))
+        {
+            BotReply.Send(m, line);
+        }
+    }
+
+    /// <summary>
+    /// What [BotMind &lt;name&gt; shows, every line starting with the bot's name so it cannot be taken
+    /// for another speaker's line in the journal.
+    /// </summary>
+    internal static List<string> Report(BotProfile profile)
+    {
+        var lines = new List<string>
+        {
+            $"{profile.Name}: {TraitsLine(profile)}",
+            $"{profile.Name}: Persona: {profile.Persona}"
+        };
+
+        if (MindConfig.Personality)
+        {
+            AddTuned(lines, profile);
+        }
+
+        return lines;
+    }
+
+    /// <summary>"Mind: Warmth 62, Greed 40, Nerve 55, Talk 35 (friendly, curt)".</summary>
+    internal static string TraitsLine(BotProfile profile)
+    {
+        var t = BotTraits.Stored(profile);
+        var words = MindTone.Words(t);
+        var manner = words.Count > 0 ? $" ({string.Join(", ", words)})" : " (middling)";
+        var rolled = profile.TraitsRolled ? "" : ", not rolled yet";
+        return $"Mind: Warmth {t.Warmth}, Greed {t.Greed}, Nerve {t.Nerve}, Talk {t.Talk}{manner}{rolled}";
+    }
+
+    private static void AddTuned(List<string> lines, BotProfile profile)
+    {
+        var brain = BotManager.GetBrain(World.FindMobile((Serial)profile.Serial));
+        var name = profile.Name;
+
+        lines.Add(
+            $"{name}: Flees at {Tuned(brain, profile, BotKnob.FleeHealthPercent, BotConfig.FleeHealthPercent):F0}% hits (setting {BotConfig.FleeHealthPercent}), from foes rated {Tuned(brain, profile, BotKnob.FleeDanger, BotConfig.FleeDanger):F2}+ ({BotConfig.FleeDanger:F2}), hunts below {Tuned(brain, profile, BotKnob.HuntMaxDanger, BotConfig.HuntMaxDanger):F2} ({BotConfig.HuntMaxDanger:F2})"
+        );
+
+        var spend = BotConfig.VendorSpendPerHour > 0
+            ? $"{Tuned(brain, profile, BotKnob.VendorSpendPerHour, BotConfig.VendorSpendPerHour):F0}/h ({BotConfig.VendorSpendPerHour})"
+            : "no limit";
+
+        lines.Add(
+            $"{name}: Greets {Tuned(brain, profile, BotKnob.GreetChance, profile.Chattiness):F0}% (Chattiness {profile.Chattiness}), hangout {Tuned(brain, profile, BotKnob.HangoutSeconds, SampleHangoutSeconds):F0}s per {SampleHangoutSeconds}s, vendor spend {spend}"
+        );
+
+        if (MindTone.PromptLine(BotTraits.Of(profile)) is { } prompt)
+        {
+            lines.Add($"{name}: Prompt: {prompt}");
+        }
+    }
+
+    // Through every add-on for a running bot; Mind's own rule for a bot without a brain.
+    private static double Tuned(BotBrain brain, BotProfile profile, BotKnob knob, double value) =>
+        brain != null
+            ? BotAddons.Tune(brain, knob, value)
+            : MindTune.Apply(BotTraits.Of(profile), knob, value, MindConfig.TraitSpread, MindConfig.NerveFleeRange);
+
+    private static BotProfile FindProfile(string name)
+    {
+        if (BotManager.FindBrainByName(name) is { } brain)
+        {
+            return brain.Profile;
+        }
+
+        foreach (var p in BotManager.AllBotProfiles)
+        {
+            if (p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return p;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// "find &lt;kind&gt; [range]": the nearest running bots with that trait, for testing. False if the
+    /// line is not a find (a bot's name, so a bot called "Find Friendly" still works).
+    /// </summary>
+    private static bool TryFind(Mobile m, string arg)
+    {
+        var words = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        if (words.Length is < 2 or > 3 || !words[0].Equals("find", StringComparison.OrdinalIgnoreCase) ||
+            !TryParseKind(words[1], out var kind))
+        {
+            return false;
+        }
+
+        var range = FindDefaultRange;
+
+        if (words.Length == 3 && (!int.TryParse(words[2], out range) || range < 1))
+        {
+            BotReply.Send(m, Usage);
+            return true;
+        }
+
+        range = Math.Min(range, FindMaxRange);
+
+        if (m.Map == null || m.Map == Map.Internal)
+        {
+            return true;
+        }
+
+        var word = KindWords[(int)kind];
+        var found = new List<(int Distance, BotBrain Brain, int Value)>();
+
+        foreach (var bot in m.Map.GetMobilesInRange<PlayerMobile>(m.Location, range))
+        {
+            AddIfMatches(found, m, bot, kind);
+        }
+
+        var where = $"within {range} tiles";
+
+        if (found.Count == 0)
+        {
+            // None close by: the nearest on the facet, from every running bot (a staff command, not a hot path).
+            foreach (var profile in BotManager.AllBotProfiles)
+            {
+                if (World.FindMobile((Serial)profile.Serial) is PlayerMobile bot && bot.Map == m.Map)
+                {
+                    AddIfMatches(found, m, bot, kind);
+                }
+            }
+
+            if (found.Count == 0)
+            {
+                BotReply.Send(m, $"No {word} bot on {m.Map.Name}.");
+                return true;
+            }
+
+            BotReply.Send(m, $"No {word} bot within {range} tiles.");
+            where = $"on {m.Map.Name}";
+        }
+
+        found.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        BotReply.Send(m, $"{Math.Min(found.Count, FindCount)} nearest {word} bots of {found.Count} {where}:");
+
+        for (var i = 0; i < found.Count && i < FindCount; i++)
+        {
+            var (distance, brain, value) = found[i];
+            var direction = distance == 0 ? "here" : BotWhere.Direction(m.Location, brain.Body.Location);
+            BotReply.Send(m, $"{brain.Profile.Name}: {distance} tiles {direction}, {TraitNames[(int)kind / 2]} {value}");
+        }
+
+        return true;
+    }
+
+    private static void AddIfMatches(List<(int Distance, BotBrain Brain, int Value)> found, Mobile from, PlayerMobile bot, FindKind kind)
+    {
+        if (BotManager.GetBrain(bot) is not { } brain || !bot.Alive)
+        {
+            return;
+        }
+
+        var value = TraitOf(BotTraits.Stored(brain.Profile), kind);
+
+        if (Matches(kind, value))
+        {
+            found.Add((BotEconomy.Distance(from.Location, bot.Location), brain, value));
+        }
+    }
+
+    // In pairs per trait: the high side first, then the low side.
+    private enum FindKind { Friendly, Grumpy, Bold, Cautious, Greedy, Generous }
+
+    private static readonly string[] KindWords = { "friendly", "grumpy", "bold", "cautious", "greedy", "generous" };
+
+    private static readonly string[] TraitNames = { "Warmth", "Nerve", "Greed" };
+
+    private static bool TryParseKind(string word, out FindKind kind)
+    {
+        for (var i = 0; i < KindWords.Length; i++)
+        {
+            if (KindWords[i].Equals(word, StringComparison.OrdinalIgnoreCase))
+            {
+                kind = (FindKind)i;
+                return true;
+            }
+        }
+
+        kind = default;
+        return false;
+    }
+
+    private static int TraitOf(BotTraits t, FindKind kind) =>
+        kind switch
+        {
+            FindKind.Friendly or FindKind.Grumpy => t.Warmth,
+            FindKind.Bold or FindKind.Cautious   => t.Nerve,
+            _                                    => t.Greed
+        };
+
+    // The same thresholds as the tone lines and the [BotStats Mind line.
+    private static bool Matches(FindKind kind, int value) =>
+        (int)kind % 2 == 0 ? value >= MindTone.High : value <= MindTone.Low;
+}

@@ -75,8 +75,10 @@ public static class BotCorpse
             return "its corpse is too far away";
         }
 
+        var limit = BotDungeons.HuntLimit(bot);
+
         if ((inside ?? BotDungeons.SiteNear(map, p, BotConfig.DangerRadius)) is { } site && BotDungeons.IsRated(site) &&
-            site.Threat / BotCombat.Power(bot, BotCombat.CastSkill) >= BotConfig.HuntMaxDanger)
+            site.Threat / BotCombat.Power(bot, BotCombat.CastSkill) >= limit)
         {
             return $"{(string.IsNullOrWhiteSpace(site.Label) ? "the dungeon" : site.Label)} is too dangerous for it";
         }
@@ -88,7 +90,7 @@ public static class BotCorpse
 
         if (bot.LastKiller is { Deleted: false, Alive: true } killer && killer.Map == map && killer.InRange(p, KillerRange) &&
             (killer is not BaseCreature { Controlled: false } ||
-             BotCombat.DangerRatio(bot, killer, BotCombat.CastSkill) >= BotConfig.HuntMaxDanger))
+             BotCombat.DangerRatio(bot, killer, BotCombat.CastSkill) >= limit))
         {
             return $"{BotCombat.Describe(killer)} that killed it is still there";
         }

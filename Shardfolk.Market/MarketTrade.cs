@@ -251,13 +251,17 @@ public static class MarketTrade
 
     // ---- Offers -------------------------------------------------------------------
 
-    // A "yes" this soon after a bot answered a wts/wtb, with no offer open, gets told why.
+    // A "yes" this soon after a bot answered a wts/wtb, with no offer open, gets told why; a price
+    // question or counter-offer this soon is about that same wts/wtb.
     private const int RecentMs = 2 * 60 * 1000;
 
-    private static readonly Dictionary<Serial, (BotBrain Brain, long At, bool HadOffer)> _recent = new();
+    private static readonly Dictionary<Serial, RecentTalk> _recent = new();
 
-    private static void NoteContact(PlayerMobile player, BotBrain brain, bool hadOffer, long now) =>
-        _recent[player.Serial] = (brain, now, hadOffer);
+    /// <summary>The last wts/wtb a bot answered for a player: the bot, when, whether it made an offer, and what was asked.</summary>
+    public readonly record struct RecentTalk(BotBrain Brain, long At, bool HadOffer, MarketSide Side, Type Type, int Amount);
+
+    private static void NoteContact(PlayerMobile player, BotBrain brain, bool hadOffer, long now, MarketSide side, Type type, int amount) =>
+        _recent[player.Serial] = new RecentTalk(brain, now, hadOffer, side, type, amount);
 
     /// <summary>
     /// The bot that last answered this player's wts/wtb within 2 minutes, and whether that answer
@@ -265,22 +269,28 @@ public static class MarketTrade
     /// </summary>
     public static bool TryGetRecent(Mobile player, out BotBrain brain, out bool hadOffer)
     {
-        brain = null;
-        hadOffer = false;
+        var found = TryGetRecentTalk(player, out var talk);
+        brain = talk.Brain;
+        hadOffer = talk.HadOffer;
+        return found;
+    }
 
-        if (!_recent.TryGetValue(player.Serial, out var r))
+    /// <summary>The last wts/wtb a bot answered for this player within 2 minutes. False if none.</summary>
+    public static bool TryGetRecentTalk(Mobile player, out RecentTalk talk)
+    {
+        if (player == null || !_recent.TryGetValue(player.Serial, out talk))
         {
+            talk = default;
             return false;
         }
 
-        if (Core.TickCount - r.At >= RecentMs || r.Brain.Body is not { Deleted: false })
+        if (Core.TickCount - talk.At >= RecentMs || talk.Brain.Body is not { Deleted: false })
         {
             _recent.Remove(player.Serial);
+            talk = default;
             return false;
         }
 
-        brain = r.Brain;
-        hadOffer = r.HadOffer;
         return true;
     }
 
@@ -311,7 +321,7 @@ public static class MarketTrade
         {
             if (refusal != null)
             {
-                NoteContact(player, brain, false, now);
+                NoteContact(player, brain, false, now, side, type, amount);
             }
 
             return null;
@@ -334,7 +344,7 @@ public static class MarketTrade
 
         _offersByPlayer[player.Serial] = offer;
         _offersByBot[bot.Serial] = offer;
-        NoteContact(player, brain, true, now);
+        NoteContact(player, brain, true, now, side, type, amount);
 
         // The bot stands still from its offer until the deal ends.
         Hold(brain, $"making a deal with {player.Name}");
@@ -433,7 +443,7 @@ public static class MarketTrade
             return null;
         }
 
-        var price = quote.Ask;
+        var price = MarketPrices.AskFor(brain, quote);
 
         if (price > int.MaxValue || price > BudgetLeft(bot, true, now) || price > BudgetLeft(player, false, now))
         {
@@ -446,6 +456,59 @@ public static class MarketTrade
             Brain = brain, Bot = bot.Serial, Player = player.Serial, Side = MarketSide.BotSells, Type = type, Amount = take,
             Requested = amount, Price = price, Hue = hue, Quality = quality, Goods = goods, ExpiresAt = now + OfferWaitMs
         };
+    }
+
+    /// <summary>One kind of goods a bot can sell now: the lot a wtb for all of it would get, and its ask for that lot.</summary>
+    public readonly record struct Sale(Type Type, int Amount, long Price);
+
+    /// <summary>
+    /// What the bot could sell right now, one entry per item type of its own goods: the amount and
+    /// ask (after Greed) a player's wtb for all of it would be offered, by the same rules as a real
+    /// offer. Lots too small or too large to price are left out. Biggest ask first.
+    /// </summary>
+    public static List<Sale> ForSale(BotBrain brain)
+    {
+        var list = new List<Sale>();
+
+        if (brain?.Body is not { Deleted: false, Alive: true } bot)
+        {
+            return list;
+        }
+
+        var seen = new HashSet<Type>();
+
+        foreach (var item in MarketGoods.AllOwnGoods(brain, bot))
+        {
+            var type = item.GetType();
+
+            if (seen.Add(type) && TryQuoteSale(brain, bot, type, out var amount, out var price))
+            {
+                list.Add(new Sale(type, amount, price));
+            }
+        }
+
+        list.Sort((a, b) => b.Price.CompareTo(a.Price));
+        return list;
+    }
+
+    /// <summary>
+    /// The lot of <paramref name="type"/> the bot would offer for a wtb of all it has, and its ask:
+    /// SellOffer's amount, goods and price, without making the offer. False if it has none, or the
+    /// lot cannot be priced.
+    /// </summary>
+    public static bool TryQuoteSale(BotBrain brain, PlayerMobile bot, Type type, out int amount, out long price)
+    {
+        price = 0;
+        amount = Available(brain, bot, type);
+
+        if (amount <= 0 || !TryPickGoods(brain, bot, type, amount, out _, out _, out _, out var itemFloor) ||
+            !MarketPrices.TryQuote(type, amount, itemFloor, out var quote))
+        {
+            return false;
+        }
+
+        price = MarketPrices.AskFor(brain, quote);
+        return price <= int.MaxValue;
     }
 
     // How many of its own goods of this type (one hue) the bot can sell now; a merchant no more
@@ -621,7 +684,7 @@ public static class MarketTrade
             // The offer stays open (and the bot held) until its own time runs out.
             _offersByPlayer[player.Serial] = offer;
             _offersByBot[bot.Serial] = offer;
-            NoteContact(player, brain, true, Core.TickCount);
+            NoteContact(player, brain, true, Core.TickCount, offer.Side, offer.Type, offer.Requested);
             MarketVoice.Say(brain, player, null, "Come a little closer and say deal again.");
             return;
         }
@@ -849,7 +912,7 @@ public static class MarketTrade
 
         if (World.FindMobile(offer.Player) is PlayerMobile player && offer.Brain?.Body is { Deleted: false } bot)
         {
-            NoteContact(player, offer.Brain, true, Core.TickCount);
+            NoteContact(player, offer.Brain, true, Core.TickCount, offer.Side, offer.Type, offer.Requested);
 
             if (offer.Restart && why == TooSlow)
             {
@@ -1057,7 +1120,7 @@ public static class MarketTrade
 
         _offersByPlayer[player.Serial] = offer;
         _offersByBot[bot.Serial] = offer;
-        NoteContact(player, brain, true, now);
+        NoteContact(player, brain, true, now, offer.Side, offer.Type, offer.Requested);
         return offer;
     }
 

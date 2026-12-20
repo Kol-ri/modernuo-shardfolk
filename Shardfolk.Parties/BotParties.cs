@@ -46,6 +46,9 @@ public sealed class BotParties : IBotAddon
     public string Describe(BotBrain brain) =>
         GetCompanion(brain)?.Master is { } master ? $"companion of {master.Name}" : null;
 
+    // Its master's companion follows them (or holds where they said): it may say so.
+    public bool FollowsPlayer(BotBrain brain, Mobile player) => player != null && GetCompanion(brain)?.Master == player;
+
     internal static BotCompanion GetCompanion(BotBrain brain) =>
         brain != null && _companions.TryGetValue(brain, out var c) ? c : null;
 

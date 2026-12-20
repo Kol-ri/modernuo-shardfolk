@@ -6,6 +6,18 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- New add-on `Shardfolk.Mind`: lasting personalities. Each bot has Warmth, Greed and Nerve (0-100, 50 = neutral) next to its Chattiness. Existing bots get traits once, from words in their persona (against the average persona, so friendly and grumpy, greedy and generous come out roughly even) and their serial; new bots from a temperament that also tilts their job roll (brave towards adventurer and mage, cautious towards crafter, miner and merchant). Traits move when a bot flees, what it dares hunt, how often it greets, how long it lingers, how much it spends at player vendors, and its canned lines, emotes and a "Your manner: ..." prompt line. `[BotMind <name> [reroll]`, `[BotMind find <trait> [range]` (the nearest bots with a trait), a `[BotWatch` line and a `[BotStats` line. Settings `shardfolk.mind.*` (`enabled`, `personality`, `traitSpread`, `nerveFleeRange`).
+- With `Shardfolk.Market`, a generous bot (Greed below 50) asks less when it sells, never below the middle of bid and ask plus 1, so prices stay inside the spread and the golden rule. Without Mind, prices are unchanged.
+- Market: within 2 minutes of a wts/wtb, "how much?", "what's your price" and similar get the bot's price as a real offer ("deal" accepts it), and counter-offers ("50 a board", "50 each", "400 for the lot", "how about 45?") get a canned answer saying how they compare, with the bot's own price as a fresh offer: its ask when it sells, its bid when it buys. Prices never move for a counter-offer. These lines no longer go to chat, where the LLM answered without knowing the offer.
+- Market: an LLM-worded offer that asks the player's price or ends in a question is not used; the plain offer line is said instead.
+- `[BotMarket <item>` says what NPC shops pay and charge and when an item has had no trades, and shows the lowest ask a generous bot makes and what NPCs would pay for the lot.
+- Market: "who has anything for sale", "what are you selling", "anything for sale?" and "who sells iron ingots" get canned answers from up to 3 nearby bots that can really sell (what they carry and their ask, then "Say wtb ..."), or "Nobody nearby has anything to sell right now." These lines never go to the LLM.
+- Market: an LLM chat reply that claims goods the bot cannot sell ("I have some boards", "I might have boards for sale") is dropped for a polite no (new optional `IBotAddon.RejectReply`).
+- `[BotMind find` searches 100 tiles by default, and with none in range lists the 5 nearest on the facet.
+- LLM replies (and bot chatter) that promise a deed the bot will not do ("I'll follow you", "meet you at the bank", "I'll sell you", "on my way", "let's go") are dropped for a polite no. A party companion may still say it follows its own master. Request lines ("follow me", "sell me ...") answered without the LLM also get a polite no instead of a general line.
+- `bots.json` stores `Warmth`, `Greed`, `Nerve` and `TraitsRolled`; profiles without them load neutral.
+- Add-ons: new `IBotAddon` members `Tune`, `PromptStable`, `WatchLines`, `CannedLine`, `ProvidesTraits`, `Temperament`, `JobWeight`, `OnBotCreated`, `OnStarted` and `FollowsPlayer`, all optional; `BotTraits.Of`, `BotManager.AllBotProfiles`, and `PromiseCheck` on `BotLlm.RequestReply` (see `docs/writing-addons.md`).
+
 ## v2.9.2 (2026-12-20)
 
 - Fixed: bots no longer narrate actions in chat ("Kaelen nods and starts walking..."): the prompt asks for spoken words only and the reply filter drops narration, keeping any quoted speech.

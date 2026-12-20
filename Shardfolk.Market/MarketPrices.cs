@@ -151,6 +151,31 @@ public static class MarketPrices
     }
 
     /// <summary>
+    /// What this bot asks when it sells, for a quote: the ask, or with a Greed below 50 (a generous bot,
+    /// BotTraits) up to half of the ask's margin over the middle of bid and ask taken off. Never above the
+    /// ask and never below the middle plus 1 (nor the bid plus 1), so it stays inside the spread: strictly
+    /// above the bid, and so above what NPCs pay, and below the NPC price. Greed 50 or more, or no
+    /// personality add-on, gives the ask unchanged. The bid (what bots pay) is never changed.
+    /// </summary>
+    public static long AskFor(BotBrain brain, MarketQuote quote) => AskFor(quote, BotTraits.Of(brain?.Profile).Greed);
+
+    /// <inheritdoc cref="AskFor(BotBrain, MarketQuote)"/>
+    internal static long AskFor(MarketQuote quote, int greed)
+    {
+        if (greed >= BotTraits.NeutralValue || quote.Ask <= quote.Bid + 1)
+        {
+            return quote.Ask;
+        }
+
+        var mid = quote.Bid + (quote.Ask - quote.Bid) / 2;
+        var lowest = Math.Min(quote.Ask, Math.Max(mid, quote.Bid) + 1);
+        var share = 0.5 + Math.Clamp(greed, 0, 100) / 100.0;
+        var price = mid + (long)Math.Ceiling((quote.Ask - mid) * share);
+
+        return Math.Clamp(price, lowest, quote.Ask);
+    }
+
+    /// <summary>
     /// The smallest lot of <paramref name="type"/> that has a quote, for goods NPCs would pay
     /// <paramref name="unitFloor"/> each for (0 = plain); 0 if no lot up to 1000 has one.
     /// </summary>

@@ -1,0 +1,78 @@
+# Shardfolk.Mind (add-on)
+
+Bots get lasting personalities that shape both what they say and what they choose. No ModernUO
+patch; works with or without the other add-ons.
+
+## Traits
+
+Each bot has four traits from 0 to 100, with 50 as neutral:
+
+| Trait | Low | High | Where it comes from |
+|---|---|---|---|
+| Warmth | grumpy | friendly | rolled by Mind |
+| Greed | generous | greedy (tight-fisted) | rolled by Mind |
+| Nerve | cautious | brave (bold) | rolled by Mind |
+| Talk | quiet (curt) | talkative | the bot's `Chattiness`, unchanged |
+
+The core keeps Warmth, Greed and Nerve in `bots.json` (`Warmth`, `Greed`, `Nerve`, `TraitsRolled`),
+next to the rest of the profile. A profile without them loads as neutral.
+
+- **Existing bots** get their traits once, at the first start-up with Mind. They come from words in
+  the bot's persona plus a spread fixed by the bot's serial. Strong words: "gruff", "arrogant" and
+  "blunt" lower Warmth, "friendly", "polite" and "chatty" raise it; "haggles" and "shrewd" raise
+  Greed; "battle-scarred", "confident" and "veteran" raise Nerve, "nervous" and "newcomer" lower
+  it. Common, mild words ("complains", "superstitious", asking where to find a bargain) move a
+  trait only a few points. Words are measured against the average persona of all bots, and their
+  pull is capped at 20 points, so a common word does not tip the whole population: friendly and
+  grumpy, greedy and generous come out roughly even. The persona text is not changed. The log
+  says how many bots were given traits.
+- **New bots** get a random temperament before their job is rolled. A brave temperament makes an
+  adventurer or mage up to 1.5 times as likely, and a cautious one a crafter, miner or merchant.
+  The traits are then fitted to the job: Warmth and Greed stay roughly centred on 50 in every
+  job, while Nerve leans by job (for example, a miner's stays between 15 and 65).
+- `[BotMind <name> reroll` rolls a bot's traits again, from its persona and a fresh random spread.
+
+## What the traits change
+
+Every change scales with `traitSpread`. A trait at 50 changes nothing.
+
+| Trait | Choices (core decision points) | Speech |
+|---|---|---|
+| Nerve | Flees at `fleeHealthPercent` minus up to `nerveFleeRange` points when brave, plus as much when cautious. `fleeDanger` and `huntMaxDanger` up to 25% higher when brave or lower when cautious, so a brave bot stands up to and hunts stronger creatures. All read once, when a fight starts or a hunt is looked for. | "bold" / "cautious" in the prompt |
+| Warmth | Greet chance (its Chattiness) up to 50% higher when friendly, lower when grumpy. | Warm or gruff canned greetings, thanks, farewells, general replies and polite no's (at 65 and up, or at 35 and below; between those the core's own lines). "friendly" / "grumpy" in the prompt. A grumpy bot's idle emotes are grunts and scowls. |
+| Talk | Hangout and stroll time up to 40% longer when talkative, shorter when quiet. | "talkative" / "curt" in the prompt. A quiet bot shrugs and nods; a friendly, talkative one waves and hums. |
+| Greed | Gold spent at player vendors per hour (`vendorSpendPerHour`) up to 40% lower when greedy, higher when generous. With `Shardfolk.Market`, a generous bot asks less when it sells (see below). | "tight-fisted" / "generous" in the prompt |
+
+The prompt line goes in the stable part of the bot's LLM prompt, right after its persona, so the
+LLM server keeps it cached: "Your manner: grumpy, curt, cautious." A bot that is middling in
+every way gets no line. It is trimmed only after the memory notes and the context.
+
+**Prices (with Shardfolk.Market).** A bot with Greed below 50 takes up to half of its margin
+off when it sells: its asking price moves from the market ask towards the middle of bid and ask,
+never below the middle plus 1 (nor the bid plus 1). It stays inside Market's spread and so
+inside the golden rule: strictly above what NPCs pay, strictly below what they charge. Greed 50
+and above asks exactly what Market asks, and what bots pay (the bid) never changes. Buying from a
+generous bot and selling to another bot still loses money.
+
+With `shardfolk.mind.personality` off, or without this add-on, every bot acts neutral and Market
+prices are unchanged, even if `bots.json` still holds traits.
+
+## Commands
+
+| Command | Access | What it does |
+|---|---|---|
+| `[BotMind <name>` | GameMaster | The bot's traits, persona, and the values they give it: when it flees, what it hunts, greet chance, hangout length and vendor spend, each next to its setting, and its prompt line. Every line starts with the bot's name ("Oda Oakley: Mind: Warmth 33, ..."). |
+| `[BotMind <name> reroll` | GameMaster | Rolls its traits again (saved with the next world save). |
+| `[BotMind find <friendly\|grumpy\|bold\|cautious\|greedy\|generous> [range]` | GameMaster | The 5 nearest running bots with that trait (65 and up, or 35 and below, the same lines as the tone and `[BotStats`): name, distance, direction and the trait's value. Range in tiles, 100 by default and at most. With none in range, the 5 nearest on the facet, with distance and direction. |
+
+`[BotWatch` shows the traits too, and `[BotStats` adds a line counting friendly and grumpy, bold
+and cautious, greedy and generous bots.
+
+## Settings (`shardfolk.mind.*`)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | Off = the add-on does not register. |
+| `personality` | `true` | Off = no traits are rolled or used: every bot acts neutral. |
+| `traitSpread` | `100` | How far traits move behaviour, in percent: 0 = not at all, 200 = twice as far. |
+| `nerveFleeRange` | `15` | Points of `fleeHealthPercent` the bravest or most cautious bot moves (0-50). |
