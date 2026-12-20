@@ -252,15 +252,29 @@ public static class BotLlm
     /// request failed or timed out (so you can fall back to a canned line).
     /// </summary>
     public static void RequestReply(string systemPrompt, string userLine, Action<string> onReply) =>
-        RequestReply(systemPrompt, Array.Empty<BotChatHistory.Exchange>(), userLine, onReply);
+        RequestReply(systemPrompt, Array.Empty<BotChatHistory.Exchange>(), userLine, null, null, onReply);
+
+    /// <summary>
+    /// As above; <paramref name="botName"/> and <paramref name="speakerName"/> (plain strings, read on
+    /// the game thread) let the reply filter drop narration about either of them.
+    /// </summary>
+    public static void RequestReply(string systemPrompt, string userLine, string botName, string speakerName, Action<string> onReply) =>
+        RequestReply(systemPrompt, Array.Empty<BotChatHistory.Exchange>(), userLine, botName, speakerName, onReply);
+
+    /// <summary>As the overload with names, without them (the filter then checks narration by He/She only).</summary>
+    public static void RequestReply(string systemPrompt, BotChatHistory.Exchange[] history, string userLine, Action<string> onReply) =>
+        RequestReply(systemPrompt, history, userLine, null, null, onReply);
 
     /// <summary>
     /// As above, with the earlier exchanges with this speaker sent first as user/assistant
     /// messages. A background request in flight (<see cref="RequestBackground"/>) is cancelled
     /// for it: the LLM server is told to stop generating, and this request waits up to
-    /// <see cref="PreemptWaitMs"/> for the slot (then null, as when busy).
+    /// <see cref="PreemptWaitMs"/> for the slot (then null, as when busy). <paramref name="botName"/> and
+    /// <paramref name="speakerName"/> (either may be null) let the reply filter drop narration about them.
     /// </summary>
-    public static void RequestReply(string systemPrompt, BotChatHistory.Exchange[] history, string userLine, Action<string> onReply)
+    public static void RequestReply(
+        string systemPrompt, BotChatHistory.Exchange[] history, string userLine, string botName, string speakerName, Action<string> onReply
+    )
     {
         if (!BotConfig.LlmEnabled)
         {
@@ -284,7 +298,7 @@ public static class BotLlm
 
         // Fire and forget. Exceptions are handled inside, so nothing is left unobserved.
         _ = RunAsync(
-            new Request(systemPrompt, history ?? Array.Empty<BotChatHistory.Exchange>(), userLine, 0, true, default, preempted),
+            new Request(systemPrompt, history ?? Array.Empty<BotChatHistory.Exchange>(), userLine, botName, speakerName, 0, true, default, preempted),
             (reply, _) => onReply(reply)
         );
     }
@@ -335,7 +349,7 @@ public static class BotLlm
         _background = cts;
 
         _ = RunAsync(
-            new Request(systemPrompt, Array.Empty<BotChatHistory.Exchange>(), userLine, maxTokens, false, cts.Token, null),
+            new Request(systemPrompt, Array.Empty<BotChatHistory.Exchange>(), userLine, null, null, maxTokens, false, cts.Token, null),
             (reply, cancelled) =>
             {
                 if (_background == cts)
@@ -398,6 +412,8 @@ public static class BotLlm
         string SystemPrompt,
         BotChatHistory.Exchange[] History,
         string UserLine,
+        string BotName,
+        string SpeakerName,
         int MaxTokens,
         bool Foreground,
         CancellationToken Cancel,
@@ -481,7 +497,7 @@ public static class BotLlm
             ep.Release();
         }
 
-        var cleaned = req.Foreground ? Clean(reply) : reply;
+        var cleaned = req.Foreground ? Clean(reply, req.BotName, req.SpeakerName) : reply;
 
         // Back to the game thread. The callback MUST re-validate everything (is the bot
         // still alive? still near the speaker?) because the world moved on while we waited.
@@ -633,17 +649,25 @@ public static class BotLlm
         return false;
     }
 
+    /// <summary>One chat line from model text (see Clean), or null. Pure string work, any thread.</summary>
+    public static string CleanLine(string text) => Clean(text, null, null);
+
+    /// <summary>
+    /// As <see cref="CleanLine(string)"/>, also dropping narration about <paramref name="botName"/> or
+    /// <paramref name="otherName"/> (either may be null). Pure string work, any thread.
+    /// </summary>
+    public static string CleanLine(string text, string botName, string otherName) => Clean(text, botName, otherName);
+
     /// <summary>
     /// Turns a model reply into one short chat line a UO player could have typed, or null
     /// (use a canned line). Keeps the first line; drops a "Name:" / "Name says:" prefix,
     /// *actions*, (asides), quotes, markdown and anything outside printable Latin-1 (emojis);
-    /// rejects AI talk, meta text about the reply, blocked words, links and code-like text;
-    /// cuts long lines at a sentence end or a space. Pure string work: runs off the game thread.
+    /// of a narrated line (see <see cref="IsNarration"/>) keeps only its "quoted" speech, or rejects
+    /// it when nothing is quoted; rejects AI talk, meta text about the reply, blocked words, links
+    /// and code-like text; cuts long lines at a sentence end or a space. Pure string work: runs
+    /// off the game thread.
     /// </summary>
-    /// <summary>One chat line from model text (see Clean), or null. Pure string work, any thread.</summary>
-    public static string CleanLine(string text) => Clean(text);
-
-    internal static string Clean(string text)
+    internal static string Clean(string text, string botName, string otherName)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -705,8 +729,29 @@ public static class BotLlm
             buffer[length++] = c;
         }
 
-        ReadOnlySpan<char> result = StripQuotes(buffer[..length]);
-        result = StripSpeakerPrefix(result);
+        var spoken = StripSpeakerPrefix(buffer[..length].Trim());
+
+        // A line quoted as a whole is the speech itself, not narration around a quote.
+        if (spoken.Length >= 2 && spoken[0] == '"' && spoken[^1] == '"' && !spoken[1..^1].Contains('"'))
+        {
+            spoken = spoken[1..^1];
+        }
+
+        Span<char> quoted = stackalloc char[MaxRawLength];
+
+        if (IsNarration(spoken, botName, otherName))
+        {
+            var quotedLength = QuotedSpeech(spoken, quoted);
+
+            if (quotedLength == 0)
+            {
+                return Reject("narration", text);
+            }
+
+            spoken = quoted[..quotedLength];
+        }
+
+        var result = StripQuotes(spoken);
 
         var letters = 0;
 
@@ -771,6 +816,184 @@ public static class BotLlm
         return new string(result);
     }
 
+    // Body language and movement in third-person form: "<Name|He|She> nods ..." or a bare "Nods and ...".
+    private static readonly string[] NarrationVerbs =
+    {
+        "nods", "smiles", "grins", "smirks", "shrugs", "chuckles", "laughs", "sighs", "winks", "waves", "bows",
+        "frowns", "gestures", "motions", "beckons", "glances", "leans", "turns", "walks", "starts", "heads",
+        "points", "raises", "scratches", "pats", "taps"
+    };
+
+    // ", gesturing for you to follow": a participle clause tacked onto a line.
+    private static readonly string[] NarrationParticiples =
+    {
+        "gesturing", "nodding", "motioning", "beckoning", "smiling", "grinning", "pointing", "shrugging"
+    };
+
+    // What may follow a verb with no subject for the line to read as a stage direction ("Nods and
+    // turns away.", "Waves at you."), so speech such as "Heads up!" or "Turns out he lied." is kept.
+    private static readonly string[] BareVerbFollowers =
+    {
+        "and", "away", "toward", "towards", "back", "over", "off", "around", "at", "to", "his", "her", "their",
+        "slightly", "politely", "warmly", "softly", "slowly"
+    };
+
+    /// <summary>
+    /// True if the line describes what someone does instead of saying something: it starts with
+    /// <paramref name="botName"/> or <paramref name="otherName"/> (full name or first word), He or She,
+    /// followed by a body-language or movement verb ("Kaelen nods", "She points"); or starts with such
+    /// a verb and no subject ("Nods and turns away."); or has a comma followed by a narration participle
+    /// (", gesturing"). Past tense is not narration ("He waved at me earlier?" is kept). Names may be
+    /// null. Any thread.
+    /// </summary>
+    public static bool IsNarration(ReadOnlySpan<char> line, string botName, string otherName)
+    {
+        line = line.Trim().TrimStart('"');
+
+        if (StartsWithSubject(line, botName, out var rest) || StartsWithSubject(line, otherName, out rest) ||
+            StartsWithWord(line, "he", out rest) || StartsWithWord(line, "she", out rest))
+        {
+            if (IsOneOf(NextWord(rest, out _), NarrationVerbs))
+            {
+                return true;
+            }
+        }
+        else if (IsOneOf(NextWord(line, out rest), NarrationVerbs))
+        {
+            var after = rest.TrimStart(' ');
+
+            if (after.IsEmpty || after[0] is '.' or ',' or '!' || IsOneOf(NextWord(after, out _), BareVerbFollowers))
+            {
+                return true;
+            }
+        }
+
+        for (var comma = line.IndexOf(','); comma >= 0; comma = line.IndexOf(','))
+        {
+            line = line[(comma + 1)..];
+
+            if (IsOneOf(NextWord(line, out _), NarrationParticiples))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The closed "quoted" parts of <paramref name="line"/> that have letters in them, joined by spaces,
+    /// written to <paramref name="into"/> (at least as long as the line); returns their length.
+    /// </summary>
+    private static int QuotedSpeech(ReadOnlySpan<char> line, Span<char> into)
+    {
+        var length = 0;
+
+        while (true)
+        {
+            var open = line.IndexOf('"');
+
+            if (open < 0)
+            {
+                break;
+            }
+
+            line = line[(open + 1)..];
+            var close = line.IndexOf('"');
+
+            if (close < 0)
+            {
+                break;
+            }
+
+            var part = line[..close].Trim();
+            line = line[(close + 1)..];
+
+            if (part.IndexOfAnyInRange('A', 'Z') < 0 && part.IndexOfAnyInRange('a', 'z') < 0)
+            {
+                continue;
+            }
+
+            if (length > 0)
+            {
+                into[length++] = ' ';
+            }
+
+            part.CopyTo(into[length..]);
+            length += part.Length;
+        }
+
+        return length;
+    }
+
+    /// <summary>True if <paramref name="line"/> starts with <paramref name="name"/> or its first word; <paramref name="rest"/> is what follows.</summary>
+    private static bool StartsWithSubject(ReadOnlySpan<char> line, string name, out ReadOnlySpan<char> rest)
+    {
+        rest = default;
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        var full = name.AsSpan().Trim();
+
+        if (StartsWithWord(line, full, out rest))
+        {
+            return true;
+        }
+
+        var space = full.IndexOf(' ');
+        return space > 0 && StartsWithWord(line, full[..space], out rest);
+    }
+
+    /// <summary>True if <paramref name="line"/> starts with the whole word <paramref name="word"/> (any case).</summary>
+    private static bool StartsWithWord(ReadOnlySpan<char> line, ReadOnlySpan<char> word, out ReadOnlySpan<char> rest)
+    {
+        if (line.StartsWith(word, StringComparison.OrdinalIgnoreCase) &&
+            (line.Length == word.Length || !char.IsLetterOrDigit(line[word.Length])))
+        {
+            rest = line[word.Length..];
+            return true;
+        }
+
+        rest = default;
+        return false;
+    }
+
+    /// <summary>The first run of letters after leading spaces; <paramref name="rest"/> is what follows it.</summary>
+    private static ReadOnlySpan<char> NextWord(ReadOnlySpan<char> text, out ReadOnlySpan<char> rest)
+    {
+        text = text.TrimStart(' ');
+        var end = 0;
+
+        while (end < text.Length && char.IsLetter(text[end]))
+        {
+            end++;
+        }
+
+        rest = text[end..];
+        return text[..end];
+    }
+
+    private static bool IsOneOf(ReadOnlySpan<char> word, string[] words)
+    {
+        if (word.IsEmpty)
+        {
+            return false;
+        }
+
+        foreach (var w in words)
+        {
+            if (word.Equals(w, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Drops "Name:", "Name says:" and the like (at most 3 words, no digits, so "at 10:30" stays).</summary>
     private static ReadOnlySpan<char> StripSpeakerPrefix(ReadOnlySpan<char> line)
     {
@@ -790,7 +1013,7 @@ public static class BotLlm
             return line;
         }
 
-        return StripQuotes(line[(colon + 1)..]);
+        return line[(colon + 1)..].Trim();
     }
 
     private static ReadOnlySpan<char> StripQuotes(ReadOnlySpan<char> line) => line.Trim().Trim('"').Trim();
