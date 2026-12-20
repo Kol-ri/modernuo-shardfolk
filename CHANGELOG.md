@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.9.2 (2026-12-20)
+
 - Fixed: bots no longer narrate actions in chat ("Kaelen nods and starts walking..."): the prompt asks for spoken words only and the reply filter drops narration, keeping any quoted speech.
 
 ## v2.9.1 (2026-12-19)
