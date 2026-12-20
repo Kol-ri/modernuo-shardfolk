@@ -75,6 +75,33 @@ public static class MarketGoods
         return key.EndsWith('s') && names.TryGetValue(key[..^1], out type);
     }
 
+    /// <summary>
+    /// The first traded item type named anywhere in <paramref name="text"/> ("I have some iron ingots"
+    /// -> iron ingot), trying three words, then two, then one at each position. Null if none.
+    /// </summary>
+    public static Type FindItemIn(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var words = text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+
+        for (var i = 0; i < words.Length; i++)
+        {
+            for (var n = Math.Min(3, words.Length - i); n >= 1; n--)
+            {
+                if (TryFindType(string.Join(' ', words, i, n), out var type))
+                {
+                    return type;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>"iron ingots" for more than one; a name already ending in s stays as it is.</summary>
     public static string Plural(string name, long count) =>
         count == 1 || name.EndsWith('s') ? name :

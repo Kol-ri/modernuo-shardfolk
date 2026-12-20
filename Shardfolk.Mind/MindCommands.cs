@@ -19,7 +19,7 @@ public static class MindCommands
     private const string Usage =
         "Usage: [BotMind <bot name> [reroll] or [BotMind find <friendly|grumpy|bold|cautious|greedy|generous> [range]";
 
-    private const int FindDefaultRange = 30;
+    private const int FindDefaultRange = 100;
     private const int FindMaxRange = 100;
     private const int FindCount = 5;
 
@@ -185,33 +185,39 @@ public static class MindCommands
             return true;
         }
 
+        var word = KindWords[(int)kind];
         var found = new List<(int Distance, BotBrain Brain, int Value)>();
 
         foreach (var bot in m.Map.GetMobilesInRange<PlayerMobile>(m.Location, range))
         {
-            if (BotManager.GetBrain(bot) is not { } brain || !bot.Alive)
-            {
-                continue;
-            }
-
-            var value = TraitOf(BotTraits.Stored(brain.Profile), kind);
-
-            if (Matches(kind, value))
-            {
-                found.Add((BotEconomy.Distance(m.Location, bot.Location), brain, value));
-            }
+            AddIfMatches(found, m, bot, kind);
         }
 
-        var word = KindWords[(int)kind];
+        var where = $"within {range} tiles";
 
         if (found.Count == 0)
         {
+            // None close by: the nearest on the facet, from every running bot (a staff command, not a hot path).
+            foreach (var profile in BotManager.AllBotProfiles)
+            {
+                if (World.FindMobile((Serial)profile.Serial) is PlayerMobile bot && bot.Map == m.Map)
+                {
+                    AddIfMatches(found, m, bot, kind);
+                }
+            }
+
+            if (found.Count == 0)
+            {
+                BotReply.Send(m, $"No {word} bot on {m.Map.Name}.");
+                return true;
+            }
+
             BotReply.Send(m, $"No {word} bot within {range} tiles.");
-            return true;
+            where = $"on {m.Map.Name}";
         }
 
         found.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-        BotReply.Send(m, $"{Math.Min(found.Count, FindCount)} nearest {word} bots of {found.Count} within {range} tiles:");
+        BotReply.Send(m, $"{Math.Min(found.Count, FindCount)} nearest {word} bots of {found.Count} {where}:");
 
         for (var i = 0; i < found.Count && i < FindCount; i++)
         {
@@ -221,6 +227,21 @@ public static class MindCommands
         }
 
         return true;
+    }
+
+    private static void AddIfMatches(List<(int Distance, BotBrain Brain, int Value)> found, Mobile from, PlayerMobile bot, FindKind kind)
+    {
+        if (BotManager.GetBrain(bot) is not { } brain || !bot.Alive)
+        {
+            return;
+        }
+
+        var value = TraitOf(BotTraits.Stored(brain.Profile), kind);
+
+        if (Matches(kind, value))
+        {
+            found.Add((BotEconomy.Distance(from.Location, bot.Location), brain, value));
+        }
     }
 
     // In pairs per trait: the high side first, then the low side.

@@ -54,7 +54,19 @@ public static class MarketChat
 
         if (!IsMarketLine(text))
         {
-            return OnPriceTalk(player, text);
+            // Right after a wts/wtb, "how much would you sell for?" is about that deal, not a survey.
+            if (OnPriceTalk(player, text))
+            {
+                return true;
+            }
+
+            if (IsSaleQuestion(text, out var wanted))
+            {
+                OnSaleQuestion(player, text, wanted);
+                return true;
+            }
+
+            return false;
         }
 
         if (!TryParse(text, out var side, out var amount, out var type))
@@ -111,6 +123,248 @@ public static class MarketChat
     }
 
     public const string HowToLine = "Say it like \"wts 50 boards\" to sell or \"wtb 50 boards\" to buy.";
+
+    // ---- Who sells what ----------------------------------------------------------
+
+    /// <summary>How many bots answer one "what's for sale" line.</summary>
+    public const int MaxSaleAnswers = 3;
+
+    // Seconds between those bots' answers, so they do not all type at once.
+    private const double SaleAnswerGapSeconds = 1.5;
+
+    public const string NobodySelling = "Nobody nearby has anything to sell right now.";
+
+    // A line about buying from bots: one of these, in a question or from someone asking.
+    private static readonly string[] SaleWords =
+    {
+        "for sale", "to sell", "selling", "who sells", "anyone sell", "anybody sell", "you sell", "do you sell",
+        "does anyone sell", "do you have", "have you got", "got anything", "you got"
+    };
+
+    // A line that starts like this is the player talking about their own goods, not asking.
+    private static readonly string[] OwnGoodsStarts = { "i ", "i'm ", "im ", "i've ", "ive ", "we ", "my " };
+
+    /// <summary>
+    /// "who has anything for sale", "what are you selling", "anything for sale?", "who sells iron
+    /// ingots": a player asking what bots have to sell. <paramref name="type"/> is the item named,
+    /// or null for anything. False for other lines, including a player saying what they sell.
+    /// </summary>
+    public static bool IsSaleQuestion(string text, out Type type)
+    {
+        type = null;
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var t = Normalize(text).Trim();
+
+        foreach (var start in OwnGoodsStarts)
+        {
+            if (t.StartsWith(start, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        if (!BotChat.ContainsAnyWord(t, SaleWords))
+        {
+            return false;
+        }
+
+        // "do you have", "you got" alone are too broad: they ask about goods only with "sale", "sell", an
+        // item, or as the whole line ("what have you got?").
+        var sells = t.Contains("sale", StringComparison.Ordinal) || t.Contains("sell", StringComparison.Ordinal) ||
+                    t is "what have you got" or "what you got" or "what've you got" or "whatcha got" or "what do you have" or
+                        "what have you got today" or "what do you have today";
+        type = MarketGoods.FindItemIn(t);
+        return sells || type != null;
+    }
+
+    /// <summary>
+    /// Up to <see cref="MaxSaleAnswers"/> bots near the player that can sell now (nearest first) say
+    /// what they carry and their ask, by the same rules as a real offer; else one bot says nobody
+    /// has anything. Canned lines only: an LLM must not invent goods.
+    /// </summary>
+    private static void OnSaleQuestion(PlayerMobile player, string text, Type wanted)
+    {
+        var sellers = Sellers(player, wanted);
+
+        if (sellers.Count == 0)
+        {
+            var none = wanted == null
+                ? NobodySelling
+                : $"Nobody nearby has {MarketGoods.Plural(MarketGoods.NameOf(wanted), 2)} to sell right now.";
+            Reply(AnyBot(player, text), player, null, none);
+            return;
+        }
+
+        for (var i = 0; i < sellers.Count; i++)
+        {
+            var (brain, sales) = sellers[i];
+            var line = SaleLine(sales);
+
+            if (i == 0)
+            {
+                Reply(brain, player, null, line);
+                continue;
+            }
+
+            Timer.StartTimer(
+                TimeSpan.FromSeconds(SaleAnswerGapSeconds * i),
+                () =>
+                {
+                    if (!player.Deleted && player.NetState != null)
+                    {
+                        Reply(brain, player, null, line);
+                    }
+                }
+            );
+        }
+    }
+
+    /// <summary>
+    /// The bots near <paramref name="player"/> (within trading range, free to deal with them) that
+    /// can sell now, nearest first, at most <see cref="MaxSaleAnswers"/>, each with what it has
+    /// (only <paramref name="wanted"/> if given).
+    /// </summary>
+    public static List<(BotBrain Brain, List<MarketTrade.Sale> Sales)> Sellers(PlayerMobile player, Type wanted)
+    {
+        var found = new List<(int Distance, BotBrain Brain, List<MarketTrade.Sale> Sales)>();
+
+        if (player?.Map == null || player.Map == Map.Internal)
+        {
+            return [];
+        }
+
+        foreach (var m in player.Map.GetMobilesInRange<PlayerMobile>(player.Location, MarketTrade.KeepRange))
+        {
+            if (m == player || BotManager.GetBrain(m) is not { } brain || !m.Alive ||
+                brain.IsControlled && !MarketTrade.IsHeld(m) || MarketTrade.IsBusyFor(m, player) || MarketTrade.Declines(m, player) ||
+                m.Combatant != null)
+            {
+                continue;
+            }
+
+            var sales = MarketTrade.ForSale(brain);
+
+            if (wanted != null)
+            {
+                sales.RemoveAll(s => s.Type != wanted);
+            }
+
+            if (sales.Count > 0)
+            {
+                found.Add((BotEconomy.Distance(player.Location, m.Location), brain, sales));
+            }
+        }
+
+        found.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+
+        var result = new List<(BotBrain, List<MarketTrade.Sale>)>();
+
+        for (var i = 0; i < found.Count && i < MaxSaleAnswers; i++)
+        {
+            result.Add((found[i].Brain, found[i].Sales));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// "I've got 40 iron ingots for 199 gold (about 5 each). Say wtb 40 iron ingots." With a second
+    /// kind of goods: "... and 1 fukiya for 17 gold. Say wtb 40 iron ingots."
+    /// </summary>
+    public static string SaleLine(List<MarketTrade.Sale> sales)
+    {
+        var first = sales[0];
+        var line = $"I've got {Lot(first)}";
+
+        if (sales.Count > 1)
+        {
+            line = $"{line} and {Lot(sales[1])}";
+        }
+
+        var name = MarketGoods.Plural(MarketGoods.NameOf(first.Type), first.Amount);
+        return $"{line}. Say wtb {first.Amount} {name}.";
+
+        static string Lot(MarketTrade.Sale s)
+        {
+            var what = $"{s.Amount} {MarketGoods.Plural(MarketGoods.NameOf(s.Type), s.Amount)} for {s.Price} gold";
+
+            if (s.Amount == 1)
+            {
+                return what;
+            }
+
+            var each = s.Price / (double)s.Amount;
+            var rounded = (long)Math.Round(each);
+            return s.Price % s.Amount == 0 ? $"{what} ({rounded} each)" : $"{what} (about {rounded} each)";
+        }
+    }
+
+    // ---- Claims about goods in LLM replies -------------------------------------------
+
+    // Saying the bot has something: with an item named, a claim to have it.
+    private static readonly string[] HaveWords =
+    {
+        "i have", "i've got", "ive got", "i got", "i've some", "ive some", "i might have", "i may have", "i carry",
+        "got some", "have some", "plenty of", "i've plenty", "in stock"
+    };
+
+    // Saying the bot sells: a claim to have goods for sale, item named or not.
+    private static readonly string[] SellWords =
+    {
+        "for sale", "to sell", "i'm selling", "im selling", "i am selling", "i sell", "i can sell", "i could sell",
+        "selling some", "on sale", "in stock"
+    };
+
+    private static readonly string[] Negations =
+    {
+        "no", "not", "none", "don't", "dont", "haven't", "havent", "nothing", "never", "out of", "fresh out", "sold out",
+        "have to", "got to"
+    };
+
+    /// <summary>
+    /// Why an LLM chat reply must not be said because it claims goods the bot cannot sell, or null:
+    /// "I have some boards" or "I might have boards for sale" from a bot with no tradeable surplus
+    /// of boards, or "I have lots for sale" from a bot with nothing to sell. A line that denies
+    /// having goods ("I'm out of ingots") is fine.
+    /// </summary>
+    public static string GoodsClaim(BotBrain brain, string reply)
+    {
+        if (brain?.Body is not { } bot || string.IsNullOrWhiteSpace(reply))
+        {
+            return null;
+        }
+
+        var t = Normalize(reply);
+
+        if (BotChat.ContainsAnyWord(t, Negations))
+        {
+            return null;
+        }
+
+        var sells = BotChat.ContainsAnyWord(t, SellWords);
+        var has = BotChat.ContainsAnyWord(t, HaveWords);
+
+        if (!sells && !has)
+        {
+            return null;
+        }
+
+        var item = MarketGoods.FindItemIn(t);
+
+        if (item != null)
+        {
+            return MarketTrade.TryQuoteSale(brain, bot, item, out _, out _)
+                ? null
+                : $"claims {MarketGoods.Plural(MarketGoods.NameOf(item), 2)} it has none of to sell";
+        }
+
+        return sells && MarketTrade.ForSale(brain).Count == 0 ? "claims goods for sale it does not have" : null;
+    }
 
     // ---- Price talk ---------------------------------------------------------------
 

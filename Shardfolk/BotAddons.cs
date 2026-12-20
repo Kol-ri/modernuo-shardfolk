@@ -117,6 +117,14 @@ public interface IBotAddon
     /// about following, coming or waiting without being taken for an empty promise.
     /// </summary>
     bool FollowsPlayer(BotBrain brain, Mobile player) => false;
+
+    /// <summary>
+    /// Game loop, before an LLM chat reply to <paramref name="speaker"/> is said (after the core's own
+    /// filter): why the reply must not be said, or null. For claims the add-on knows to be false
+    /// (Market: "I have boards for sale" from a bot with none to sell). A rejected reply is replaced
+    /// by a polite no, as for a dropped promise.
+    /// </summary>
+    string RejectReply(BotBrain brain, Mobile speaker, string reply) => null;
 }
 
 public static class BotAddons
@@ -285,5 +293,24 @@ public static class BotAddons
         }
 
         return false;
+    }
+
+    /// <summary>The first add-on's reason to drop this chat reply (<see cref="IBotAddon.RejectReply"/>), or null.</summary>
+    public static string RejectReply(BotBrain brain, Mobile speaker, string reply)
+    {
+        if (brain == null || string.IsNullOrEmpty(reply))
+        {
+            return null;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.RejectReply(brain, speaker, reply) is { } why)
+            {
+                return why;
+            }
+        }
+
+        return null;
     }
 }

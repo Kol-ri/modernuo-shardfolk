@@ -63,7 +63,7 @@ prices are unchanged, even if `bots.json` still holds traits.
 |---|---|---|
 | `[BotMind <name>` | GameMaster | The bot's traits, persona, and the values they give it: when it flees, what it hunts, greet chance, hangout length and vendor spend, each next to its setting, and its prompt line. Every line starts with the bot's name ("Oda Oakley: Mind: Warmth 33, ..."). |
 | `[BotMind <name> reroll` | GameMaster | Rolls its traits again (saved with the next world save). |
-| `[BotMind find <friendly\|grumpy\|bold\|cautious\|greedy\|generous> [range]` | GameMaster | The 5 nearest running bots with that trait (65 and up, or 35 and below, the same lines as the tone and `[BotStats`): name, distance, direction and the trait's value. Range in tiles, 30 by default, at most 100. |
+| `[BotMind find <friendly\|grumpy\|bold\|cautious\|greedy\|generous> [range]` | GameMaster | The 5 nearest running bots with that trait (65 and up, or 35 and below, the same lines as the tone and `[BotStats`): name, distance, direction and the trait's value. Range in tiles, 100 by default and at most. With none in range, the 5 nearest on the facet, with distance and direction. |
 
 `[BotWatch` shows the traits too, and `[BotStats` adds a line counting friendly and grumpy, bold
 and cautious, greedy and generous bots.

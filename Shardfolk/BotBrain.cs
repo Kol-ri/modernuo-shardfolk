@@ -4139,6 +4139,17 @@ public sealed class BotBrain
             reply = null;
         }
 
+        var speaker = World.FindMobile(speakerSerial);
+
+        if (reply != null && BotAddons.RejectReply(this, speaker, reply) is { } why)
+        {
+            logger.Debug("LLM reply rejected ({Why}): {Text}", why, reply);
+            BotStats.Add(BotStat.LlmFiltered);
+            Watch?.Add($"reply dropped ({why}): {reply}");
+            reply = null;
+            droppedPromise = true;
+        }
+
         // LLM failed, timed out or its reply was dropped -> a canned line so the bot isn't silent.
         var canned = reply == null;
 
@@ -4148,7 +4159,6 @@ public sealed class BotBrain
             reply = droppedPromise ? DeclineLine() : CannedReply(heard);
         }
 
-        var speaker = World.FindMobile(speakerSerial);
         Say(bot, speakerSerial, speaker != null ? $"{speaker.Name} says: {heard}" : heard, reply, canned);
     }
 

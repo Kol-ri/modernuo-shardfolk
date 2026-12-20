@@ -458,6 +458,59 @@ public static class MarketTrade
         };
     }
 
+    /// <summary>One kind of goods a bot can sell now: the lot a wtb for all of it would get, and its ask for that lot.</summary>
+    public readonly record struct Sale(Type Type, int Amount, long Price);
+
+    /// <summary>
+    /// What the bot could sell right now, one entry per item type of its own goods: the amount and
+    /// ask (after Greed) a player's wtb for all of it would be offered, by the same rules as a real
+    /// offer. Lots too small or too large to price are left out. Biggest ask first.
+    /// </summary>
+    public static List<Sale> ForSale(BotBrain brain)
+    {
+        var list = new List<Sale>();
+
+        if (brain?.Body is not { Deleted: false, Alive: true } bot)
+        {
+            return list;
+        }
+
+        var seen = new HashSet<Type>();
+
+        foreach (var item in MarketGoods.AllOwnGoods(brain, bot))
+        {
+            var type = item.GetType();
+
+            if (seen.Add(type) && TryQuoteSale(brain, bot, type, out var amount, out var price))
+            {
+                list.Add(new Sale(type, amount, price));
+            }
+        }
+
+        list.Sort((a, b) => b.Price.CompareTo(a.Price));
+        return list;
+    }
+
+    /// <summary>
+    /// The lot of <paramref name="type"/> the bot would offer for a wtb of all it has, and its ask:
+    /// SellOffer's amount, goods and price, without making the offer. False if it has none, or the
+    /// lot cannot be priced.
+    /// </summary>
+    public static bool TryQuoteSale(BotBrain brain, PlayerMobile bot, Type type, out int amount, out long price)
+    {
+        price = 0;
+        amount = Available(brain, bot, type);
+
+        if (amount <= 0 || !TryPickGoods(brain, bot, type, amount, out _, out _, out _, out var itemFloor) ||
+            !MarketPrices.TryQuote(type, amount, itemFloor, out var quote))
+        {
+            return false;
+        }
+
+        price = MarketPrices.AskFor(brain, quote);
+        return price <= int.MaxValue;
+    }
+
     // How many of its own goods of this type (one hue) the bot can sell now; a merchant no more
     // stacking goods than it bought.
     private static int Available(BotBrain brain, PlayerMobile bot, Type type)
