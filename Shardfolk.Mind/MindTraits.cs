@@ -19,37 +19,40 @@ public static class MindTraits
     // anywhere in the persona ("complain" also matches "complains").
     private static readonly (string Word, int Warmth, int Greed, int Nerve)[] Keywords =
     {
-        ("gruff", -20, 0, 0),
-        ("blunt", -12, 0, 0),
-        ("sarcastic", -10, 0, 0),
-        ("complain", -8, 0, 0),
+        ("gruff", -15, 0, 0),
+        ("blunt", -8, 0, 0),
+        ("sarcastic", -6, 0, 0),
+        ("complain", -4, 0, 0),
         ("judges people", -8, 0, 0),
         ("arrogant", -12, 0, 10),
-        ("prefers the wilderness", -6, 0, 5),
+        ("prefers the wilderness", -3, 0, 5),
         ("long conversation", -8, 0, 0),
         ("friendly", 20, 0, 0),
         ("polite", 15, 0, 0),
         ("chatty", 12, 0, 0),
-        ("gossip", 5, 0, 0),
+        ("gossip", 8, 0, 0),
+        ("trading news", 5, 0, 0),
+        ("to anyone who will listen", 5, 0, 0),
+        ("likes giving", 5, -5, 0),
         ("unasked-for tips", 8, -5, 0),
         ("asks others for advice", 8, 0, -8),
         ("holds the town together", 5, -5, 0),
-        ("haggles", 0, 20, 0),
-        ("shrewd", 0, 18, 0),
-        ("profit", 0, 12, 0),
-        ("bargain", 0, 10, 0),
-        ("short of gold", 0, 10, 0),
+        ("haggles", 0, 12, 0),
+        ("shrewd", 0, 10, 0),
+        ("profit", 0, 6, 0),
+        ("bargain", 0, 5, 0),
+        ("short of gold", 0, 6, 0),
         ("collector", 0, 5, 0),
         ("wealthy", 0, 5, 0),
-        ("saving up", 0, 8, 0),
-        ("battle-scarred", 0, 0, 20),
-        ("dangerous monsters", 0, 0, 10),
+        ("saving up", 0, 5, 0),
+        ("battle-scarred", 0, 0, 15),
+        ("dangerous monsters", 0, 0, 5),
         ("confident", 0, 0, 15),
         ("veteran", 0, 0, 12),
         ("battle mage", 0, 0, 12),
         ("used to hunt", 0, 0, 5),
         ("nervous", 0, 0, -20),
-        ("superstitious", 0, 0, -10),
+        ("superstitious", 0, 0, -6),
         ("apprentice", 0, 0, -8),
         ("newcomer", 0, 0, -12),
         ("still learning", 0, 0, -5),
@@ -58,6 +61,13 @@ public static class MindTraits
 
     // Each trait's own spread around what the persona says, from the serial: +/- this many points.
     private const int SerialSpread = 18;
+
+    // How far a persona may pull a trait away from the population's average, either way.
+    private const int MaxLean = 20;
+
+    // Running total of every known bot's persona lean, for its average (game loop only).
+    private static long _sumWarmth, _sumGreed, _sumNerve;
+    private static int _leanCount;
 
     // Rolled traits stay off the very ends, so every bot keeps a little of each side.
     private const int Lowest = 5;
@@ -92,12 +102,54 @@ public static class MindTraits
     }
 
     /// <summary>
-    /// Traits for a bot that has none yet: its persona's lean plus a spread from <paramref name="seed"/>
-    /// (its serial, so the result is the same on every run). Talk is <paramref name="chattiness"/>.
+    /// The average persona lean of every bot noted so far. Persona words are lopsided (many more
+    /// grumpy words than friendly ones, and only greedy words for Greed), so a persona is measured
+    /// against this average: it still pulls its bot, but common words do not tip the whole population.
     /// </summary>
-    public static BotTraits Roll(string persona, ulong seed, int chattiness)
+    public static (int Warmth, int Greed, int Nerve) Centre =>
+        _leanCount == 0
+            ? (0, 0, 0)
+            : ((int)Math.Round((double)_sumWarmth / _leanCount), (int)Math.Round((double)_sumGreed / _leanCount),
+                (int)Math.Round((double)_sumNerve / _leanCount));
+
+    /// <summary>Adds one bot's persona to <see cref="Centre"/>. Game loop.</summary>
+    public static void NoteLean(string persona)
     {
         var (w, g, n) = PersonaLean(persona);
+        _sumWarmth += w;
+        _sumGreed += g;
+        _sumNerve += n;
+        _leanCount++;
+    }
+
+    /// <summary>Forgets every noted persona (start-up and tests).</summary>
+    public static void ResetCentre()
+    {
+        _sumWarmth = _sumGreed = _sumNerve = 0;
+        _leanCount = 0;
+    }
+
+    /// <summary>The persona's lean against <paramref name="centre"/>, each trait within +/- MaxLean.</summary>
+    public static (int Warmth, int Greed, int Nerve) RelativeLean(string persona, (int Warmth, int Greed, int Nerve) centre)
+    {
+        var (w, g, n) = PersonaLean(persona);
+        return (
+            Math.Clamp(w - centre.Warmth, -MaxLean, MaxLean),
+            Math.Clamp(g - centre.Greed, -MaxLean, MaxLean),
+            Math.Clamp(n - centre.Nerve, -MaxLean, MaxLean)
+        );
+    }
+
+    /// <summary>
+    /// Traits for a bot that has none yet: its persona's lean (against <see cref="Centre"/>) plus a
+    /// spread from <paramref name="seed"/> (its serial, so the result is the same on every run while
+    /// the population stays the same). Talk is <paramref name="chattiness"/>.
+    /// </summary>
+    public static BotTraits Roll(string persona, ulong seed, int chattiness) => Roll(persona, seed, chattiness, Centre);
+
+    public static BotTraits Roll(string persona, ulong seed, int chattiness, (int Warmth, int Greed, int Nerve) centre)
+    {
+        var (w, g, n) = RelativeLean(persona, centre);
 
         return new BotTraits(
             Fit(BotTraits.NeutralValue + w + Spread(seed, WarmthSalt)),
@@ -118,7 +170,7 @@ public static class MindTraits
     public static BotTraits ForNewBot(BotProfile profile, BotTraits? temperament)
     {
         var t = temperament ?? Temperament();
-        var (w, g, n) = PersonaLean(profile.Persona);
+        var (w, g, n) = RelativeLean(profile.Persona, Centre);
         var r = RangeOf(profile.Job);
 
         return new BotTraits(
@@ -183,17 +235,19 @@ public static class MindTraits
 
     private readonly record struct JobRange(Range Warmth, Range Greed, Range Nerve);
 
-    // What each job's people tend to be like. Unknown jobs take the wide default.
+    // What each job's people tend to be like. Warmth and Greed stay roughly centred on 50, so no job
+    // tips the population; Nerve leans by job (adventurers brave, miners and crafters careful).
+    // Unknown jobs take the wide default.
     private static JobRange RangeOf(string job) =>
         job?.ToLowerInvariant() switch
         {
             "adventurer" => new JobRange(new Range(20, 80), new Range(25, 75), new Range(45, 95)),
             "mage"       => new JobRange(new Range(20, 80), new Range(25, 75), new Range(35, 90)),
-            "crafter"    => new JobRange(new Range(25, 85), new Range(30, 80), new Range(15, 65)),
-            "miner"      => new JobRange(new Range(15, 70), new Range(25, 75), new Range(15, 65)),
-            "merchant"   => new JobRange(new Range(30, 85), new Range(45, 95), new Range(15, 60)),
-            "builder"    => new JobRange(new Range(25, 80), new Range(40, 85), new Range(20, 65)),
-            "socialite"  => new JobRange(new Range(50, 95), new Range(15, 70), new Range(20, 70)),
+            "crafter"    => new JobRange(new Range(20, 80), new Range(25, 75), new Range(15, 65)),
+            "miner"      => new JobRange(new Range(20, 75), new Range(25, 75), new Range(15, 65)),
+            "merchant"   => new JobRange(new Range(25, 80), new Range(30, 85), new Range(15, 60)),
+            "builder"    => new JobRange(new Range(25, 80), new Range(25, 80), new Range(20, 65)),
+            "socialite"  => new JobRange(new Range(35, 90), new Range(20, 75), new Range(20, 70)),
             _            => new JobRange(new Range(Lowest, Highest), new Range(Lowest, Highest), new Range(Lowest, Highest))
         };
 }

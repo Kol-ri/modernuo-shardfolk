@@ -36,12 +36,20 @@ public sealed class BotMind : IBotAddon
 
     public bool ProvidesTraits => MindConfig.Personality;
 
-    // Bots with traits from before this add-on (or created while it was off) get theirs now.
+    // Bots without traits (from before this add-on, or created while it was off) get theirs now,
+    // against the average persona of every bot.
     public void OnStarted()
     {
         if (!MindConfig.Personality)
         {
             return;
+        }
+
+        MindTraits.ResetCentre();
+
+        foreach (var profile in BotManager.AllBotProfiles)
+        {
+            MindTraits.NoteLean(profile.Persona);
         }
 
         var rolled = RollMissing();
@@ -85,6 +93,7 @@ public sealed class BotMind : IBotAddon
     {
         if (MindConfig.Personality)
         {
+            MindTraits.NoteLean(profile.Persona);
             MindTraits.Apply(profile, MindTraits.ForNewBot(profile, temperament));
         }
     }
