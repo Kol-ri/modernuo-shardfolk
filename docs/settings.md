@@ -135,6 +135,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `hearingRange` | `12` | Tiles within which bots hear speech. |
 | `replyCooldownSeconds` | `6` | Minimum time between replies from one bot. |
 | `chatFollowUpSeconds` | `30` | A player who speaks again within this long without naming a bot is answered by the bot that answered them last, if it can still hear them. See [Chat](chat-and-llm.md#chat). |
+| `chatHoldSeconds` | `30` | A bot a player talks to (by name, or as their conversation partner) stops its errand, faces them and waits until this long after their last line, or until they walk out of `hearingRange`. 0 = off. See [Chat](chat-and-llm.md#chat). |
 | `chatAmbientCooldownSeconds` | `20` | After a bot answers a line from a player that named no bot and followed no conversation, no bot answers such a line from that player for this long. |
 | `typingMsPerChar` | `60` | Fake typing delay. |
 | `maxMemoryNotes` | `12` | Remembered events per bot. The same note again moves to the newest place instead of being added twice. |
