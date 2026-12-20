@@ -3,16 +3,25 @@
 //
 //  [BotMind <name>          a bot's traits and the values they give it (GameMaster)
 //  [BotMind <name> reroll   rolls its traits again (saved with the next world save)
+//  [BotMind find <kind> [range]  the 5 nearest running bots that are friendly, grumpy, bold,
+//                                cautious, greedy or generous (for testing)
 // =====================================================================================
 
 using System;
+using System.Collections.Generic;
 using Server.Commands;
+using Server.Mobiles;
 
 namespace Server.Shardfolk;
 
 public static class MindCommands
 {
-    private const string Usage = "Usage: [BotMind <bot name> [reroll]";
+    private const string Usage =
+        "Usage: [BotMind <bot name> [reroll] or [BotMind find <friendly|grumpy|bold|cautious|greedy|generous> [range]";
+
+    private const int FindDefaultRange = 30;
+    private const int FindMaxRange = 100;
+    private const int FindCount = 5;
 
     // A sample hangout length for showing how Talk stretches it.
     private const int SampleHangoutSeconds = 60;
@@ -27,6 +36,11 @@ public static class MindCommands
         if (arg.Length == 0)
         {
             BotReply.Send(m, Usage);
+            return;
+        }
+
+        if (TryFind(m, arg))
+        {
             return;
         }
 
@@ -125,4 +139,105 @@ public static class MindCommands
 
         return null;
     }
+
+    /// <summary>
+    /// "find &lt;kind&gt; [range]": the nearest running bots with that trait, for testing. False if the
+    /// line is not a find (a bot's name, so a bot called "Find Friendly" still works).
+    /// </summary>
+    private static bool TryFind(Mobile m, string arg)
+    {
+        var words = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        if (words.Length is < 2 or > 3 || !words[0].Equals("find", StringComparison.OrdinalIgnoreCase) ||
+            !TryParseKind(words[1], out var kind))
+        {
+            return false;
+        }
+
+        var range = FindDefaultRange;
+
+        if (words.Length == 3 && (!int.TryParse(words[2], out range) || range < 1))
+        {
+            BotReply.Send(m, Usage);
+            return true;
+        }
+
+        range = Math.Min(range, FindMaxRange);
+
+        if (m.Map == null || m.Map == Map.Internal)
+        {
+            return true;
+        }
+
+        var found = new List<(int Distance, BotBrain Brain, int Value)>();
+
+        foreach (var bot in m.Map.GetMobilesInRange<PlayerMobile>(m.Location, range))
+        {
+            if (BotManager.GetBrain(bot) is not { } brain || !bot.Alive)
+            {
+                continue;
+            }
+
+            var value = TraitOf(BotTraits.Stored(brain.Profile), kind);
+
+            if (Matches(kind, value))
+            {
+                found.Add((BotEconomy.Distance(m.Location, bot.Location), brain, value));
+            }
+        }
+
+        var word = KindWords[(int)kind];
+
+        if (found.Count == 0)
+        {
+            BotReply.Send(m, $"No {word} bot within {range} tiles.");
+            return true;
+        }
+
+        found.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        BotReply.Send(m, $"{Math.Min(found.Count, FindCount)} nearest {word} bots of {found.Count} within {range} tiles:");
+
+        for (var i = 0; i < found.Count && i < FindCount; i++)
+        {
+            var (distance, brain, value) = found[i];
+            var direction = distance == 0 ? "here" : BotWhere.Direction(m.Location, brain.Body.Location);
+            BotReply.Send(m, $"{brain.Profile.Name}: {distance} tiles {direction}, {TraitNames[(int)kind / 2]} {value}");
+        }
+
+        return true;
+    }
+
+    // In pairs per trait: the high side first, then the low side.
+    private enum FindKind { Friendly, Grumpy, Bold, Cautious, Greedy, Generous }
+
+    private static readonly string[] KindWords = { "friendly", "grumpy", "bold", "cautious", "greedy", "generous" };
+
+    private static readonly string[] TraitNames = { "Warmth", "Nerve", "Greed" };
+
+    private static bool TryParseKind(string word, out FindKind kind)
+    {
+        for (var i = 0; i < KindWords.Length; i++)
+        {
+            if (KindWords[i].Equals(word, StringComparison.OrdinalIgnoreCase))
+            {
+                kind = (FindKind)i;
+                return true;
+            }
+        }
+
+        kind = default;
+        return false;
+    }
+
+    private static int TraitOf(BotTraits t, FindKind kind) =>
+        kind switch
+        {
+            FindKind.Friendly or FindKind.Grumpy => t.Warmth,
+            FindKind.Bold or FindKind.Cautious   => t.Nerve,
+            _                                    => t.Greed
+        };
+
+    // The same thresholds as the tone lines and the [BotStats Mind line.
+    private static bool Matches(FindKind kind, int value) =>
+        (int)kind % 2 == 0 ? value >= MindTone.High : value <= MindTone.Low;
 }
