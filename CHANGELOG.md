@@ -6,6 +6,9 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fixed: saving LLM settings in the `[Bots` panel, and `[BotUninstall`, no longer rewrite `modernuo.json` from the settings loaded at start-up, which lost hand edits made while the server ran. The file is read again and only the `shardfolk.*` values being saved change (comments and layout stay); it is written to a temporary file and renamed into place, after the usual backup. A file that is not valid JSON is refused and left alone.
+- Fixed: dormant bots (over `maxActive`) are blessed while dormant, so nothing can kill them, and one saved as a ghost stays a ghost until it wakes; they count toward `maxBots` for `[BotCreate`, `[BotPopulate` and auto-populate; `[BotDelete` finds them, and `[BotRetireFacet` and `[BotResetFacet` include them. When an active bot is deleted and leaves a free slot, a dormant bot wakes within 2 seconds instead of at the next restart. `[BotList` and the `[BotStats` "Bots:" line show how many are dormant. `bots.json` stores `BlessedWhileDormant`.
+
 ## v2.10.0 (2026-12-21)
 
 - New add-on `Shardfolk.Mind`: lasting personalities. Each bot has Warmth, Greed and Nerve (0-100, 50 = neutral) next to its Chattiness. Existing bots get traits once, from words in their persona (against the average persona, so friendly and grumpy, greedy and generous come out roughly even) and their serial; new bots from a temperament that also tilts their job roll (brave towards adventurer and mage, cautious towards crafter, miner and merchant). Traits move when a bot flees, what it dares hunt, how often it greets, how long it lingers, how much it spends at player vendors, and its canned lines, emotes and a "Your manner: ..." prompt line. `[BotMind <name> [reroll]`, `[BotMind find <trait> [range]` (the nearest bots with a trait), a `[BotWatch` line and a `[BotStats` line. Settings `shardfolk.mind.*` (`enabled`, `personality`, `traitSpread`, `nerveFleeRange`).

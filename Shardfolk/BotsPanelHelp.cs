@@ -108,8 +108,9 @@ internal static class BotsPanelHelp
         "concurrent). Owners edit them; Administrators see them read-only, the key hidden. <B>Save</B> checks them " +
         "(an http or https URL with no spaces, numbers in range), copies modernuo.json to Backups/Shardfolk (the last " +
         "5 are kept), writes the changed settings to modernuo.json and uses them at once: requests already running " +
-        "finish on the old ones, and a back-off ends. Saving rewrites modernuo.json: hand edits made while the server " +
-        "runs are lost. API key: empty keeps it, - clears it; it is stored in plain text. Every change is logged " +
+        "finish on the old ones, and a back-off ends. Nothing else in modernuo.json changes: other hand edits made " +
+        "while the server runs are kept, for the next restart. API key: empty keeps it, - clears it; it is stored " +
+        "in plain text. Every change is logged " +
         "(who, old and new values, never the key). <B>Test</B>: one tiny request on the values typed in the form, before " +
         "saving (a throw-away client; nothing is saved or applied); OK with the reply time, or the error, shows at " +
         "the top. Administrators test the saved settings. <B>Save</B> shows the backup's full path. <B>Back</B>, at " +

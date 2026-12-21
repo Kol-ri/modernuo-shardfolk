@@ -494,7 +494,7 @@ public static class BotStats
         var lines = new List<string>(20);
 
         lines.Add($"Shardfolk {BotVersion.Version} stats, each as last 60 min / since start ({Since()}):");
-        lines.Add($"Bots: {BotManager.BotCount} ({FacetCounts()}); players online {BotManager.PlayersOnline}");
+        lines.Add($"Bots: {BotManager.BotCount} active, {BotManager.DormantCount} dormant; active per facet: {FacetCounts()}; players online {BotManager.PlayersOnline}");
         lines.Add($"Daily rhythm {(BotConfig.DailyRhythm ? "on" : "off")}, online share now {BotRhythm.SharePercentNow():F0}%: {BotRhythm.CountsLine()}; logins {Pair(BotStat.RhythmLogin)}, logouts {Pair(BotStat.RhythmLogout)}");
         lines.Add($"Activity, last 60 min: {Shares(true)}");
         lines.Add($"Activity, since start: {Shares(false)}");

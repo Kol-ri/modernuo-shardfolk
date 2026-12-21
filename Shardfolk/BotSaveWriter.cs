@@ -191,15 +191,24 @@ public static class BotSaveWriter
     }
 
     /// <summary>Writes and flushes to disk before the caller renames the file into place.</summary>
-    public static void WriteDurably(string path, string text)
+    public static void WriteDurably(string path, string text) =>
+        WriteDurably(path, System.Text.Encoding.UTF8.GetBytes(text), null);
+
+    /// <summary>As above, giving the file <paramref name="mode"/> (null: the system's default) before anything is in it.</summary>
+    internal static void WriteDurably(string path, byte[] bytes, UnixFileMode? mode)
     {
         using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+
+        if (mode != null && !OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, mode.Value);
+        }
+
         fs.Write(bytes, 0, bytes.Length);
         fs.Flush(true);
     }
 
-    private static void TryDelete(string path)
+    internal static void TryDelete(string path)
     {
         try
         {

@@ -475,7 +475,7 @@ public static class BotPopulator
             }
         }
 
-        while (created < count && BotManager.BotCount < BotConfig.MaxBots && failures < count * 3 + 10)
+        while (created < count && BotManager.ProfileCount < BotConfig.MaxBots && failures < count * 3 + 10)
         {
             Map map;
             Point3D spot;
@@ -698,7 +698,7 @@ public static class BotPopulator
             target = Math.Min(target, BotConfig.MaxActiveBots);
         }
 
-        var missing = target - BotManager.BotCount;
+        var missing = target - BotManager.ProfileCount;
 
         if (missing > 0)
         {
@@ -731,7 +731,7 @@ public static class BotPopulator
             }
         }
 
-        missing = Math.Min(missing, BotConfig.MaxBots - BotManager.BotCount);
+        missing = Math.Min(missing, BotConfig.MaxBots - BotManager.ProfileCount);
 
         if (BotConfig.MaxActiveBots > 0)
         {

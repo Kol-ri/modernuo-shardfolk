@@ -6,7 +6,7 @@ Bot bodies do not carry the `Mobile.Player` flag, and ModernUO deletes any mobil
 it when it dies. `patches/modernuo-bot-death.patch` changes `Mobiles/PlayerMobile.cs`: in
 `OnDeath`, a mobile for which `BotManager.KeepsBodyOnDeath` is true becomes a ghost instead
 of being deleted, and `Alive` treats its ghost body as dead, so `Resurrect` works.
-`KeepsBodyOnDeath` is true only for bots with a running brain; everything else dies as in
+`KeepsBodyOnDeath` is true only for bots, running or dormant; everything else dies as in
 stock ModernUO. The patch adds nothing to the world save. Without it (or with
 `shardfolk.enabled` off), a dying bot is deleted and its profile is dropped at the next
 start-up, and a bot saved as a ghost loads as a living, ghost-bodied mobile until the patch

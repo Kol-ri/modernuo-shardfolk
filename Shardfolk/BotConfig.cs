@@ -31,7 +31,7 @@ public static class BotConfig
     public static readonly bool Enabled = Bool("enabled", true);
 
     /// <summary>shardfolk.maxBots: hard cap on how many bots [BotCreate/[BotPopulate and
-    /// auto-populate will create.</summary>
+    /// auto-populate will create. Dormant bots (MaxActiveBots) count.</summary>
     public static readonly int MaxBots = Int("maxBots", 500);
 
     /// <summary>shardfolk.autoPopulateTarget: if above 0, the server creates bots at start-up
@@ -47,7 +47,8 @@ public static class BotConfig
     public static readonly string[] AutoPopulateFacets = List("autoPopulateFacets", "");
 
     /// <summary>shardfolk.maxActive: if above 0, only this many bots get a brain at start-up;
-    /// the rest keep their body and profile but are hidden and idle until the cap is raised.
+    /// the rest are dormant: they keep their body and profile but are hidden, blessed and idle
+    /// until an active bot is gone (BotManager.WakeDormant) or the cap is raised.
     /// Useful for a test shard that shares a large population. 0 = no cap.</summary>
     public static readonly int MaxActiveBots = Int("maxActive", 0);
 

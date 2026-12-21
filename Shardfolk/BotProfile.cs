@@ -132,6 +132,12 @@ public class BotProfile
 
     public string LogoutMap { get; set; }
 
+    // ---- Dormant (BotManager, shardfolk.maxActive) ------------------------------------
+
+    /// <summary>True while the body is blessed only because the bot is dormant: waking it ends the
+    /// blessing. Stays false for a body staff had blessed already.</summary>
+    public bool BlessedWhileDormant { get; set; }
+
     // ---- Personality (BotTraits; rolled and used by an add-on such as Shardfolk.Mind) ----------
 
     /// <summary>0 grumpy .. 100 friendly; 50 = neutral (also for profiles saved before traits).</summary>
@@ -245,6 +251,7 @@ public class BotProfile
         copy.LogoutY = LogoutY;
         copy.LogoutZ = LogoutZ;
         copy.LogoutMap = LogoutMap;
+        copy.BlessedWhileDormant = BlessedWhileDormant;
         copy.Warmth = Warmth;
         copy.Greed = Greed;
         copy.Nerve = Nerve;

@@ -154,7 +154,7 @@ public static class BotUninstall
 
         if (!_configWritten)
         {
-            (configError, backup) = ShardfolkConfigFile.Write([(ShardfolkSettings.Key("enabled"), "false")]);
+            (configError, backup) = ShardfolkConfigFile.Write([("enabled", "false")]);
             _configWritten = configError == null;
         }
 

@@ -110,14 +110,13 @@ covers each step in more detail.
 
 ## Known issues
 
-- **Idle bots die like unpatched ones.** Bots over `shardfolk.maxActive` have no running
-  brain, so `KeepsBodyOnDeath` is false for them: one that dies is deleted, and one saved as
-  a ghost loads as a living, ghost-bodied mobile until it gets a brain again (then it is
-  resurrected normally).
-- **Saving LLM settings in the panel rewrites `modernuo.json`.** ModernUO's `SetSetting`
-  writes the whole file from the settings loaded at start-up, so hand edits made to it while
-  the server runs are lost. Edit the file only while the server is stopped, or restore the
-  copy the panel leaves in `Backups/Shardfolk/` (see [Staff panel, Admin](docs/staff-panel.md#admin-administrators-only)).
+- **ModernUO itself can overwrite hand edits to `modernuo.json`.** Shardfolk changes only its own
+  keys in the file, but some of ModernUO's own commands (switching factions or ethics, for
+  example) still write the whole file from the settings loaded at start-up, so hand edits
+  made while the server runs are lost then. Editing it while the server is stopped is always safe.
+- **`shardfolk.maxActive` is not applied to new bots until a restart.** `[BotCreate` and
+  `[BotPopulate` give each bot they make a brain, even over the cap; the next start-up leaves
+  the ones over it dormant.
 
 ## Security
 
