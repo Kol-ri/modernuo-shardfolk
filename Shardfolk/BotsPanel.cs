@@ -3,7 +3,7 @@
 //
 //  [Bots (GameMaster): a staff panel for the Shardfolk commands, laid out like [Admin, with
 //  pages down the left: Overview, Bots (and one bot), Waypoints and spawns, Roads, Stats and
-//  debug, Admin (Administrators only).
+//  debug, Modules (add-ons; only Administrators can switch them), Admin (Administrators only).
 //
 //  Every button runs the existing command through CommandSystem.Handle, so access checks,
 //  command logging and replies stay with the command. Three actions on one chosen bot act by
@@ -39,6 +39,7 @@ public enum BotsPanelPage
     Waypoints,
     Roads,
     Stats,
+    Modules,
     Admin
 }
 
@@ -235,6 +236,7 @@ public sealed class BotsPanel : DynamicGump
     private const int WpGoBase = 220;   // + row
     private const int SpGoBase = 240;   // + row
     private const int SpRemoveBase = 260; // + row
+    private const int ModuleRowBase = 280; // + row
     private const int RoadsBuildBase = 300; // + index in Map.AllMaps
 
     // Switches
@@ -269,6 +271,7 @@ public sealed class BotsPanel : DynamicGump
     private readonly uint[] _rowSerials = new uint[Math.Max(Rows, BotRows)];
     private readonly Waypoint[] _rowWaypoints = new Waypoint[Math.Max(Rows, BotRows)];
     private readonly SpawnPoint[] _rowSpawns = new SpawnPoint[Math.Max(Rows, BotRows)];
+    private readonly (string Name, bool TurnOn)[] _rowModules = new (string, bool)[ModuleRows];
 
     // What this gump drew. A reply reads checkboxes and radios only from what was on screen: one that
     // was not drawn reads as off. The shared state may have changed since this gump was drawn.
@@ -332,9 +335,11 @@ public sealed class BotsPanel : DynamicGump
             NavButton(ref b, 110, BotsPanelPage.Roads, "ROADS");
             NavButton(ref b, 140, BotsPanelPage.Stats, "STATS");
 
+            NavButton(ref b, 170, BotsPanelPage.Modules, "MODULES");
+
             if (admin)
             {
-                NavButton(ref b, 170, BotsPanelPage.Admin, "ADMIN");
+                NavButton(ref b, 200, BotsPanelPage.Admin, "ADMIN");
             }
         }
 
@@ -401,6 +406,11 @@ public sealed class BotsPanel : DynamicGump
             case BotsPanelPage.Stats:
                 {
                     BuildStats(ref b, admin);
+                    break;
+                }
+            case BotsPanelPage.Modules:
+                {
+                    BuildModules(ref b, admin);
                     break;
                 }
             case BotsPanelPage.Admin:
@@ -520,6 +530,8 @@ public sealed class BotsPanel : DynamicGump
             Label(ref b, X0, y, "LLM chat: on");
         }
 
+        y += 22;
+        b.AddLabelCropped(X0, y, ContentWidth, 18, LabelHue, BotModules.OverviewLine());
         y += 22;
 
         // Two lines: all four figures on one run past the content column.
@@ -1218,6 +1230,81 @@ public sealed class BotsPanel : DynamicGump
         }
     }
 
+    // Modules page: the core and at most ModuleRows add-ons, two lines each, above the footer.
+    private const int ModuleRows = 7;
+    private const int ModuleRowHeight = 44;
+    private const int ColInstalled = 155;
+    private const int ColState = 255;
+    private const int ColSwitch = 395;
+
+    private void BuildModules(ref DynamicGumpBuilder b, bool admin)
+    {
+        var y = 150;
+        ModuleRow(ref b, y, "Shardfolk (core)", true, BotModules.CoreState, BotConfig.Enabled ? GreenHue : RedHue, BotModules.CoreSummary);
+        y += ModuleRowHeight;
+
+        var all = BotModules.List();
+        var shown = Math.Min(all.Count, ModuleRows);
+
+        for (var row = 0; row < shown; row++)
+        {
+            var info = all[row];
+            var hue = info.Pending != null ? ResultHue : info.Installed && info.Enabled ? GreenHue : LabelHue;
+            ModuleRow(ref b, y, info.Name, info.Installed, info.State, hue, info.Summary);
+
+            if (admin && info.HasSwitch)
+            {
+                _rowModules[row] = (info.Name, !info.Next);
+                Button(ref b, X0 + ColSwitch, y, ModuleRowBase + row, info.Next ? "Disable" : "Enable");
+            }
+
+            y += ModuleRowHeight;
+        }
+
+        if (shown < all.Count)
+        {
+            b.AddLabel(X0, y, LabelHue, $"and {all.Count - shown} more, see [BotModules");
+        }
+
+        Label(ref b, X0, Height - 43, "Changes are saved to modernuo.json and apply at the next restart.");
+    }
+
+    private static void ModuleRow(ref DynamicGumpBuilder b, int y, string name, bool installed, string state, int stateHue, string summary)
+    {
+        b.AddLabelCropped(X0, y + 2, ColInstalled - 5, 18, LabelHue, name);
+
+        if (installed)
+        {
+            Label(ref b, X0 + ColInstalled, y + 2, "Installed");
+            b.AddLabelCropped(X0 + ColState, y + 2, ContentWidth - ColState, 18, stateHue, state);
+        }
+        else
+        {
+            Label(ref b, X0 + ColInstalled, y + 2, state);
+        }
+
+        b.AddLabelCropped(X0 + 15, y + 20, ContentWidth - 15, 18, LabelHue, summary);
+    }
+
+    private bool ConfirmModule(Mobile from, string name, bool turnOn)
+    {
+        if (name == null)
+        {
+            _state.Say(RedHue, "That add-on has no switch.");
+            return false;
+        }
+
+        BotsConfirmGump.DisplayTo(from, _state, AccessLevel.Administrator, ModuleConfirmText(name, turnOn), ModuleYes(name, turnOn));
+        return true;
+    }
+
+    internal static string ModuleConfirmText(string name, bool turnOn) =>
+        $"Switch {name} {(turnOn ? "on" : "off")}? The choice is saved to modernuo.json (a copy is kept in Backups/Shardfolk first) " +
+        "and takes effect after a restart; until then nothing changes.";
+
+    internal static Action<Mobile> ModuleYes(string name, bool turnOn) =>
+        m => Command(m, $"BotModules {name} {(turnOn ? "on" : "off")}");
+
     private void BuildAdmin(ref DynamicGumpBuilder b)
     {
         if (_state.LlmSettings)
@@ -1728,6 +1815,18 @@ public sealed class BotsPanel : DynamicGump
         if (id >= SpRemoveBase && id < SpRemoveBase + Rows)
         {
             return !ConfirmRemoveSpawn(from, _rowSpawns[id - SpRemoveBase]);
+        }
+
+        if (id >= ModuleRowBase && id < ModuleRowBase + ModuleRows)
+        {
+            if (!admin)
+            {
+                s.Say(RedHue, "Switching an add-on needs Administrator access.");
+                return true;
+            }
+
+            var (name, turnOn) = _rowModules[id - ModuleRowBase];
+            return !ConfirmModule(from, name, turnOn);
         }
 
         if (id >= RoadsBuildBase && id < RoadsBuildBase + Map.AllMaps.Count)

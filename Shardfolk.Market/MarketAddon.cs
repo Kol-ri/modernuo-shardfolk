@@ -17,6 +17,10 @@ public sealed class MarketAddon : IBotAddon
 
     public static void Configure()
     {
+        BotAddons.Declare(
+            "Shardfolk.Market", "market.enabled", MarketConfig.Enabled, "Market prices, wts/wtb trades with players, and bot shops."
+        );
+
         if (!BotConfig.Enabled || !MarketConfig.Enabled)
         {
             return;

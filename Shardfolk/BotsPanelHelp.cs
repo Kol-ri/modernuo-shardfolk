@@ -19,7 +19,7 @@ internal static class BotsPanelHelp
         "Bots active and dormant (over maxActive), and the maxBots and maxActive settings. Daily rhythm on or off, " +
         "bots online and offline, and the online share it aims for now. Bots per home facet " +
         "against the autoPopulateFacets target. Players online, and Paused: yes when pauseWhenEmpty is on and no " +
-        "one is online. LLM chat state and any back-off. Think time over the last minute. The last bots.json write " +
+        "one is online. LLM chat state and any back-off. Installed add-ons, on or off. Think time over the last minute. The last bots.json write " +
         "at a world save, and changes still waiting for the next save. A red line means bots.json is read-only." +
         "<BR><BR><B>Refresh</B> redraws the page." + Common;
 
@@ -101,6 +101,17 @@ internal static class BotsPanelHelp
         "<B>Delete orphans</B> (Admin) [BotOrphans delete]: deletes them, except house owners (asks first, with " +
         "the count)." + Common;
 
+    private const string Modules =
+        "<B>Modules</B><BR>" +
+        "The core and every add-on: whether it is in this build, and whether it is on [BotModules].<BR>" +
+        "<B>Enable / Disable</B> (Admin) [BotModules name on|off]: saves the choice to modernuo.json (asks first; a " +
+        "copy goes to Backups/Shardfolk, and nothing else in the file changes). The running add-on is not touched: " +
+        "the row shows 'On after restart' or 'Off after restart' until the server restarts. Pressing the button " +
+        "again before that takes it back.<BR>" +
+        "<B>Not installed</B>: the add-on's folder is not in this build, so there is nothing to switch. " +
+        "<B>On (no switch)</B>: an add-on that did not tell Shardfolk its setting; see its own README.<BR>" +
+        "The core has no switch: to take Shardfolk out, use Uninstall on the Admin page." + Common;
+
     private const string Admin =
         "<B>Admin</B> (Administrators only)<BR>" +
         "<B>LLM</B> [BotLlm on|off]: turns LLM chat on or off until restart. Turning it on also ends a back-off.<BR>" +
@@ -145,6 +156,7 @@ internal static class BotsPanelHelp
             BotsPanelPage.Waypoints                                => Waypoints,
             BotsPanelPage.Roads                                    => Roads,
             BotsPanelPage.Stats                                    => Stats,
+            BotsPanelPage.Modules                                  => Modules,
             BotsPanelPage.Admin                                    => Admin,
             _                                                      => Overview
         };

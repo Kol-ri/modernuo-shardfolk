@@ -23,6 +23,11 @@ public sealed class BotMind : IBotAddon
 
     public static void Configure()
     {
+        BotAddons.Declare(
+            "Shardfolk.Mind", "mind.enabled", MindConfig.Enabled,
+            $"Lasting personalities that shape what bots say and choose (personality {(MindConfig.Personality ? "on" : "off")})."
+        );
+
         if (!BotConfig.Enabled || !MindConfig.Enabled)
         {
             return;
