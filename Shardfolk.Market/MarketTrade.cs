@@ -1758,6 +1758,15 @@ public static class MarketTrade
     /// <summary>Tests: this player may not sell this type to bots for now (the 24 h rule).</summary>
     internal static bool SellBackBlockedForTests(Mobile player, Type type) => BlockedBuyBack(player, type, Core.TickCount);
 
+    /// <summary>Tests: this player's open offer is gone (lapsed or turned down).</summary>
+    internal static void DropOfferForTests(Mobile player)
+    {
+        if (_offersByPlayer.TryGetValue(player.Serial, out var offer))
+        {
+            DropOffer(offer);
+        }
+    }
+
     /// <summary>Tests: this bot's trade has run out of time.</summary>
     internal static void ExpireDealForTests(Mobile bot)
     {

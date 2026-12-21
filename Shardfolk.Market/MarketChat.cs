@@ -200,6 +200,9 @@ public static class MarketChat
             return;
         }
 
+        // The answer counts as an offer to this player: no bot pitches to them unasked for a while.
+        _playerOfferedAt[player.Serial] = Core.TickCount;
+
         for (var i = 0; i < sellers.Count; i++)
         {
             var (brain, sales) = sellers[i];
@@ -211,9 +214,26 @@ public static class MarketChat
                 MarketTrade.KeepGoods(brain, sales[s].Type);
             }
 
+            // Its own offer to this player is already open (an unasked pitch said a moment ago): that is its answer.
+            if (MarketTrade.TryGetOffer(player, out var open) && open.Brain == brain && MarketTrade.IsOpen(open))
+            {
+                continue;
+            }
+
             if (i == 0)
             {
-                Reply(brain, player, null, line);
+                // The nearest seller opens the offer at once, so "deal" takes it.
+                var offer = MarketTrade.TryMakeOffer(brain, player, MarketSide.BotSells, sales[0].Type, sales[0].Amount, out _);
+
+                if (offer != null)
+                {
+                    Announce(offer, player, null, false); // canned: sale answers never go to the LLM
+                }
+                else
+                {
+                    Reply(brain, player, null, line);
+                }
+
                 continue;
             }
 
@@ -746,10 +766,11 @@ public static class MarketChat
         return string.Join("; ", reasons);
     }
 
-    // The offer is said (phrased by the LLM if it keeps the count and gold); its 30 s start then.
-    private static void Announce(MarketOffer offer, PlayerMobile player, string situation) =>
+    // The offer is said (phrased by the LLM if it keeps the count and gold; a null situation is
+    // always the plain line); its 30 s start then. With no situation it is unprompted unless told.
+    private static void Announce(MarketOffer offer, PlayerMobile player, string situation, bool? unprompted = null) =>
         MarketVoice.Say(
-            offer.Brain, player, situation, OfferMeaning(offer, player, situation == null), dealHint: true,
+            offer.Brain, player, situation, OfferMeaning(offer, player, unprompted ?? situation == null), dealHint: true,
             mustName: MarketVoice.ItemWord(offer.Type), stillWanted: () => MarketTrade.IsOpen(offer),
             onSaid: () => MarketTrade.StartOfferClock(offer), count: offer.Amount, gold: offer.Price
         );
