@@ -99,7 +99,7 @@ public static class BotWaypoints
 
             if (claim.Trips >= MaxBuildTrips)
             {
-                _unreachedSites.Add((bot, claim.Site));
+                _unreachedSites[(bot, claim.Site)] = Core.TickCount;
             }
 
             _buildClaims.Remove(bot);
@@ -112,7 +112,7 @@ public static class BotWaypoints
         foreach (var wp in All)
         {
             if (!IsBuildSite(wp) || !wp.AppliesTo(map) || _refusedSites.Contains(wp) ||
-                _unreachedSites.Contains((bot, wp)) || IsClaimed(wp))
+                IsUnreached(bot, wp) || IsClaimed(wp))
             {
                 continue;
             }
@@ -157,7 +157,7 @@ public static class BotWaypoints
         foreach (var (other, map, at) in others)
         {
             if (other != bot && wp.AppliesTo(map) && BotEconomy.Distance(at, wp.Location) < dist &&
-                !_buildClaims.ContainsKey(other) && !_unreachedSites.Contains((other, wp)))
+                !_buildClaims.ContainsKey(other) && !IsUnreached(other, wp))
             {
                 nearer = true;
                 break;
@@ -194,7 +194,36 @@ public static class BotWaypoints
     // Plots the placement rules refused: skipped until restart, as what is in the way may be gone by then.
     private static readonly HashSet<Waypoint> _refusedSites = new();
 
-    private static readonly HashSet<(uint Bot, Waypoint Site)> _unreachedSites = new();
+    // Plots a bot failed to reach, and when it gave up. What was in its way may be gone after a while.
+    private static readonly Dictionary<(uint Bot, Waypoint Site), long> _unreachedSites = new();
+    internal const long UnreachedMs = 30 * 60 * 1000L;
+
+    private static bool IsUnreached(uint bot, Waypoint wp)
+    {
+        if (!_unreachedSites.TryGetValue((bot, wp), out var since))
+        {
+            return false;
+        }
+
+        if (Core.TickCount - since < UnreachedMs)
+        {
+            return true;
+        }
+
+        _unreachedSites.Remove((bot, wp));
+        return false;
+    }
+
+    internal static void AgeUnreachedPlotsForTests(long ms)
+    {
+        foreach (var key in new List<(uint, Waypoint)>(_unreachedSites.Keys))
+        {
+            _unreachedSites[key] -= ms;
+        }
+    }
+
+    /// <summary>The plot a builder has claimed, or null.</summary>
+    internal static Point3D? ClaimedBuildSite(uint bot) => _buildClaims.TryGetValue(bot, out var claim) ? claim.Site.Location : null;
 
     private static bool IsClaimed(Waypoint wp)
     {

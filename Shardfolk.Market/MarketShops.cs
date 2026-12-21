@@ -641,7 +641,7 @@ public static class MarketShops
 
         while (!search.Done)
         {
-            if (search.Next(bot, int.MaxValue, out var site) && BotEconomy.TryBuyAndPlaceHouse(bot, ShopPlotSearch.NewDeed(bot), site, 0))
+            if (search.Next(bot, int.MaxValue, out var site) && BotEconomy.TryBuyAndPlaceHouse(bot, ShopHouse.Small.NewDeed(bot.Serial.Value), site, 0))
             {
                 return AnyHouseOf(bot);
             }
@@ -721,7 +721,8 @@ public static class MarketShops
             var listings = CountListings(vendor);
 
             lines.Add(
-                $"{bot?.Name ?? $"bot {botSerial}"}: \"{vendor.ShopName}\" at {vendor.Location} on {vendor.Map}, {listings} listed, " +
+                $"{bot?.Name ?? $"bot {botSerial}"}: \"{vendor.ShopName}\" in a {(BaseHouse.FindHouseAt(vendor) is { } house ? ShopHouse.NameOf(house) : "house")} " +
+                $"at {vendor.Location} on {vendor.Map}, {listings} listed, " +
                 $"vendor holds {vendor.HoldGold} gp, charges {Charge(vendor)} gp a day; bot's bank {(bot != null ? Banker.GetBalance(bot) : 0)} gp"
             );
         }

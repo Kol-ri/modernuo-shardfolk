@@ -52,6 +52,7 @@ A builder with a house deed needs a plot: stand where you would click with the d
   bots run, so not while `pauseWhenEmpty` has them paused. The log has a line when it sets out,
   with the distance and the minutes, and one when the house stands. `[BotListWaypoints` shows
   whether a plot is free, has a builder on the way, or was refused.
+- A builder that fails to reach its plot three times leaves it to the others for half an hour.
 - Once the house stands the plot is removed from the list. One where no house may stand stays, but
   is skipped until a restart, with a warning in the log.
 - Each bot has its own kind of 7x7 house, always the same (small stone, brick, wood, plaster and

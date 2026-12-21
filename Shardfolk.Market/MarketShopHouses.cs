@@ -4,7 +4,11 @@
 //  How a crafter or merchant gets the house its shop goes in. One with goods to sell and no
 //  house saves up shopHouseCost; it keeps that gold back from everything it can do without
 //  (IBotAddon.SavingFor). With enough, it looks for a plot near its home (ShopPlotSearch), walks
-//  there, pays, places the smallest house by the normal placement rules and opens its shop.
+//  there, pays, places the house by the normal placement rules and opens its shop.
+//
+//  Size: once it has enough for a small house, the bot settles on that or holds out for a bigger
+//  one (ShopHouse.Choose: the richer, the likelier). With no plot for the bigger one, or no gain
+//  in two hours, it takes a small one after all.
 //
 //  Savers: at most as many per facet as there are free shop slots (shopsPerFacet less the shop
 //  houses that stand), the richest first. One that gains nothing in two hours of running gives
@@ -47,8 +51,8 @@ public static class MarketShopHouses
     // A bot takes a poorer saver's place only with this much more gold, or two equals would keep swapping.
     private const int SwapMargin = 500;
 
-    // Two savers' plots are at least this far apart.
-    private const int PlotGap = 12;
+    // Two savers' plots are at least this far apart: the widest shop house (14 tiles) and its yard.
+    private const int PlotGap = 20;
 
     private const long HouseCountMs = 30 * 1000;
     private const long NoPlotLogMs = 60 * 60 * 1000L;
@@ -57,6 +61,8 @@ public static class MarketShopHouses
     {
         public BotBrain Brain;
         public Map Map;
+        public ShopHouse House = ShopHouse.Small;
+        public bool SizeChosen;
         public long Best;
         public long Stalled;
         public long LastCheck;
@@ -77,12 +83,14 @@ public static class MarketShopHouses
     /// <summary>Shop houses bought since start-up.</summary>
     public static int Bought { get; private set; }
 
-    /// <summary>Gold a bot needs before it goes for a plot: the price, a new shop's wages, and its own reserve.</summary>
-    internal static int Target(BotProfile profile) => MarketConfig.ShopHouseCost + MarketShops.NewShopBankGold + Math.Max(0, profile.GoldReserve);
+    /// <summary>Gold a bot needs before it goes for a plot for a <paramref name="house"/>: the price, a new shop's wages, and its own reserve.</summary>
+    internal static int Target(BotProfile profile, ShopHouse house) => house.Cost + MarketShops.NewShopBankGold + Math.Max(0, profile.GoldReserve);
+
+    private static int Target(Saver s) => Target(s.Brain.Profile, s.House);
 
     /// <summary>What a saver keeps back from purchases it can do without; 0 for any other bot.</summary>
     public static int SavingFor(BotBrain brain) =>
-        brain != null && _savers.ContainsKey(brain.Profile.Serial) ? Target(brain.Profile) : 0;
+        brain != null && _savers.TryGetValue(brain.Profile.Serial, out var s) ? Target(s) : 0;
 
     /// <summary>May bots buy shop houses on this facet? An empty <paramref name="facets"/> allows all; Ilshenar never has houses.</summary>
     internal static bool FacetAllowed(string[] facets, Map map) =>
@@ -201,7 +209,7 @@ public static class MarketShopHouses
         }
 
         _savers[brain.Profile.Serial] = new Saver { Brain = brain, Map = map, Best = gold, LastCheck = now };
-        brain.Watch?.Add($"saving for a shop house: {gold} of {Target(brain.Profile)} gp");
+        brain.Watch?.Add($"saving for a shop house: {gold} of {Target(brain.Profile, ShopHouse.Small)} gp");
         return true;
     }
 
@@ -287,14 +295,25 @@ public static class MarketShopHouses
 
         var gold = GoldOf(bot);
 
-        if (s.Site == null && gold < Target(s.Brain.Profile))
+        if (!s.SizeChosen && gold >= Target(s))
+        {
+            s.SizeChosen = true;
+            s.House = ShopHouse.Choose(serial, gold);
+
+            if (s.House != ShopHouse.Small)
+            {
+                s.Brain.Watch?.Add($"goes for a {s.House.Name} for its shop: {gold} of {Target(s)} gp");
+            }
+        }
+
+        if (s.Site == null && gold < Target(s))
         {
             if (gold > s.Best)
             {
                 s.Best = gold;
                 s.Stalled = 0;
             }
-            else
+            else if (s.Stalled + ran < StallMs || !SettleForSmall(s, "no gain in two hours"))
             {
                 Stall(s, ran, now);
             }
@@ -342,6 +361,24 @@ public static class MarketShopHouses
         }
     }
 
+    // A bot that held out for a bigger house takes a small one after all. False if it was after a small one anyway.
+    private static bool SettleForSmall(Saver s, string why)
+    {
+        if (s.House == ShopHouse.Small)
+        {
+            return false;
+        }
+
+        s.Brain.Watch?.Add($"settles for a small house for its shop, not a {s.House.Name}: {why}");
+        s.House = ShopHouse.Small;
+        s.Stalled = 0;
+        s.Trips = 0;
+        s.Search = null;
+        s.Site = null;
+        s.OnTrip = false;
+        return true;
+    }
+
     private static int SaversOn(Map map)
     {
         var count = 0;
@@ -359,7 +396,7 @@ public static class MarketShopHouses
 
     private static void Look(Saver s, PlayerMobile bot, long now)
     {
-        s.Search ??= new ShopPlotSearch(s.Map, s.Brain.Home);
+        s.Search ??= new ShopPlotSearch(s.Map, s.Brain.Home, s.House);
 
         if (s.Search.Next(bot, ChecksPerThink, out var site) && !TakenBySaver(s, site))
         {
@@ -395,7 +432,7 @@ public static class MarketShopHouses
             return;
         }
 
-        var cost = MarketConfig.ShopHouseCost;
+        var cost = s.House.Cost;
 
         if (GoldOf(bot) < cost + MarketShops.NewShopBankGold)
         {
@@ -406,7 +443,7 @@ public static class MarketShopHouses
             return;
         }
 
-        if (!BotEconomy.TryBuyAndPlaceHouse(bot, ShopPlotSearch.NewDeed(bot), site, cost))
+        if (!BotEconomy.TryBuyAndPlaceHouse(bot, s.House.NewDeed(serial), site, cost))
         {
             s.Brain.Watch?.Add($"could not place a shop house at {site}");
             DropSite(s, Core.TickCount);
@@ -418,8 +455,9 @@ public static class MarketShopHouses
         Bought++;
         s.Brain.Profile.Remember("Bought a house for my shop.");
         logger.Information(
-            "Shardfolk.Market: {Bot} ({Trade}) bought a shop house for {Cost} gp at {Spot} on {Map}",
-            bot.Name, s.Brain.Profile.Speciality ?? s.Brain.Profile.Job, cost, site, s.Map
+            "Shardfolk.Market: {Bot} ({Trade}) bought a shop house ({House}) for {Cost} gp at {Spot} on {Map}",
+            bot.Name, s.Brain.Profile.Speciality ?? s.Brain.Profile.Job,
+            ShopHouseOf(s.Brain.Profile) is { } house ? ShopHouse.NameOf(house) : s.House.Name, cost, site, s.Map
         );
 
         // The vendor's wages come out of the bank.
@@ -446,6 +484,11 @@ public static class MarketShopHouses
 
     private static void NoPlot(Saver s, long now)
     {
+        if (SettleForSmall(s, "no plot for it near home"))
+        {
+            return;
+        }
+
         s.Brain.Watch?.Add("found no plot for a shop house near home");
         Leave(s.Brain.Profile.Serial, now);
 
@@ -488,9 +531,12 @@ public static class MarketShopHouses
 
         var gold = brain.Body is { } bot ? GoldOf(bot) : 0;
 
-        return s.OnTrip ? $"Walking to a plot for its shop house at {s.Site}" :
-            gold >= Target(brain.Profile) ? $"Has the {Target(brain.Profile)} gp for a shop house; looking for a plot, or waiting for goods to sell" :
-            $"Saving for a shop house: {gold} of {Target(brain.Profile)} gp";
+        // Until it has enough for a small one it has not settled on a size.
+        var what = s.SizeChosen ? $"shop house ({s.House.Name})" : "shop house";
+
+        return s.OnTrip ? $"Walking to a plot for its {what} at {s.Site}" :
+            gold >= Target(s) ? $"Has the {Target(s)} gp for a {what}; looking for a plot, or waiting for goods to sell" :
+            $"Saving for a {what}: {gold} of {Target(s)} gp";
     }
 
     /// <summary>For [BotMarket shops: slots per facet, houses with no shop in them, and the savers.</summary>
@@ -520,7 +566,7 @@ public static class MarketShopHouses
         }
 
         lines.Add(
-            $"A shop house costs {MarketConfig.ShopHouseCost} gp; bots buy them on " +
+            $"A shop house costs {MarketConfig.ShopHouseCost} gp (small) to {ShopHouse.Sizes[^1].Cost} gp ({ShopHouse.Sizes[^1].Name}); bots buy them on " +
             $"{(MarketConfig.ShopHouseFacets.Length == 0 ? "every facet they live on" : string.Join(", ", MarketConfig.ShopHouseFacets))}. " +
             $"Saving for one: {_savers.Count}"
         );

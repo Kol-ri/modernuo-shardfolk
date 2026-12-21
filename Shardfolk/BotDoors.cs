@@ -6,7 +6,9 @@
 //  closed door unless it opens it. The rules a player has apply:
 //    - a locked door stays shut, unless the bot owns or co-owns its house and could open it
 //      as a player could (key in its pack, or locked doors usable from inside);
-//    - a house door opens only for the house's owner or a co-owner.
+//    - a house door opens for the house's owner or a co-owner, and in a public house for anyone
+//      not banned from it whom the door's own access level lets in. Bots go to the shops in such
+//      houses, and one that could not open the door would be shut in while a player watches.
 //  Game thread only.
 // =====================================================================================
 
@@ -51,9 +53,10 @@ public static class BotDoors
         var house = door is BaseHouseDoor houseDoor ? houseDoor.FindHouse() : BaseHouse.FindHouseAt(door);
         var ownsHouse = house != null && bot.AccessLevel == AccessLevel.Player && (house.IsOwner(bot) || house.IsCoOwner(bot));
 
+        // Before AOS a house has no public setting: its doors are locked, or open to all by the owner's choice.
         if (house != null && !ownsHouse)
         {
-            return false;
+            return door is BaseHouseDoor publicDoor && LetsIn(house, bot, publicDoor.Level);
         }
 
         if (door.Locked && door.UseLocks())
@@ -63,6 +66,13 @@ public static class BotDoors
 
         return true;
     }
+
+    /// <summary>
+    /// Does a public house let <paramref name="bot"/> through a door with this access level? The rule
+    /// of BaseHouseDoor.CheckAccess, for a house the bot has no part in.
+    /// </summary>
+    internal static bool LetsIn(BaseHouse house, Mobile bot, SecureLevel level) =>
+        house.IsAosRules && house.Public && !house.IsBanned(bot) && house.HasSecureAccess(bot, level);
 
     /// <summary>Opens <paramref name="door"/> for <paramref name="bot"/> as a player double-click would, if it may. True if the door is now open.</summary>
     public static bool TryOpen(Mobile bot, BaseDoor door)

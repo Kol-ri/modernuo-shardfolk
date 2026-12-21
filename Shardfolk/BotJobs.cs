@@ -1420,6 +1420,13 @@ public static class BotJobs
             return;
         }
 
+        // A walk to a goal the bot just gave up on is refused at once: no trip, so it must not count as one.
+        if (BotWaypoints.ClaimedBuildSite(bot.Serial.Value) is { } claimed && brain.IsGoalBlocked(bot.Map, claimed))
+        {
+            PlanSocialite(brain, bot, plan);
+            return;
+        }
+
         // 2. Have a deed: go and place it on a reserved plot.
         if (!BotManager.TryReserveBuildSite(bot, out var site))
         {
