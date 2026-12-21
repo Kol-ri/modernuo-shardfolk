@@ -124,15 +124,16 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
   host and no spaces, user name, password, query or fragment, a model with no spaces, an API key
   of printable ASCII with no spaces, max tokens 1-2000, timeout 1-300 seconds and max concurrent
   1-16. It then copies `modernuo.json` to `Backups/Shardfolk/modernuo-<date>-<time>.json` (the
-  newest 5 are kept), writes each changed setting through ModernUO's
-  `ServerConfiguration.SetSetting`, and uses the new settings at once: new requests get a new HTTP
+  newest 5 are kept), writes the changed settings to it and uses them at once: new requests get a new HTTP
   client, requests already running finish on the old one (it is disposed after the last), and a
   back-off ends. Each change is logged with who made it and the old and new values; the API key
   is never logged ("llmApiKey changed").
-  **Saving here rewrites modernuo.json; hand edits made while the server runs are lost.**
-  `SetSetting` rewrites the whole file from the settings the server loaded at start-up (it
-  deletes the file, then writes it), once per changed setting. Edit the file by hand only while
-  the server is stopped, or restore the backup if a save overwrote an edit.
+  **Saving changes only these settings in modernuo.json; other hand edits are kept.** The file is
+  read again at each save and only the changed values are replaced, so other settings, comments
+  and layout stay as they are; the result is written to `modernuo.json.tmp` and renamed into
+  place, so a crash never leaves half a file. If the file is not valid JSON at that moment, the
+  save is refused and nothing is written or applied. Hand edits still take effect only at a
+  restart, and ModernUO's own commands can overwrite them (see [Known issues](../README.md#known-issues)).
   In the API key box, an empty box keeps the current key and `-` clears it.
   **Test** sends one tiny request on the values typed in the form, before saving: a throw-away
   client built from them, past any back-off; nothing is saved or applied. It shows OK with the

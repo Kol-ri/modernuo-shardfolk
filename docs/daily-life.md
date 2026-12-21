@@ -5,7 +5,7 @@
 With `dailyRhythm` on, the share of each home facet's bots that is online follows a smooth curve
 over the day: `rhythmLowPercent` at `rhythmLowHour`, rising to `rhythmPeakPercent` at
 `rhythmPeakHour` and falling back, on the `rhythmTimeZone` clock. Only bots with a brain follow it
-(dormant bots over `maxActive` stay as they are). Each bot has a play style saved in `bots.json`
+(dormant bots over `maxActive` stay as they are until they wake). Each bot has a play style saved in `bots.json`
 (`PlayStyle`: early 30%, evening 50%, night 20%, fixed by its serial), so the same bots are on at
 the same times. Every 15 seconds the least keen online bots are asked to log out, or the keenest
 offline bots to log in, at most 1 per 400 bots of a facet at a time, so changes and the catch-up

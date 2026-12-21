@@ -5,8 +5,7 @@
 //  validation, saving to modernuo.json and applying without a restart.
 //
 //  Saving goes through ShardfolkConfigFile, which backs modernuo.json up to Backups/Shardfolk
-//  first; hand edits made to the file while the server runs are lost. The API key is never
-//  logged.
+//  first and changes only the settings saved here. The API key is never logged.
 // =====================================================================================
 
 using System;
@@ -34,7 +33,7 @@ public static class BotLlmSettings
     public const int MaxKeyLength = 400;
 
     /// <summary>Shown next to the panel's Save button and in docs/staff-panel.md.</summary>
-    public const string SaveWarning = "Saving here rewrites modernuo.json; hand edits made while the server runs are lost.";
+    public const string SaveNote = "Saving changes only these settings in modernuo.json; other hand edits are kept.";
 
     public static LlmSettings Current => new(
         BotConfig.LlmEnabled, BotConfig.LlmBaseUrl, BotConfig.LlmModel, BotConfig.LlmApiKey,
@@ -226,7 +225,7 @@ public static class BotLlmSettings
             return (true, "Nothing changed, so nothing was written or backed up.", null);
         }
 
-        var (writeError, backup) = ShardfolkConfigFile.Write(changes.ConvertAll(c => (ShardfolkSettings.Key(c.Name), c.Value)));
+        var (writeError, backup) = ShardfolkConfigFile.Write(changes.ConvertAll(c => (c.Name, c.Value)));
 
         if (writeError != null)
         {

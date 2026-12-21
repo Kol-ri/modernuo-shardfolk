@@ -4,7 +4,7 @@ Every setting is optional. Add the ones you want to change to the `"settings"` b
 `Distribution/Configuration/modernuo.json` (values are strings, like every ModernUO
 setting) and restart. The code only reads these keys, so the file only holds what you
 override. The one exception is the LLM connection, which an Owner can change in the staff
-panel: saving there rewrites `modernuo.json` (see [Admin (Administrators only)](staff-panel.md#admin-administrators-only)). Old
+panel: saving there changes just those keys in `modernuo.json` (see [Admin (Administrators only)](staff-panel.md#admin-administrators-only)). Old
 setting names from before 2.0.0 are still read; see [Upgrading from versions before 2.0.0](upgrading-from-1.x.md).
 
 ```json
@@ -20,10 +20,10 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | Key | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | Master switch. Off = no bots start and the speech hook is not installed. |
-| `maxBots` | `500` | Most bots `[BotCreate`, `[BotPopulate` and auto-populate will create. |
+| `maxBots` | `500` | Most bots `[BotCreate`, `[BotPopulate` and auto-populate will create. Dormant bots (`maxActive`) count. |
 | `autoPopulateTarget` | `0` | At start-up, create bots until this many exist (never above `maxBots`). Only tops up. 0 = off. Not used while `autoPopulateFacets` is set. |
 | `autoPopulateFacets` | *(empty)* | A bot target per facet, e.g. `Felucca=1000,Trammel=1000,Malas=400,Tokuno=300,TerMur=300,Ilshenar=300`. At start-up each facet is topped up to its target (by the bots whose home is there, dormant ones included; never above `maxBots` or `maxActive`), and each bot `[BotPopulate` makes (without `here`) goes to the facet furthest below its target. A facet must be in `facets` and have spawn points; others are skipped with a warning. Empty = `autoPopulateTarget`, with bots spread over all spawn points. |
-| `maxActive` | `0` | Only this many bots get a brain; the rest stay hidden and idle until the cap is raised. For a test shard. 0 = no cap. |
+| `maxActive` | `0` | At start-up only this many bots get a brain (logged-out bots count); the rest are dormant: hidden, blessed (nothing can kill them) and idle. When an active bot is deleted and fewer than this many are left, a dormant one wakes within 2 seconds, in `bots.json` order. Raising the cap wakes more at the next restart. Bots made with `[BotCreate` or `[BotPopulate` are active until the next restart even over the cap. For a test shard. 0 = no cap. |
 | `devCommands` | `false` | Registers test-only commands (`[GoBot`, `[BotChatTest`, `[BotLootTest`, `[BotDeleteBody`). |
 | `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to Felucca and Trammel only, if listed here. The first one is also the fallback facet wherever a bot, spawn point or profile has none of its own. |
 | `removeOrphans` | `false` | At start-up, delete orphan bot bodies (bodies with no profile, see [Data files](data-files.md)) instead of only logging them. Orphans that own a house are kept. |

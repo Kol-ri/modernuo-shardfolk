@@ -59,6 +59,13 @@ public static class ShardfolkLegacy
         return useLegacy ? legacy : key;
     }
 
+    /// <summary>
+    /// The key that holds <paramref name="name"/> in a config file being written: the pre-2.0 key
+    /// when only that one is set there, else <paramref name="key"/>. Notes nothing for the report.
+    /// </summary>
+    internal static string KeyIn(string name, string key, Func<string, bool> isSet) =>
+        !isSet(key) && isSet(SettingPrefix + name) ? SettingPrefix + name : key;
+
     /// <summary>Logs, once, every pre-2.0 setting key read so far. Called at start-up.</summary>
     public static void ReportKeys()
     {

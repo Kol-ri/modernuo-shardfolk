@@ -1464,10 +1464,10 @@ public sealed class BotsPanel : DynamicGump
             y += 26;
             Button(ref b, X0, y, LlmSave, "Save");
 
-            // The warning sits next to Save on two lines: one is wider than the column.
-            var cut = BotLlmSettings.SaveWarning.IndexOf("; ", StringComparison.Ordinal);
-            b.AddLabel(X0 + 90, y - 6, RedHue, BotLlmSettings.SaveWarning.AsSpan(0, cut + 1));
-            b.AddLabel(X0 + 90, y + 12, RedHue, BotLlmSettings.SaveWarning.AsSpan(cut + 2));
+            // The note sits next to Save on two lines: one is wider than the column.
+            var cut = BotLlmSettings.SaveNote.IndexOf("; ", StringComparison.Ordinal);
+            b.AddLabel(X0 + 90, y - 6, LabelHue, BotLlmSettings.SaveNote.AsSpan(0, cut + 1));
+            b.AddLabel(X0 + 90, y + 12, LabelHue, BotLlmSettings.SaveNote.AsSpan(cut + 2));
             y += 34;
         }
         else

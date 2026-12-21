@@ -40,6 +40,9 @@ public static class BotManager
     private static readonly List<BotProfile> Profiles = new();
     private static readonly Dictionary<uint, BotBrain> Brains = new();
 
+    // Bots over shardfolk.maxActive: a profile and a hidden, blessed body, but no brain (Sleep, WakeDormant).
+    private static readonly HashSet<uint> _dormant = new();
+
     // How many profiles hold each name, case-insensitive (a count: names are not yet unique
     // before the start-up clean-up). Kept in step by AddProfile, RemoveProfile and RenameBot.
     private static readonly Dictionary<string, int> _nameCounts = new(StringComparer.OrdinalIgnoreCase);
@@ -131,12 +134,15 @@ public static class BotManager
     }
 
     /// <summary>
-    /// True if <paramref name="m"/> is a running bot, which becomes a ghost on death like a player
+    /// True if <paramref name="m"/> is a bot, running or dormant, which becomes a ghost on death like a player
     /// instead of being deleted (bots lack the Mobile.Player flag). Called by ModernUO's
     /// PlayerMobile.OnDeath and Alive (see patches/README.md, "Bot death patch"); without that patch, or
     /// with shardfolk.enabled off, dying bots are deleted and saved ghosts load as living bodies.
     /// </summary>
-    public static bool KeepsBodyOnDeath(Mobile m) => IsBot(m);
+    public static bool KeepsBodyOnDeath(Mobile m) => IsBot(m) || IsDormant(m);
+
+    /// <summary>True if this mobile is a dormant bot (over shardfolk.maxActive); IsBot is false for it.</summary>
+    internal static bool IsDormant(Mobile m) => m != null && _dormant.Contains(m.Serial.Value);
 
     /// <summary>How many real players (clients with a character) are online. Bots freeze at 0.</summary>
     public static int PlayersOnline { get; private set; }
@@ -276,9 +282,7 @@ public static class BotManager
         var stagger = 0;
 
         var stale = 0;
-        var dormant = 0;
         var offline = 0;
-        var styled = 0;
         var statsRaised = 0;
 
         // Iterate a copy: profiles whose body is gone are removed from the list.
@@ -299,45 +303,28 @@ public static class BotManager
                 statsRaised++;
             }
 
-            // Over the cap: keep the bot (it still counts toward MaxBots) but leave it brainless
-            // and out of sight, so raising the cap brings it back exactly as it was.
-            if (BotConfig.MaxActiveBots > 0 && Brains.Count >= BotConfig.MaxActiveBots)
+            if (!HasFreeSlot(BotConfig.MaxActiveBots))
             {
-                body.Hidden = true;
-                dormant++;
+                Sleep(profile, body);
                 continue;
             }
 
-            body.Hidden = false;
+            Activate(profile, body, stagger);
 
-            if (BotRhythm.AssignStyle(profile))
+            if (profile.Online)
             {
-                styled++;
+                stagger = (stagger + 37) % BotConfig.ThinkIntervalMs; // Spread starts across the interval.
             }
-
-            // Logged out by the daily rhythm: a brain that does not think until it logs in (BotRhythm).
-            if (!profile.Online)
+            else
             {
-                var offlineBrain = new BotBrain(profile);
-                Brains[profile.Serial] = offlineBrain;
-                offlineBrain.StartOffline(body);
                 offline++;
-                continue;
             }
-
-            // Online, but its body was left on the internal map (a hand edit): back where it left.
-            if (body.Map == Map.Internal && body.LogoutMap != null)
-            {
-                body.MoveToWorld(body.LogoutLocation, body.LogoutMap);
-            }
-
-            StartBrain(profile, stagger);
-            stagger = (stagger + 37) % BotConfig.ThinkIntervalMs; // Spread starts across the interval.
         }
 
-        if (styled > 0)
+        // A timer rather than a call wherever a bot goes: some of those run while brains are enumerated.
+        if (_dormant.Count > 0)
         {
-            SaveProfiles();
+            Timer.StartTimer(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), () => WakeDormant(BotConfig.MaxActiveBots));
         }
 
         if (offline > 0)
@@ -395,9 +382,9 @@ public static class BotManager
 
         BotOutfits.Start();
 
-        if (dormant > 0)
+        if (_dormant.Count > 0)
         {
-            logger.Information("Shardfolk: {Dormant} bots left dormant (shardfolk.maxActive = {Cap})", dormant, BotConfig.MaxActiveBots);
+            logger.Information("Shardfolk: {Dormant} bots left dormant (shardfolk.maxActive = {Cap})", _dormant.Count, BotConfig.MaxActiveBots);
         }
 
         // Optional: keep the population at BotConfig.AutoPopulateTarget (0 = off). Never while
@@ -460,6 +447,7 @@ public static class BotManager
         }
 
         Brains.Clear();
+        _dormant.Clear();
     }
 
     /// <summary>[BotUninstall: drops one profile (its brain is already stopped).</summary>
@@ -470,6 +458,113 @@ public static class BotManager
 
     /// <summary>Undoes AddBrainForTests.</summary>
     internal static void RemoveBrainForTests(BotBrain brain) => Brains.Remove(brain.Profile.Serial);
+
+    // ---- Dormant bots (over shardfolk.maxActive) -------------------------------------
+
+    /// <summary>True if one more bot may have a brain (<paramref name="maxActive"/> 0 = no cap).</summary>
+    private static bool HasFreeSlot(int maxActive) => maxActive <= 0 || Brains.Count < maxActive;
+
+    /// <summary>
+    /// Over the cap: the bot is kept (it still counts toward maxBots) but gets no brain. Its body
+    /// is hidden, and blessed because it cannot flee, fight back or be resurrected.
+    /// </summary>
+    internal static void Sleep(BotProfile profile, PlayerMobile body)
+    {
+        _dormant.Add(profile.Serial);
+        body.Hidden = true;
+
+        if (!body.Blessed)
+        {
+            body.Blessed = true;
+            profile.BlessedWhileDormant = true;
+            SaveProfiles();
+        }
+    }
+
+    /// <summary>Gives a bot its brain, at start-up or when a dormant one wakes: visible and mortal again, or logged out if it was.</summary>
+    private static void Activate(BotProfile profile, PlayerMobile body, int staggerMs)
+    {
+        _dormant.Remove(profile.Serial);
+        body.Hidden = false;
+
+        if (profile.BlessedWhileDormant)
+        {
+            body.Blessed = false;
+            profile.BlessedWhileDormant = false;
+            SaveProfiles();
+        }
+
+        if (BotRhythm.AssignStyle(profile))
+        {
+            SaveProfiles();
+        }
+
+        // Logged out by the daily rhythm: a brain that does not think until it logs in (BotRhythm).
+        if (!profile.Online)
+        {
+            var brain = new BotBrain(profile);
+            Brains[profile.Serial] = brain;
+            brain.StartOffline(body);
+            return;
+        }
+
+        // Online, but its body was left on the internal map (a hand edit): back where it left.
+        if (body.Map == Map.Internal && body.LogoutMap != null)
+        {
+            body.MoveToWorld(body.LogoutLocation, body.LogoutMap);
+        }
+
+        StartBrain(profile, staggerMs);
+    }
+
+    /// <summary>
+    /// Wakes dormant bots, in bots.json order, while fewer than <paramref name="maxActive"/> are
+    /// active, and forgets those whose body was deleted ([remove, [Delete), which would still
+    /// count toward maxBots. Returns how many woke. Game thread, never while Brains or Profiles
+    /// is enumerated.
+    /// </summary>
+    internal static int WakeDormant(int maxActive)
+    {
+        if (_dormant.Count == 0 || Uninstalled)
+        {
+            return 0;
+        }
+
+        List<BotProfile> gone = null;
+        var woken = 0;
+
+        foreach (var profile in Profiles)
+        {
+            if (!_dormant.Contains(profile.Serial))
+            {
+                continue;
+            }
+
+            if (World.FindMobile((Serial)profile.Serial) is not PlayerMobile { Deleted: false } body)
+            {
+                (gone ??= new List<BotProfile>()).Add(profile);
+            }
+            else if (HasFreeSlot(maxActive))
+            {
+                Activate(profile, body, Utility.Random(BotConfig.ThinkIntervalMs));
+                woken++;
+                logger.Information("Shardfolk: dormant bot {Name} woke (an active slot was free)", profile.Name);
+            }
+        }
+
+        if (gone != null)
+        {
+            foreach (var profile in gone)
+            {
+                RemoveProfile(profile);
+                logger.Information("Shardfolk: dormant bot {Name}: body deleted outside [BotDelete; profile removed", profile.Name);
+            }
+
+            SaveProfiles();
+        }
+
+        return woken;
+    }
 
     private static void StartBrain(BotProfile profile, int staggerMs)
     {
@@ -949,7 +1044,7 @@ public static class BotManager
 
         var gm = e.Mobile;
 
-        if (Brains.Count >= BotConfig.MaxBots)
+        if (ProfileCount >= BotConfig.MaxBots)
         {
             BotReply.Send(gm, $"Bot limit ({BotConfig.MaxBots}) reached.");
             return;
@@ -993,7 +1088,7 @@ public static class BotManager
             return;
         }
 
-        var count = Math.Min(e.GetInt32(0), BotConfig.MaxBots - BotCount);
+        var count = Math.Min(e.GetInt32(0), BotConfig.MaxBots - ProfileCount);
 
         if (count < 1)
         {
@@ -1006,7 +1101,7 @@ public static class BotManager
 
         var made = BotPopulator.Populate(count, here ? gm : null, radius);
 
-        BotReply.Send(gm, $"Created {made} of {count} bots. Total now {BotCount}.");
+        BotReply.Send(gm, $"Created {made} of {count} bots. Total now {ProfileCount}{DormantNote()}.");
 
         if (!here && made == 0 && BotPopulator.SpawnPoints.Count == 0)
         {
@@ -1030,7 +1125,11 @@ public static class BotManager
 
     // ---- Spawning (used by [BotCreate and BotPopulator) ------------------------------
 
+    /// <summary>Bots with a brain: logged-out ones included, dormant ones not (ProfileCount has all).</summary>
     public static int BotCount => Brains.Count;
+
+    /// <summary>" (N dormant)", or nothing if none are.</summary>
+    private static string DormantNote() => _dormant.Count > 0 ? $" ({_dormant.Count} dormant)" : "";
 
     /// <summary>True if a bot (active or dormant) has this full name, case-insensitive.</summary>
     public static bool NameInUse(string name) => !string.IsNullOrWhiteSpace(name) && _nameCounts.ContainsKey(name.Trim());
@@ -1076,6 +1175,7 @@ public static class BotManager
     {
         if (Profiles.Remove(profile))
         {
+            _dormant.Remove(profile.Serial);
             RemoveName(profile.Name);
         }
     }
@@ -1509,6 +1609,7 @@ public static class BotManager
 
     internal static void SetProfilesLoadedForTests(bool loaded) => ProfilesLoaded = loaded;
 
+    /// <summary>Every bot, dormant ones included: what counts toward shardfolk.maxBots.</summary>
     internal static int ProfileCount => Profiles.Count;
 
     /// <summary>Every profile, running or dormant. Read only; do not change the list.</summary>
@@ -1599,12 +1700,9 @@ public static class BotManager
         // 1. Bots living on that facet.
         var doomed = BotsToRetire(facet);
 
-        foreach (var (serial, brain) in doomed)
+        foreach (var profile in doomed)
         {
-            brain.Stop();
-            brain.Body?.Delete();
-            Brains.Remove(serial);
-            RemoveProfile(brain.Profile);
+            DeleteBot(profile);
         }
 
         SaveProfiles();
@@ -1643,17 +1741,17 @@ public static class BotManager
         );
     }
 
-    /// <summary>The running bots [BotRetireFacet deletes: home on that facet, or standing on it.</summary>
-    internal static List<(uint Serial, BotBrain Brain)> BotsToRetire(string facet)
+    /// <summary>The bots [BotRetireFacet deletes, dormant ones included: home on that facet, or standing on it.</summary>
+    internal static List<BotProfile> BotsToRetire(string facet)
     {
-        var doomed = new List<(uint Serial, BotBrain Brain)>();
-        foreach (var (serial, brain) in Brains)
+        var doomed = new List<BotProfile>();
+        foreach (var profile in Profiles)
         {
-            var body = brain.Body;
-            if (brain.Profile.HomeMap.Equals(facet, StringComparison.OrdinalIgnoreCase) ||
+            var body = World.FindMobile((Serial)profile.Serial);
+            if (profile.HomeMap.Equals(facet, StringComparison.OrdinalIgnoreCase) ||
                 EffectiveMap(body)?.Name.Equals(facet, StringComparison.OrdinalIgnoreCase) == true)
             {
-                doomed.Add((serial, brain));
+                doomed.Add(profile);
             }
         }
 
@@ -1761,6 +1859,16 @@ public static class BotManager
             if (brain.Body?.Map == map || IsFacet(brain.Profile.HomeMap))
             {
                 bots.Add(brain);
+            }
+        }
+
+        // Dormant bots can wake later, so they move too, through a brain that is never started.
+        foreach (var profile in Profiles)
+        {
+            if (_dormant.Contains(profile.Serial) &&
+                (World.FindMobile((Serial)profile.Serial)?.Map == map || IsFacet(profile.HomeMap)))
+            {
+                bots.Add(new BotBrain(profile));
             }
         }
 
@@ -1895,7 +2003,7 @@ public static class BotManager
         BotTraits? temperament
     )
     {
-        if (Uninstalled || Brains.Count >= BotConfig.MaxBots || string.IsNullOrWhiteSpace(name))
+        if (Uninstalled || ProfileCount >= BotConfig.MaxBots || string.IsNullOrWhiteSpace(name))
         {
             return null;
         }
@@ -2088,7 +2196,7 @@ public static class BotManager
     [Description("Lists all bots.")]
     private static void BotList_OnCommand(CommandEventArgs e)
     {
-        BotReply.Send(e.Mobile, $"Shardfolk {BotVersion.Version}: {Brains.Count} bots:");
+        BotReply.Send(e.Mobile, $"Shardfolk {BotVersion.Version}: {Brains.Count} active bots{DormantNote()}:");
         BotReply.Send(e.Mobile, $"Online per home facet: {BotRhythm.CountsLine()}; logins {BotStats.LastHour(BotStat.RhythmLogin)}, logouts {BotStats.LastHour(BotStat.RhythmLogout)} in the last hour (dailyRhythm {(BotConfig.DailyRhythm ? "on" : "off")})");
 
         ThinkLastMinute(out var calls, out var totalUs, out var worstSecondUs, out var worstCallUs);
@@ -2238,8 +2346,8 @@ public static class BotManager
     }
 
     [Usage("BotDelete <name>")]
-    [Description("Deletes a bot and its body.")]
-    private static void BotDelete_OnCommand(CommandEventArgs e)
+    [Description("Deletes a bot, active or dormant, and its body.")]
+    internal static void BotDelete_OnCommand(CommandEventArgs e)
     {
         if (RefuseWhileReadOnly(e.Mobile))
         {
@@ -2254,15 +2362,17 @@ public static class BotManager
 
         var name = e.GetString(0);
 
-        foreach (var (serial, brain) in Brains)
+        foreach (var profile in Profiles)
         {
-            if (!brain.Profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            if (!profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            DeleteBot(serial);
-            BotReply.Send(e.Mobile, $"Deleted {name}.");
+            var dormant = _dormant.Contains(profile.Serial);
+            DeleteBot(profile);
+            SaveProfiles();
+            BotReply.Send(e.Mobile, $"Deleted {name}{(dormant ? " (dormant)" : "")}.");
             return; // We modified the collection; stop enumerating.
         }
 
@@ -2280,12 +2390,22 @@ public static class BotManager
             return false;
         }
 
-        brain.Stop();
-        brain.Body?.Delete();
-        Brains.Remove(serial);
-        RemoveProfile(brain.Profile);
+        DeleteBot(brain.Profile);
         SaveProfiles();
         return true;
+    }
+
+    /// <summary>Deletes one bot, running or dormant: brain, body and profile. The caller calls SaveProfiles.</summary>
+    private static void DeleteBot(BotProfile profile)
+    {
+        if (Brains.TryGetValue(profile.Serial, out var brain))
+        {
+            brain.Stop();
+        }
+
+        World.FindMobile((Serial)profile.Serial)?.Delete();
+        Brains.Remove(profile.Serial);
+        RemoveProfile(profile);
     }
 
     /// <summary>
