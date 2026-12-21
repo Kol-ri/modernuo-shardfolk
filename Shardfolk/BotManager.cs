@@ -944,7 +944,25 @@ public static class BotManager
 
     /// <summary>Plots come from BuildSite waypoints ([BotAddWaypoint BuildSite ...); each is used up once a house stands on it.</summary>
     public static bool TryReserveBuildSite(PlayerMobile bot, out Point3D site) =>
-        BotWaypoints.ClaimBuildSite(bot.Serial.Value, bot.Map, out site);
+        BotWaypoints.ClaimBuildSite(bot.Serial.Value, bot.Name, bot.Map, bot.Location, BuildersReady, out site);
+
+    // The builders that could take a plot now: online, free to work, with a deed and no house.
+    private static List<(uint Bot, Map Map, Point3D At)> BuildersReady()
+    {
+        var ready = new List<(uint, Map, Point3D)>();
+
+        foreach (var brain in Brains.Values)
+        {
+            if (brain.Profile.Job.Equals("builder", StringComparison.OrdinalIgnoreCase) && !brain.IsControlled &&
+                brain.Body is { Deleted: false, Alive: true } body && body.Map != null && body.Map != Map.Internal &&
+                body.Backpack?.FindItemByType<Multis.Deeds.HouseDeed>() != null && !Multis.BaseHouse.HasHouse(body) && !BotJobs.PackFull(body))
+            {
+                ready.Add((brain.Profile.Serial, body.Map, body.Location));
+            }
+        }
+
+        return ready;
+    }
 
     // ---- Commands -----------------------------------------------------------------
 

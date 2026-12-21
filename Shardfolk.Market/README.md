@@ -185,8 +185,10 @@ A crafter or merchant with no house, and with goods to sell, saves up for one:
   nothing to sell, gives its place to another and may try again 6 hours later.
 - **Plot**: the nearest within 120 tiles of its home that ModernUO's placement rules allow, on the
   road network, and more than 10 tiles from any waypoint. No `BuildSite` waypoint is needed. It
-  walks there, pays and places a one-room house (7x7, the smallest there is). The gold is taken
+  walks there, pays and places a 7x7 house, the smallest size there is. The gold is taken
   only if the house stands. The shop opens at once.
+- **Kind of house**: each bot has its own, always the same: stone and plaster, fieldstone, small
+  brick, wood, wood and plaster, thatched roof, stone workshop or marble workshop.
 - The house never decays and gets a name ([Bot houses](../docs/install.md#bot-houses)).
 
 Keep shop houses off a facet with `shopHouseFacets`; what already stands there stays. Merchants
@@ -227,7 +229,7 @@ Out-of-range values are clamped. All are read at start-up.
 | `[BotMarket test <bot name>` | GameMaster | A sample offer from that bot (something it needs, else its own goods): the canned line, the LLM's line with how long it took (no time limit here), and which a real offer would use and why. Nothing is offered. |
 | `[BotMarket log [on\|off]` | GameMaster | Shows, or switches until restart, the market line log (`shardfolk.market.log`). |
 | `[BotMarket shops` | GameMaster | Every bot shop: where its vendor is, listings, the gold on the vendor and its daily charge, and the bot's bank. Then the shop houses per facet, those with no shop in them yet, and each bot saving for one with its gold so far. |
-| `[BotMarket shop <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: gives a crafter bot a shop now. A small brick house on the first spot near its home the normal placement rules allow (if it has none), a few goods of its own craft (if it has none), enough bank gold for the 180 gp a new shop needs, then it is moved into its house and tends at once. |
+| `[BotMarket shop <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: gives a crafter bot a shop now. Its kind of 7x7 house on the first spot near its home the normal placement rules allow (if it has none), a few goods of its own craft (if it has none), enough bank gold for the 180 gp a new shop needs, then it is moved into its house and tends at once. |
 | `[BotMarket tend <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: moves the bot into its house and tends its shop now (wages, takings, stock), and shows what it did. |
 | `[BotMarket tend <bot name> payday` | GameMaster, `shardfolk.devCommands` | Testing: one pay day of the bot's vendor, now, through ModernUO's own pay code; run it again for the next day. It shows the outcome: paid (and what the vendor still holds), or quit unpaid, with what came back to the bot from the moving crate and whether anything new lies on the floor. |
 

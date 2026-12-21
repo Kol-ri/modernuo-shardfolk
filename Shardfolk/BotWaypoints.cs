@@ -9,8 +9,9 @@
 //    [BotAddWaypoint Dungeon "Despise"       Stand at the entrance (adventurers "hunt" here)
 //    [BotAddWaypoint Hangout "Britain bank"  Socialites and merchants idle here
 //    [BotAddWaypoint Tree "Yew forest"       (not used yet - ready for a lumberjack job)
-//    [BotAddWaypoint BuildSite "Plot 1" this Stand where a builder bot should click its house
-//                                            deed. Each plot is used once, then removed.
+//    [BotAddWaypoint BuildSite "Plot 1"      Stand where a builder bot should click its house
+//                                            deed. Each plot is used once, then removed. Always
+//                                            for your current facet only.
 //    [BotListWaypoints
 //    [BotRemoveWaypoint <number>             Number as shown by [BotListWaypoints
 //    [BotCheckWaypoints [fix]                Tests every waypoint on each facet it applies to;
@@ -76,10 +77,16 @@ public static class BotWaypoints
     /// Claims a free house plot for a builder bot (serial <paramref name="bot"/>): no other bot is offered
     /// it, and the bot gets the same one again until its house stands (<see cref="BuildSiteUsed"/>, which
     /// removes the plot), the plot is refused, or it has set out <see cref="MaxBuildTrips"/> times without
-    /// getting there. Claims are kept in memory only. Use "this" when adding BuildSite waypoints (see
-    /// [BotAddWaypoint) so a plot on Felucca isn't spent by a Trammel bot.
+    /// getting there. Claims are kept in memory only.
+    /// <para>
+    /// A bot walks to its plot at walking speed, which across the map takes over ten minutes. So it gets
+    /// the free plot nearest to it, and leaves one for a builder nearer to that (from
+    /// <paramref name="ready"/>, called only when there is a free plot) for up to <see cref="LeaveForNearerMs"/>.
+    /// </para>
     /// </summary>
-    public static bool ClaimBuildSite(uint bot, Map map, out Point3D site)
+    public static bool ClaimBuildSite(
+        uint bot, string name, Map map, Point3D from, Func<List<(uint Bot, Map Map, Point3D At)>> ready, out Point3D site
+    )
     {
         if (_buildClaims.TryGetValue(bot, out var claim))
         {
@@ -98,19 +105,85 @@ public static class BotWaypoints
             _buildClaims.Remove(bot);
         }
 
+        Waypoint nearest = null;
+        var tiles = int.MaxValue;
+        List<(uint Bot, Map Map, Point3D At)> others = null;
+
         foreach (var wp in All)
         {
-            if (wp.Kind.Equals("BuildSite", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map) &&
-                !_refusedSites.Contains(wp) && !_unreachedSites.Contains((bot, wp)) && !IsClaimed(wp))
+            if (!IsBuildSite(wp) || !wp.AppliesTo(map) || _refusedSites.Contains(wp) ||
+                _unreachedSites.Contains((bot, wp)) || IsClaimed(wp))
             {
-                _buildClaims[bot] = (wp, 1);
-                site = wp.Location;
-                return true;
+                continue;
+            }
+
+            var dist = BotEconomy.Distance(from, wp.Location);
+
+            if (dist < tiles && !LeftForNearer(wp, bot, dist, others ??= ready()))
+            {
+                nearest = wp;
+                tiles = dist;
             }
         }
 
-        site = default;
-        return false;
+        if (nearest == null)
+        {
+            site = default;
+            return false;
+        }
+
+        _buildClaims[bot] = (nearest, 1);
+        _leftSince.Remove(nearest);
+        site = nearest.Location;
+
+        logger.Information(
+            "Shardfolk: {Name} sets out for build site '{Label}' ({Site}, {Map}), {Tiles} tiles away: about {Minutes} min",
+            name, nearest.Label, site, map, tiles, Math.Max(1, (long)tiles * BotConfig.FarTravelMsPerTile / 60000)
+        );
+        return true;
+    }
+
+    // A nearer builder may be busy and not ask for a while; after this any builder may have the plot.
+    internal const long LeaveForNearerMs = 3 * 60 * 1000L;
+
+    private static readonly Dictionary<Waypoint, long> _leftSince = new();
+
+    private static bool IsBuildSite(Waypoint wp) => wp.Kind.Equals("BuildSite", StringComparison.OrdinalIgnoreCase);
+
+    private static bool LeftForNearer(Waypoint wp, uint bot, int dist, List<(uint Bot, Map Map, Point3D At)> others)
+    {
+        var nearer = false;
+
+        foreach (var (other, map, at) in others)
+        {
+            if (other != bot && wp.AppliesTo(map) && BotEconomy.Distance(at, wp.Location) < dist &&
+                !_buildClaims.ContainsKey(other) && !_unreachedSites.Contains((other, wp)))
+            {
+                nearer = true;
+                break;
+            }
+        }
+
+        if (!nearer)
+        {
+            return false;
+        }
+
+        if (!_leftSince.TryGetValue(wp, out var since))
+        {
+            _leftSince[wp] = Core.TickCount;
+            return true;
+        }
+
+        return Core.TickCount - since < LeaveForNearerMs;
+    }
+
+    internal static void AgeLeftPlotsForTests(long ms)
+    {
+        foreach (var wp in new List<Waypoint>(_leftSince.Keys))
+        {
+            _leftSince[wp] -= ms;
+        }
     }
 
     // Trips to one plot that never arrive before the bot gives up on it.
@@ -137,10 +210,14 @@ public static class BotWaypoints
     }
 
     /// <summary>The bot's house stands on its claimed plot: the plot is used up.</summary>
-    public static void BuildSiteUsed(uint bot)
+    public static void BuildSiteUsed(uint bot, string name)
     {
         if (_buildClaims.Remove(bot, out var claim) && All.Remove(claim.Site))
         {
+            logger.Information(
+                "Shardfolk: {Name} built a house at build site '{Label}' ({Site}, {Map}); the plot is used up",
+                name, claim.Site.Label, claim.Site.Location, claim.Site.Map
+            );
             Save();
         }
     }
@@ -165,6 +242,31 @@ public static class BotWaypoints
         _buildClaims.Clear();
         _refusedSites.Clear();
         _unreachedSites.Clear();
+        _leftSince.Clear();
+    }
+
+    // For the lists staff see: who is on the way to a plot, or that it was refused.
+    private static string BuildSiteState(Waypoint wp)
+    {
+        if (!IsBuildSite(wp))
+        {
+            return "";
+        }
+
+        if (_refusedSites.Contains(wp))
+        {
+            return " - refused (blocked or not allowed), skipped until a restart";
+        }
+
+        foreach (var (bot, claim) in _buildClaims)
+        {
+            if (claim.Site == wp)
+            {
+                return $" - {World.FindMobile((Serial)bot)?.Name ?? "a builder"} is on the way";
+            }
+        }
+
+        return " - free";
     }
 
     /// <summary>True if a waypoint of any kind is within <paramref name="range"/> tiles of <paramref name="p"/> on this facet.</summary>
@@ -693,7 +795,8 @@ public static class BotWaypoints
         }
 
         var label = e.Length > 1 ? e.GetString(1) : "";
-        var thisFacetOnly = e.Length > 2 && e.GetString(2).Equals("this", StringComparison.OrdinalIgnoreCase);
+        // A plot holds one house, on one facet: stored for both, a builder on the other could use it up.
+        var thisFacetOnly = kind == "BuildSite" || e.Length > 2 && e.GetString(2).Equals("this", StringComparison.OrdinalIgnoreCase);
         var stored = thisFacetOnly || !BotConfig.IsBothFacet(gm.Map.Name) ? gm.Map.Name : "Both";
 
         All.Add(new Waypoint
@@ -730,7 +833,7 @@ public static class BotWaypoints
     internal static string Describe(int index)
     {
         var w = All[index];
-        return $"{index}: {w.Kind} '{w.Label}' ({w.X},{w.Y},{w.Z}) {w.Map}";
+        return $"{index}: {w.Kind} '{w.Label}' ({w.X},{w.Y},{w.Z}) {w.Map}{BuildSiteState(w)}";
     }
 
     [Usage("BotRemoveWaypoint <number>")]

@@ -1423,7 +1423,7 @@ public static class BotJobs
         // 2. Have a deed: go and place it on a reserved plot.
         if (!BotManager.TryReserveBuildSite(bot, out var site))
         {
-            WarnOnce(brain, "no free build site - use [BotAddWaypoint BuildSite <label> this");
+            WarnOnce(brain, "no free build site - use [BotAddWaypoint BuildSite <label>");
             PlanSocialite(brain, bot, plan);
             return;
         }
@@ -1433,7 +1433,7 @@ public static class BotJobs
         {
             if (BotEconomy.TryPlaceHouse(b, site))
             {
-                BotWaypoints.BuildSiteUsed(b.Serial.Value);
+                BotWaypoints.BuildSiteUsed(b.Serial.Value, b.Name);
             }
             else if (!Multis.BaseHouse.HasHouse(b) && b.Backpack?.FindItemByType<HouseDeed>() != null)
             {

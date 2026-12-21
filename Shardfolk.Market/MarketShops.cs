@@ -641,7 +641,7 @@ public static class MarketShops
 
         while (!search.Done)
         {
-            if (search.Next(bot, int.MaxValue, out var site) && BotEconomy.TryBuyAndPlaceHouse(bot, ShopPlotSearch.NewDeed(), site, 0))
+            if (search.Next(bot, int.MaxValue, out var site) && BotEconomy.TryBuyAndPlaceHouse(bot, ShopPlotSearch.NewDeed(bot), site, 0))
             {
                 return AnyHouseOf(bot);
             }

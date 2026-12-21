@@ -403,9 +403,35 @@ public static class BotEconomy
         }
 
         BotStats.Add(BotStat.GoldDeeds, cost);
-        GiveItem(bot, new SmallBrickHouseDeed());
+        GiveItem(bot, NewSmallHouseDeed(bot.Serial.Value));
         return true;
     }
+
+    /// <summary>How many kinds of house <see cref="NewSmallHouseDeed"/> picks from.</summary>
+    internal const int SmallHouseKinds = 8;
+
+    /// <summary>
+    /// A new deed for the bot's kind of small (7x7) house: always the same for a serial, so the plot it
+    /// looks for and the house it then places match.
+    /// </summary>
+    internal static HouseDeed NewSmallHouseDeed(uint serial) =>
+        SmallHouseDeed((int)(BotOutfitBuilder.Roll(BotOutfitBuilder.SeedOf(serial), HouseKindSalt) % SmallHouseKinds));
+
+    // Its own roll, not one an outfit choice uses.
+    private const int HouseKindSalt = 90;
+
+    internal static HouseDeed SmallHouseDeed(int kind) =>
+        kind switch
+        {
+            0 => new StonePlasterHouseDeed(),
+            1 => new FieldStoneHouseDeed(),
+            2 => new SmallBrickHouseDeed(),
+            3 => new WoodHouseDeed(),
+            4 => new WoodPlasterHouseDeed(),
+            5 => new ThatchedRoofCottageDeed(),
+            6 => new StoneWorkshopDeed(),
+            _ => new MarbleWorkshopDeed()
+        };
 
     // ---- 2. NPC VENDORS ---------------------------------------------------------------
     //

@@ -41,6 +41,22 @@ existing bots keep theirs. `[BotCreate "First Last" <job>` picks one.
 With `Shardfolk.Market`, crafters and merchants also save for a house of their own to keep a shop
 in; see [How a bot gets its shop house](../Shardfolk.Market/README.md#how-a-bot-gets-its-shop-house).
 
+## Build sites
+
+A builder with a house deed needs a plot: stand where you would click with the deed and use
+`[BotAddWaypoint BuildSite "Plot 1"`. The plot is for the facet you are on.
+
+- It goes to the nearest builder on that facet with a deed, no house and nothing else to do. If
+  that one does not take it within 3 minutes, any builder may.
+- The builder walks there: about 6 minutes per 1,000 tiles (`farTravelMsPerTile`), and only while
+  bots run, so not while `pauseWhenEmpty` has them paused. The log has a line when it sets out,
+  with the distance and the minutes, and one when the house stands. `[BotListWaypoints` shows
+  whether a plot is free, has a builder on the way, or was refused.
+- Once the house stands the plot is removed from the list. One where no house may stand stays, but
+  is skipped until a restart, with a warning in the log.
+- Each bot has its own kind of 7x7 house, always the same (small stone, brick, wood, plaster and
+  thatched houses, stone and marble workshops), so leave room for 7x7 tiles and the steps.
+
 ## Job stats
 
 A new bot rolls Str, Dex and Int within its job's range, shaped by its skills the way a

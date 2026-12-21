@@ -31,8 +31,8 @@ internal sealed class ShopPlotSearch(Map map, Point3D home)
     /// <summary>Every spot has been tried.</summary>
     public bool Done => _ring > Range;
 
-    /// <summary>The six one-room houses (7x7) are the smallest there are; a vendor fits inside.</summary>
-    public static HouseDeed NewDeed() => new SmallBrickHouseDeed();
+    /// <summary>The bot's kind of 7x7 house, the smallest size there is; a vendor fits inside each kind.</summary>
+    public static HouseDeed NewDeed(PlayerMobile bot) => BotEconomy.NewSmallHouseDeed(bot.Serial.Value);
 
     /// <summary>
     /// The next plot that will do, trying at most <paramref name="checks"/> spots. False: none among those
@@ -40,7 +40,7 @@ internal sealed class ShopPlotSearch(Map map, Point3D home)
     /// </summary>
     public bool Next(PlayerMobile bot, int checks, out Point3D site)
     {
-        var deed = NewDeed();
+        var deed = NewDeed(bot);
 
         try
         {

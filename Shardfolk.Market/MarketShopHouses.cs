@@ -406,7 +406,7 @@ public static class MarketShopHouses
             return;
         }
 
-        if (!BotEconomy.TryBuyAndPlaceHouse(bot, ShopPlotSearch.NewDeed(), site, cost))
+        if (!BotEconomy.TryBuyAndPlaceHouse(bot, ShopPlotSearch.NewDeed(bot), site, cost))
         {
             s.Brain.Watch?.Add($"could not place a shop house at {site}");
             DropSite(s, Core.TickCount);
