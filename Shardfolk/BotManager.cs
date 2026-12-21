@@ -1128,6 +1128,9 @@ public static class BotManager
     /// <summary>Bots with a brain: logged-out ones included, dormant ones not (ProfileCount has all).</summary>
     public static int BotCount => Brains.Count;
 
+    /// <summary>Bots over shardfolk.maxActive, waiting for a free slot.</summary>
+    internal static int DormantCount => _dormant.Count;
+
     /// <summary>" (N dormant)", or nothing if none are.</summary>
     private static string DormantNote() => _dormant.Count > 0 ? $" ({_dormant.Count} dormant)" : "";
 
