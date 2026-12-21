@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.10.1 (2026-12-21)
+
 - Fixed: saving LLM settings in the `[Bots` panel, and `[BotUninstall`, no longer rewrite `modernuo.json` from the settings loaded at start-up, which lost hand edits made while the server ran. The file is read again and only the `shardfolk.*` values being saved change (comments and layout stay); it is written to a temporary file and renamed into place, after the usual backup. A file that is not valid JSON is refused and left alone.
 - Fixed: dormant bots (over `maxActive`) are blessed while dormant, so nothing can kill them, and one saved as a ghost stays a ghost until it wakes; they count toward `maxBots` for `[BotCreate`, `[BotPopulate` and auto-populate; `[BotDelete` finds them, and `[BotRetireFacet` and `[BotResetFacet` include them. When an active bot is deleted and leaves a free slot, a dormant bot wakes within 2 seconds instead of at the next restart. `[BotList` and the `[BotStats` "Bots:" line show how many are dormant. `bots.json` stores `BlessedWhileDormant`.
 
