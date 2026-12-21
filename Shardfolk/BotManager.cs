@@ -345,6 +345,10 @@ public static class BotManager
             FixBotNames();
         }
 
+        // Has to run before the first timer tick (see BotHouses), and after bots are renamed: a
+        // house can be named after its bot.
+        BotHouses.AtStartup(Profiles);
+
         ReportUnknownJobs();
 
         // The reverse case: bodies whose profile is gone (stale profiles were dropped above).

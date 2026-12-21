@@ -117,6 +117,8 @@ covers each step in more detail.
 - **`shardfolk.maxActive` is not applied to new bots until a restart.** `[BotCreate` and
   `[BotPopulate` give each bot they make a brain, even over the cap; the next start-up leaves
   the ones over it dormant.
+- **Before AOS, a bot's vendor that cannot be paid drops its stock and gold on the ground** in a
+  backpack, as a player's would: houses have no moving crate there for the bot to take them from.
 
 ## Security
 

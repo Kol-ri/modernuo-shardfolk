@@ -46,7 +46,6 @@ public sealed class MarketAddon : IBotAddon
 
     public bool OnThink(BotBrain brain, PlayerMobile bot)
     {
-        MarketTrade.SweepLeftovers(bot);
         MarketChat.MaybeOffer(brain, bot);
         MarketShops.MaybeTend(brain, bot);
         return false;

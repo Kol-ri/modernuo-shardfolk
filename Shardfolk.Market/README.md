@@ -38,7 +38,9 @@ with or without this add-on, the core never pays the NPC price or more.)
 
 `Data/Shardfolk/market.json` holds the trade history, the goods merchants bought and each
 bot's shop; it is written with every world save and at shutdown (crash-safe, previous file
-kept as `market.json.bak`). It is runtime data: never commit it.
+kept as `market.json.bak`). It is runtime data: never commit it. ModernUO reuses serials, so at
+start-up a bot's bought goods are dropped if the bot was created after the file's `SavedAt`, and
+its shop if the vendor is not its own; a file without `SavedAt` (before 2.11.0) keeps everything.
 
 ## Trading with players
 
@@ -134,7 +136,8 @@ their corpse; a bot that died keeps its side (gold it put in goes back to its ba
 killed mid-trade never drops its stake as loot. A bot deals with one player at a time and a player with one bot. Each bot, and
 each player, moves at most `tradeGoldPerHour` gold in trades an hour. A player who bought a
 type from a bot cannot sell that type to a bot for 24 hours. A crash or restart mid-trade
-returns both sides: the player's at their next login, the bot's on its first think.
+returns both sides: the player's at their next login, the bot's at start-up (by the core, so
+also with this add-on off).
 
 ### LLM timing
 

@@ -199,6 +199,12 @@ public interface ISocialStore
     /// <summary>The bot is gone: every pair of it goes.</summary>
     void DropBot(uint bot);
 
+    /// <summary>
+    /// The bot was created at <paramref name="created"/>: pairs first met before that belong to an
+    /// earlier bot with its serial, and go. A pair with no first-met time is kept.
+    /// </summary>
+    void DropEarlierOwner(uint bot, DateTime created);
+
     /// <summary>The player character is gone or renamed: every pair with it goes.</summary>
     void DropPlayer(uint player);
 

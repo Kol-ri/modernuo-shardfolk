@@ -69,6 +69,28 @@ needs one package in the shard's own project file (see [Shardfolk.Social, Storag
 5. `[BotCheckWaypoints` reports waypoints bots cannot use (and why); `[BotCheckWaypoints fix` removes
    or narrows them. It judges the place, not the moment: people standing there do not count.
 
+## Bot houses
+
+From AOS on, ModernUO condemns a house whose owner has no account, and bots have none. So
+Shardfolk sets `RestrictDecay` on every house a bot owns, when the bot places it and at every
+start-up, and the house never decays. Start-up logs how many:
+`Shardfolk: protected N bot houses, rescued goods from M`. M counts houses that were already
+due to fall when the server started: those still fall, but the stock and takings of the bot's
+vendor and the contents of the moving crate go to the bot's bank first.
+
+Bots name their houses, at the same two moments, if the sign has no name yet: after
+themselves ("Briar's Rest", "Halloran Lodge"), a made-up name ("The Oak Hearth"), or, for
+crafters and merchants, mostly after their trade ("Elin's Forge"). A bot's choice is always the
+same, and a house that has a name, from whoever, is never renamed, also when its bot is.
+
+Limits:
+
+- A bot's house given to a player stays decay-proof until a Game Master sets `RestrictDecay`
+  to `False` on the house sign (`[props`). The same goes for a house that outlives the module.
+- `RestrictDecay` turned off on a house a bot still owns is turned on again at the next restart.
+- A Game Master who deletes a bot's house deletes its moving crate with it, and the vendor's
+  stock drops on the ground: only a decayed house's goods are rescued.
+
 ## Uninstall
 
 Bot bodies are ordinary `PlayerMobile`s and everything they carry is standard ModernUO

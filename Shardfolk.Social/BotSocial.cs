@@ -131,6 +131,7 @@ public sealed class BotSocial : IBotAddon
 
         public int Forget(uint bot, uint? player) => Inner.Forget(bot, player);
         public void DropBot(uint bot) => Inner.DropBot(bot);
+        public void DropEarlierOwner(uint bot, DateTime created) => Inner.DropEarlierOwner(bot, created);
         public void DropPlayer(uint player) => Inner.DropPlayer(player);
         public void OnPlayerLogin(uint player) => Inner.OnPlayerLogin(player);
         public void OnWorldSave() => Inner.OnWorldSave();
@@ -143,7 +144,10 @@ public sealed class BotSocial : IBotAddon
     internal static SqliteSocialStore Sqlite => (Store as StartedStore)?.Inner as SqliteSocialStore;
 #endif
 
-    /// <summary>Start-up: drops pairs whose bot or player character no longer exists, or was renamed.</summary>
+    /// <summary>
+    /// Start-up: drops pairs whose bot or player character no longer exists or was renamed, and those
+    /// an earlier bot with the same serial left.
+    /// </summary>
     private static void DropStale()
     {
         if (Store is JsonSocialStore json)
@@ -195,6 +199,15 @@ public sealed class BotSocial : IBotAddon
 #endif
     }
 
+    /// <summary>Drops what an earlier bot with this serial left. Nothing goes if the bot's creation time is not known.</summary>
+    internal static void DropEarlierOwner(ISocialStore store, uint bot)
+    {
+        if (BotIdentity.TryGetCreated(bot, out var created))
+        {
+            store.DropEarlierOwner(bot, created);
+        }
+    }
+
     private static (int Bots, int Players) DropMissing(IEnumerable<uint> bots, IEnumerable<uint> players)
     {
         var b = 0;
@@ -206,6 +219,10 @@ public sealed class BotSocial : IBotAddon
             {
                 Store.DropBot(bot);
                 b++;
+            }
+            else
+            {
+                DropEarlierOwner(Store, bot);
             }
         }
 

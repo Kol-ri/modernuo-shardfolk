@@ -94,7 +94,7 @@ public static class MarketShops
 
         // Only an existing shop (or stock left in the moving crate by a vendor that quit) is tended
         // without goods to put out; a new one waits for goods.
-        if (FindShop(bot, house) == null && !HasCrateGoods(house) &&
+        if (FindShop(bot, house) == null && !BotHouses.HasCrateGoods(house) &&
             (ShopsOn(house.Map) >= MarketConfig.ShopsPerFacet || MarketGoods.AllOwnGoods(brain, bot).Count == 0))
         {
             _nextTend[bot.Serial] = now + TendEveryMs;
@@ -158,10 +158,10 @@ public static class MarketShops
         var vendor = FindShop(bot, house);
         string recovered = null;
 
-        if (vendor == null && HasCrateGoods(house))
+        if (vendor == null && BotHouses.HasCrateGoods(house))
         {
             // Its vendor quit unpaid: the stock and gold went to the house's moving crate.
-            recovered = RecoverFromCrate(bot, house);
+            recovered = BotHouses.RecoverFromCrate(bot, house);
             _shops.Remove(bot.Serial.Value);
             MarketPrices.Dirty = true;
             logger.Information("Shardfolk.Market: {Bot}'s vendor had quit unpaid; {Recovered}", bot.Name, recovered);
@@ -435,73 +435,6 @@ public static class MarketShops
         _listed[vendor.Serial.Value] = listed;
     }
 
-    // ---- A vendor that quit ------------------------------------------------------------
-
-    private static bool HasCrateGoods(BaseHouse house) => house.MovingCrate is { Deleted: false, Items.Count: > 0 };
-
-    /// <summary>
-    /// A vendor that quit unpaid left its stock and gold in the house's moving crate (packed in
-    /// packing boxes): the gold goes to the bot's bank, the goods to its pack, else its bank box.
-    /// Anything that fits in neither stays in the crate. Returns what was moved.
-    /// </summary>
-    private static string RecoverFromCrate(PlayerMobile bot, BaseHouse house)
-    {
-        int pack = 0, bank = 0, left = 0;
-        long gold = 0;
-        var crate = house.MovingCrate;
-        var boxes = new List<Item>(crate.Items);
-
-        foreach (var box in boxes)
-        {
-            List<Item> items = box is Container ? new List<Item>(box.Items) : [box];
-
-            foreach (var item in items)
-            {
-                var worth = item switch
-                {
-                    Gold g        => g.Amount,
-                    BankCheck c   => c.Worth,
-                    _             => -1
-                };
-
-                if (worth >= 0)
-                {
-                    if (Banker.Deposit(bot, worth))
-                    {
-                        gold += worth;
-                        item.Delete();
-                    }
-                    else
-                    {
-                        left++;
-                    }
-
-                    continue;
-                }
-
-                if (bot.Backpack?.TryDropItem(bot, item, false) == true)
-                {
-                    pack++;
-                }
-                else if (bot.BankBox?.TryDropItem(bot, item, false) == true)
-                {
-                    bank++;
-                }
-                else
-                {
-                    left++;
-                }
-            }
-
-            if (box is Container { Deleted: false, Items.Count: 0 } emptied)
-            {
-                emptied.Delete();
-            }
-        }
-
-        return $"{pack} item(s) back to its pack, {bank} to its bank box, {gold} gp to its bank, {left} left in the moving crate";
-    }
-
     // ---- Dev setup ([BotMarket shop / tend, shardfolk.devCommands) ------------------
 
     /// <summary>
@@ -537,7 +470,7 @@ public static class MarketShops
                    $"it quits at a pay day that finds less than {charge} gp.";
         }
 
-        var recovered = HasCrateGoods(house) ? RecoverFromCrate(bot, house) : "nothing was in the moving crate";
+        var recovered = BotHouses.HasCrateGoods(house) ? BotHouses.RecoverFromCrate(bot, house) : "nothing was in the moving crate";
         _shops.Remove(bot.Serial.Value);
         MarketPrices.Dirty = true;
         var floor = LooseItemsNear(map, spot) - floorBefore;
@@ -819,7 +752,8 @@ public static class MarketShops
         MarketPrices.Dirty = true;
         _listed.Remove(vendorSerial);
 
-        if (World.FindMobile((Serial)vendorSerial) is PlayerVendor { Deleted: false } vendor)
+        // The vendor's serial may have been reused since it was noted.
+        if (World.FindMobile((Serial)vendorSerial) is PlayerVendor { Deleted: false } vendor && vendor.Owner?.Serial.Value == bot)
         {
             vendor.Delete();
         }
@@ -827,7 +761,12 @@ public static class MarketShops
 
     internal static Dictionary<uint, uint> CopyShops() => new(_shops);
 
-    internal static void LoadShops(Dictionary<uint, uint> shops)
+    /// <summary>
+    /// Start-up. With <paramref name="savedAt"/>, a shop is dropped when its bot is gone or the vendor's
+    /// serial now belongs to something that is not this bot's vendor. Without it (a file from before
+    /// 2.11.0) every record is kept.
+    /// </summary>
+    internal static void LoadShops(Dictionary<uint, uint> shops, DateTime? savedAt = null)
     {
         _shops.Clear();
 
@@ -835,10 +774,22 @@ public static class MarketShops
         {
             foreach (var (bot, vendor) in shops)
             {
-                _shops[bot] = vendor;
+                if (savedAt == null || StillOwns(bot, vendor))
+                {
+                    _shops[bot] = vendor;
+                }
             }
         }
     }
+
+    // A vendor that is gone (it quit) still counts: the bot's next visit deals with that.
+    private static bool StillOwns(uint bot, uint vendorSerial) =>
+        World.FindMobile((Serial)bot) != null && World.FindMobile((Serial)vendorSerial) switch
+        {
+            null                => true,
+            PlayerVendor vendor => vendor.Owner?.Serial.Value == bot,
+            _                   => false
+        };
 
     internal static void ClearForTests()
     {

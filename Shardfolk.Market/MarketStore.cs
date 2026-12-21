@@ -26,6 +26,10 @@ public static class MarketStore
     public sealed class FileData
     {
         public int Version { get; set; } = MarketStore.Version;
+
+        /// <summary>When the records were copied (UTC); null in a file from before 2.11.0.</summary>
+        public DateTime? SavedAt { get; set; }
+
         public Dictionary<string, List<MarketDay>> Days { get; set; } = new();
         public Dictionary<uint, List<uint>> BoughtItems { get; set; } = new();
         public Dictionary<uint, Dictionary<string, int>> BoughtUnits { get; set; } = new();
@@ -69,13 +73,13 @@ public static class MarketStore
         }
 
         MarketPrices.LoadHistory(data.Days);
-        MarketGoods.LoadBought(data.BoughtItems, data.BoughtUnits);
-        MarketShops.LoadShops(data.Shops);
+        MarketGoods.LoadBought(data.BoughtItems, data.BoughtUnits, data.SavedAt);
+        MarketShops.LoadShops(data.Shops, data.SavedAt);
         MarketPrices.Dirty = false;
 
         logger.Information(
             "Shardfolk.Market: market.json loaded, {Types} item types traded in the last {Days} days, {Shops} bot shops",
-            data.Days?.Count ?? 0, MarketPrices.HistoryDays, data.Shops?.Count ?? 0
+            data.Days?.Count ?? 0, MarketPrices.HistoryDays, MarketShops.ShopCount
         );
     }
 
@@ -83,6 +87,7 @@ public static class MarketStore
     internal static FileData Capture() =>
         new()
         {
+            SavedAt = DateTime.UtcNow,
             Days = MarketPrices.CopyHistory(),
             BoughtItems = MarketGoods.CopyBoughtItems(),
             BoughtUnits = MarketGoods.CopyBoughtUnits(),
