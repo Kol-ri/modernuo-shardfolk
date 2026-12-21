@@ -78,6 +78,11 @@ start-up, and the house never decays. Start-up logs how many:
 due to fall when the server started: those still fall, but the stock and takings of the bot's
 vendor and the contents of the moving crate go to the bot's bank first.
 
+Bots name their houses, at the same two moments, if the sign has no name yet: after
+themselves ("Briar's Rest", "Halloran Lodge"), a made-up name ("The Oak Hearth"), or, for
+crafters and merchants, mostly after their trade ("Elin's Forge"). A bot's choice is always the
+same, and a house that has a name, from whoever, is never renamed, also when its bot is.
+
 Limits:
 
 - A bot's house given to a player stays decay-proof until a Game Master sets `RestrictDecay`

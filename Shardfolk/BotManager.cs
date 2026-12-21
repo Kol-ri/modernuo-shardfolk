@@ -333,9 +333,6 @@ public static class BotManager
             logger.Information("Shardfolk: {Count} bots are logged out (daily rhythm)", offline);
         }
 
-        // Has to run before the first timer tick: see BotHouses.
-        BotHouses.AtStartup(Profiles);
-
         BotRhythm.Start();
 
         if (stale > 0)
@@ -347,6 +344,10 @@ public static class BotManager
         {
             FixBotNames();
         }
+
+        // Has to run before the first timer tick (see BotHouses), and after bots are renamed: a
+        // house can be named after its bot.
+        BotHouses.AtStartup(Profiles);
 
         ReportUnknownJobs();
 

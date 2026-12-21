@@ -36,6 +36,7 @@ public static class BotHouses
     {
         var kept = 0;
         var rescued = 0;
+        var named = 0;
 
         foreach (var profile in profiles)
         {
@@ -65,19 +66,31 @@ public static class BotHouses
 
                 house.RestrictDecay = true;
                 kept++;
+
+                if (BotHouseNames.NameIfUnnamed(house, bot, profile))
+                {
+                    named++;
+                }
             }
         }
 
         logger.Information("Shardfolk: protected {Houses} bot houses, rescued goods from {Fallen}", kept, rescued);
+
+        if (named > 0)
+        {
+            logger.Information("Shardfolk: named {Houses} bot houses", named);
+        }
+
         return (kept, rescued);
     }
 
-    /// <summary>The bot's houses no longer decay.</summary>
-    public static void Protect(PlayerMobile bot)
+    /// <summary>The bot placed a house: it will not decay, and its sign gets a name.</summary>
+    public static void OnPlaced(PlayerMobile bot)
     {
         foreach (var house in BaseHouse.GetHouses(bot))
         {
             house.RestrictDecay = true;
+            BotHouseNames.NameIfUnnamed(house, bot, BotManager.ProfileOf(bot.Serial.Value));
         }
     }
 
