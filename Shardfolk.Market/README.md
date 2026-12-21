@@ -2,8 +2,8 @@
 
 A market between players and bots: every traded item type has a market price that follows
 trades with players, players buy from and sell to bots through real secure trades, and
-crafter and merchant bots with a house keep a player vendor. No ModernUO patch; works with or
-without the other add-ons.
+crafter and merchant bots save up for a shop house and keep a player vendor in it. No ModernUO
+patch; works with or without the other add-ons.
 
 ## The golden rule
 

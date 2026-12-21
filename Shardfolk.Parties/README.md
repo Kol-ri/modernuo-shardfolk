@@ -66,13 +66,15 @@ companion (`/follow`); `/Bob stay` goes to one. Spoken aloud, an order must be a
 | Order | Effect |
 |---|---|
 | `follow`, `follow me` | Follow the master (default). |
-| `stay`, `hold`, `wait`, `stop` | Hold the current spot; still fights within the leash. |
-| `come`, `come here`, `regroup` | Break off any fight and come back. |
-| `attack`, `kill`, `get` | The master gets a target cursor to pick the foe. |
-| `heal`, `heal me` | Heal or cure the master first. |
-| `aggressive`, `defensive`, `passive` | Fighting stance. |
+| `stay`, `stay here`, `hold`, `wait`, `stop` | Hold the current spot; still fights within the leash. |
+| `come`, `come here`, `regroup`, `to me` | Break off any fight and come back. |
+| `attack`, `attack that`, `attack this`, `kill`, `kill that`, `get`, `get them` | The master gets a target cursor to pick the foe. |
+| `heal`, `heal me`, `cure`, `cure me` | Heal or cure the master first. |
+| `aggressive`, `attack at will` | Aggressive stance. |
+| `defensive`, `defend`, `guard`, `guard me`, `protect me` | Defensive stance. |
+| `passive`, `peace`, `hold fire` | Passive stance. |
 | `status`, `report` | Hits, mana, bandages, stance. |
-| `leave`, `dismiss`, `go home` | Leave the party and go back to work. |
+| `leave`, `dismiss`, `go home`, `you're dismissed` | Leave the party and go back to work. |
 | `help`, `orders`, `commands` | List the orders. |
 
 Anything else said in party chat that names a companion goes to normal bot chat, so

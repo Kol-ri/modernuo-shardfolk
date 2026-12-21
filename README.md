@@ -12,7 +12,7 @@ resurrected, and chat with nearby players, optionally through a local LLM (Kobol
 | `Shardfolk/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, mage, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus a one-file patch so dying bots become ghosts (recommended) |
 | `Shardfolk.Parties/` (add-on) | Players invite bots into their party; a bot with combat skill joins as a companion that follows, fights, heals and takes orders. | the core, plus a two-file ModernUO patch |
 | `Shardfolk.Social/` (add-on) | Bots remember the players they meet (talks, trades, parties, fights) and use it in LLM replies and greetings; idle bots chat with each other where players can see them. Memory in `social.json`, or optionally SQLite. | the core (SQLite storage: one package in the shard, see [Storage](Shardfolk.Social/README.md#storage)) |
-| `Shardfolk.Market/` (add-on) | Market prices that follow trades with players, always strictly between NPC buy and sell prices; players buy from and sell to bots with "wts"/"wtb" and a real secure trade; crafter and merchant bots with a house keep a player vendor. Trade history in `market.json`. | the core |
+| `Shardfolk.Market/` (add-on) | Market prices that follow trades with players, always strictly between NPC buy and sell prices; players buy from and sell to bots with "wts"/"wtb" and a real secure trade; crafter and merchant bots save up for a shop house and keep a player vendor in it. Trade history in `market.json`. | the core |
 | `Shardfolk.Mind/` (add-on) | Lasting personalities: each bot is friendly or grumpy, greedy or generous, brave or cautious, talkative or quiet. Traits shape its canned lines, emotes and LLM prompt, and its choices: when it flees, what it dares hunt, how often it greets, how long it lingers, how freely it spends, and (with Market) what it asks. | the core |
 | `Shardfolk.<Name>/` (add-ons) | Optional behaviour that plugs into the core. Each add-on lives in its own folder and is switched on or off with its own setting. | the core |
 
@@ -52,8 +52,9 @@ dotnet build Projects/Application/Application.csproj -c Release
 cd Distribution && dotnet ModernUO.dll
 ```
 
-The log shows `Shardfolk X.Y.Z loaded`, `Shardfolk: add-on Shardfolk.Parties loaded`,
-`Shardfolk: add-on Shardfolk.Social loaded` and `Shardfolk: add-on Shardfolk.Market loaded`.
+The log shows `Shardfolk X.Y.Z loaded` and one line per add-on, such as
+`Shardfolk: add-on Shardfolk.Parties loaded` (the others are `Shardfolk.Social`,
+`Shardfolk.Market` and `Shardfolk.Mind`).
 Then, in game with an Owner account (the one ModernUO offers to create at first start):
 
 1. **A new ModernUO world is empty**: no NPCs, no forges. Bots find their towns, vendors,
@@ -83,7 +84,7 @@ covers each step in more detail.
 
 | Page | What it covers |
 |---|---|
-| [Install](docs/install.md) | Core only, core + add-ons, first run, uninstall |
+| [Install](docs/install.md) | Core only, core + add-ons, first run, bot houses, uninstall |
 | [Data files](docs/data-files.md) | The files bots write, and keeping `bots.json` safe |
 | [Settings](docs/settings.md) | Every `shardfolk.*` setting, by area |
 | [Bot names and jobs](docs/jobs.md) | Names, jobs, job stats, full packs, forges, crafters |
@@ -99,7 +100,8 @@ covers each step in more detail.
 | [ModernUO patches](patches/README.md) | The bot death patch and the party invite patch |
 | [Shardfolk.Parties](Shardfolk.Parties/README.md) | Bot companions in player parties, orders, danger, growth, settings |
 | [Shardfolk.Social](Shardfolk.Social/README.md) | Bot memory of players, bot chatter, storage, settings |
-| [Shardfolk.Market](Shardfolk.Market/README.md) | Market prices, wts/wtb trades with bots, bot shops, settings, commands |
+| [Shardfolk.Market](Shardfolk.Market/README.md) | Market prices, wts/wtb trades with bots, bot shops and shop houses, settings, commands |
+| [Shardfolk.Mind](Shardfolk.Mind/README.md) | Bot personalities: traits, what they change, settings, commands |
 
 ## Versions and branches
 
@@ -119,6 +121,22 @@ covers each step in more detail.
   the ones over it dormant.
 - **Before AOS, a bot's vendor that cannot be paid drops its stock and gold on the ground** in a
   backpack, as a player's would: houses have no moving crate there for the bot to take them from.
+- **Before AOS, bots do not open the doors of houses that are not their own**, not even a shop's:
+  houses have no public setting there. They cannot reach a vendor behind a closed house door.
+- **A blacksmith with no usable forge in range never makes anything.** Every other crafter trade is rolled only
+  where its tool is sold; blacksmith is always possible, also in a town with no Forge waypoint that has
+  an anvil in reach. The log warns once per bot. Run `[BotAutoWaypoints`, add one with
+  `[BotAddWaypoint Forge` next to a forge and anvil, or lower `blacksmith` in `shardfolk.crafterMix`
+  (for new crafters).
+- **Tailors tend to lose gold.** On a 1,000-bot test shard they spent more on cloth, leather and tools
+  than NPCs paid for what they made, until they reached their gold reserve and stopped buying.
+- **Bots do not use what they bank.** Goods and materials a bot with a full pack puts in its bank box
+  stay there, so bank boxes slowly fill. Once one is full, an item that no longer fits in the pack
+  either is deleted (`[BotStats` counts these). Gold in the bank is used as normal.
+- **Bots on small islands may never get a shop** (`Shardfolk.Market`). A bot looks for a plot within
+  120 tiles of its home, by road; with none there it gives up and tries again every 6 hours.
+- **An LLM reply can still describe an action in the first person** ("I turn toward the sound of my
+  name"). The reply filter drops only narration in the third person ("Kaelen nods and ...").
 
 ## Security
 
