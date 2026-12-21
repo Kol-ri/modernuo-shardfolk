@@ -82,6 +82,7 @@ public static class BotWaypoints
     /// A bot walks to its plot at walking speed, which across the map takes over ten minutes. So it gets
     /// the free plot nearest to it, and leaves one for a builder nearer to that (from
     /// <paramref name="ready"/>, called only when there is a free plot) for up to <see cref="LeaveForNearerMs"/>.
+    /// It takes no plot farther away than <see cref="BotConfig.BuildSiteMaxTiles"/>.
     /// </para>
     /// </summary>
     public static bool ClaimBuildSite(
@@ -119,7 +120,7 @@ public static class BotWaypoints
 
             var dist = BotEconomy.Distance(from, wp.Location);
 
-            if (dist < tiles && !LeftForNearer(wp, bot, dist, others ??= ready()))
+            if (dist < tiles && InReach(dist, BotConfig.BuildSiteMaxTiles) && !LeftForNearer(wp, bot, dist, others ??= ready()))
             {
                 nearest = wp;
                 tiles = dist;
@@ -142,6 +143,9 @@ public static class BotWaypoints
         );
         return true;
     }
+
+    /// <summary>Would a builder this far from a plot go there? <paramref name="max"/> 0 = from anywhere.</summary>
+    internal static bool InReach(int tiles, int max) => max <= 0 || tiles <= max;
 
     // A nearer builder may be busy and not ask for a while; after this any builder may have the plot.
     internal const long LeaveForNearerMs = 3 * 60 * 1000L;
@@ -295,7 +299,23 @@ public static class BotWaypoints
             }
         }
 
-        return " - free";
+        return FreeState(wp, BotManager.BuildersReady());
+    }
+
+    // A plot no ready builder is near enough to may wait for good: the list says so.
+    internal static string FreeState(Waypoint wp, List<(uint Bot, Map Map, Point3D At)> ready)
+    {
+        foreach (var (bot, map, at) in ready)
+        {
+            if (wp.AppliesTo(map) && InReach(BotEconomy.Distance(at, wp.Location), BotConfig.BuildSiteMaxTiles) &&
+                !_buildClaims.ContainsKey(bot) && !IsUnreached(bot, wp))
+            {
+                return " - free";
+            }
+        }
+
+        var within = BotConfig.BuildSiteMaxTiles > 0 ? $" within {BotConfig.BuildSiteMaxTiles} tiles" : "";
+        return $" - free, waiting: no builder with a deed{within}";
     }
 
     /// <summary>True if a waypoint of any kind is within <paramref name="range"/> tiles of <paramref name="p"/> on this facet.</summary>

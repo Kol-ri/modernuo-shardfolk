@@ -47,11 +47,13 @@ A builder with a house deed needs a plot: stand where you would click with the d
 `[BotAddWaypoint BuildSite "Plot 1"`. The plot is for the facet you are on.
 
 - It goes to the nearest builder on that facet with a deed, no house and nothing else to do. If
-  that one does not take it within 3 minutes, any builder may.
+  that one does not take it within 3 minutes, any builder within `buildSiteMaxTiles` (1,000) tiles
+  may. With no such builder the plot waits, and `[BotListWaypoints` says so: put plots near towns
+  where builders live, or raise the setting.
 - The builder walks there: about 6 minutes per 1,000 tiles (`farTravelMsPerTile`), and only while
   bots run, so not while `pauseWhenEmpty` has them paused. The log has a line when it sets out,
   with the distance and the minutes, and one when the house stands. `[BotListWaypoints` shows
-  whether a plot is free, has a builder on the way, or was refused.
+  whether a plot is free, waits for a builder near enough, has one on the way, or was refused.
 - A builder that fails to reach its plot three times leaves it to the others for half an hour.
 - Once the house stands the plot is removed from the list. One where no house may stand stays, but
   is skipped until a restart, with a warning in the log.

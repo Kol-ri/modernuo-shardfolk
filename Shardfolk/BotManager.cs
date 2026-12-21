@@ -947,7 +947,7 @@ public static class BotManager
         BotWaypoints.ClaimBuildSite(bot.Serial.Value, bot.Name, bot.Map, bot.Location, BuildersReady, out site);
 
     // The builders that could take a plot now: online, free to work, with a deed and no house.
-    private static List<(uint Bot, Map Map, Point3D At)> BuildersReady()
+    internal static List<(uint Bot, Map Map, Point3D At)> BuildersReady()
     {
         var ready = new List<(uint, Map, Point3D)>();
 

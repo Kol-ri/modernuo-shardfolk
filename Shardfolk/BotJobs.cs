@@ -1430,7 +1430,7 @@ public static class BotJobs
         // 2. Have a deed: go and place it on a reserved plot.
         if (!BotManager.TryReserveBuildSite(bot, out var site))
         {
-            WarnOnce(brain, "no free build site - use [BotAddWaypoint BuildSite <label>");
+            WarnOnce(brain, "no free build site near enough (buildSiteMaxTiles) - use [BotAddWaypoint BuildSite <label>");
             PlanSocialite(brain, bot, plan);
             return;
         }

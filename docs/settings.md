@@ -63,6 +63,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `shopRange` | `2` | How close a bot must be to a player vendor to buy. |
 | `vendorSearchRange` | `80` | How far from home to look for vendors, bankers and player shops. |
 | `houseDeedCost` | `45000` | What a builder pays for a house deed. Shop houses have their own price, `shardfolk.market.shopHouseCost` ([Shardfolk.Market](../Shardfolk.Market/README.md#settings-shardfolkmarket)). |
+| `buildSiteMaxTiles` | `1000` | A builder takes no `BuildSite` plot farther away than this (1,000 tiles is about 6 minutes' walk); the plot waits for a nearer builder. `0` = any distance. See [Build sites](jobs.md#build-sites). |
 | `vendorPriceMultiplier` | `3` | Bots skip a player-vendor listing that costs more than this many times what an NPC shop charges for the same item (times its amount), and never pay that NPC price or more (at most the NPC price less 1 gp), so values of 1 and above all mean "below the NPC price". NPC prices come from the shard's own shop lists. |
 | `vendorFlatPriceCap` | `500` | The most a bot pays for one player-vendor listing of an item that no NPC shop sells. |
 | `vendorSpendPerHour` | `2000` | The most gold one bot spends at player vendors in an hour; a listing over it is never bought. `0` = no limit. |
