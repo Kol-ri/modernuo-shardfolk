@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.10.0 (2026-12-21)
+
 - New add-on `Shardfolk.Mind`: lasting personalities. Each bot has Warmth, Greed and Nerve (0-100, 50 = neutral) next to its Chattiness. Existing bots get traits once, from words in their persona (against the average persona, so friendly and grumpy, greedy and generous come out roughly even) and their serial; new bots from a temperament that also tilts their job roll (brave towards adventurer and mage, cautious towards crafter, miner and merchant). Traits move when a bot flees, what it dares hunt, how often it greets, how long it lingers, how much it spends at player vendors, and its canned lines, emotes and a "Your manner: ..." prompt line. `[BotMind <name> [reroll]`, `[BotMind find <trait> [range]` (the nearest bots with a trait), a `[BotWatch` line and a `[BotStats` line. Settings `shardfolk.mind.*` (`enabled`, `personality`, `traitSpread`, `nerveFleeRange`).
 - With `Shardfolk.Market`, a generous bot (Greed below 50) asks less when it sells, never below the middle of bid and ask plus 1, so prices stay inside the spread and the golden rule. Without Mind, prices are unchanged.
 - Market: within 2 minutes of a wts/wtb, "how much?", "what's your price" and similar get the bot's price as a real offer ("deal" accepts it), and counter-offers ("50 a board", "50 each", "400 for the lot", "how about 45?") get a canned answer saying how they compare, with the bot's own price as a fresh offer: its ask when it sells, its bid when it buys. Prices never move for a counter-offer. These lines no longer go to chat, where the LLM answered without knowing the offer.
