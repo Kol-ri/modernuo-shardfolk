@@ -182,7 +182,8 @@ A crafter or merchant with no house, and with goods to sell, saves up for one:
 - **Who saves**: on each facet at most as many bots as there are free shop slots (`shopsPerFacet`
   less the crafters and merchants with a house there), the richest first. One that gains nothing
   in 2 hours of running (time paused by `pauseWhenEmpty` does not count), or has the gold but
-  nothing to sell, gives its place to another and may try again 6 hours later.
+  nothing to sell, gives its place to another and may try again 6 hours later. So does one with no
+  plot near its home (a small island may have none). `[BotWatch` and `[BotMarket shops` say why.
 - **Plot**: the nearest within 120 tiles of its home that ModernUO's placement rules allow, on the
   road network, and more than 10 tiles from any waypoint (more for a bigger house). No
   `BuildSite` waypoint is needed. It walks there, pays and places the house. The gold is taken

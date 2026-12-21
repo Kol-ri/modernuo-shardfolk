@@ -12,6 +12,7 @@
 //  Game thread only.
 // =====================================================================================
 
+using System;
 using Server.Items;
 using Server.Multis;
 
@@ -65,6 +66,26 @@ public static class BotDoors
         }
 
         return true;
+    }
+
+    /// <summary>The tile a door shuts off, also while it stands open (an open door has swung to the tile beside it).</summary>
+    public static Point3D Doorway(BaseDoor door) =>
+        door.Open ? new Point3D(door.X - door.Offset.X, door.Y - door.Offset.Y, door.Z - door.Offset.Z) : door.Location;
+
+    /// <summary>Does anyone but <paramref name="bot"/> stand in this door's way: in the doorway, or within 2 tiles of it (its steps)?</summary>
+    public static bool IsCrowded(Mobile bot, BaseDoor door)
+    {
+        var way = Doorway(door);
+
+        foreach (var m in door.Map.GetMobilesInRange(way, 2))
+        {
+            if (m != bot && m.Alive && Math.Abs(m.Z - way.Z) < 16)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

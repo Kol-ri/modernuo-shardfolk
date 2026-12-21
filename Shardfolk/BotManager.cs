@@ -955,7 +955,7 @@ public static class BotManager
         {
             if (brain.Profile.Job.Equals("builder", StringComparison.OrdinalIgnoreCase) && !brain.IsControlled &&
                 brain.Body is { Deleted: false, Alive: true } body && body.Map != null && body.Map != Map.Internal &&
-                body.Backpack?.FindItemByType<Multis.Deeds.HouseDeed>() != null && !Multis.BaseHouse.HasHouse(body) && !BotJobs.PackFull(body))
+                body.Backpack?.FindItemByType<Multis.Deeds.HouseDeed>() != null && !Multis.BaseHouse.HasHouse(body))
             {
                 ready.Add((brain.Profile.Serial, body.Map, body.Location));
             }

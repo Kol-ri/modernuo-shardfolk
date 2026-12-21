@@ -403,7 +403,10 @@ public static class BotEconomy
         }
 
         BotStats.Add(BotStat.GoldDeeds, cost);
-        GiveItem(bot, NewSmallHouseDeed(bot.Serial.Value));
+
+        // Whatever the pack weighs: a deed put in the bank instead would not be found, and the bot
+        // would buy another.
+        bot.Backpack.DropItem(NewSmallHouseDeed(bot.Serial.Value));
         return true;
     }
 

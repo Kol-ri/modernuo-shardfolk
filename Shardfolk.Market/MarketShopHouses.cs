@@ -75,6 +75,9 @@ public static class MarketShopHouses
 
     private static readonly Dictionary<uint, Saver> _savers = new();
     private static readonly Dictionary<uint, long> _next = new();
+
+    // Why a bot gave up for RestMs, for the lines staff see.
+    private static readonly Dictionary<uint, string> _resting = new();
     private static readonly Dictionary<Map, (long At, int Count)> _houses = new();
     private static readonly Dictionary<Map, (long At, int Unlogged)> _noPlot = new();
 
@@ -133,6 +136,7 @@ public static class MarketShopHouses
             return;
         }
 
+        _resting.Remove(serial);
         _next[serial] = now + AskEveryMs + Utility.Random(AskEveryMs / 2);
 
         if (IsCandidate(brain, bot) && TryJoin(brain, bot, now))
@@ -357,7 +361,7 @@ public static class MarketShopHouses
         if (s.Stalled >= StallMs)
         {
             s.Brain.Watch?.Add("gives up saving for a shop house: no gain, or nothing to sell, for two hours");
-            Leave(s.Brain.Profile.Serial, now);
+            Leave(s.Brain.Profile.Serial, now, "no gain, or nothing to sell, for two hours");
         }
     }
 
@@ -490,7 +494,7 @@ public static class MarketShopHouses
         }
 
         s.Brain.Watch?.Add("found no plot for a shop house near home");
-        Leave(s.Brain.Profile.Serial, now);
+        Leave(s.Brain.Profile.Serial, now, $"no plot within {ShopPlotSearch.Range} tiles of its home");
 
         var seen = _noPlot.TryGetValue(s.Map, out var last);
 
@@ -507,9 +511,10 @@ public static class MarketShopHouses
         );
     }
 
-    private static void Leave(uint serial, long now)
+    private static void Leave(uint serial, long now, string why)
     {
         _savers.Remove(serial);
+        _resting[serial] = why;
         _next[serial] = now + RestMs;
     }
 
@@ -518,6 +523,7 @@ public static class MarketShopHouses
     {
         _savers.Remove(serial);
         _next.Remove(serial);
+        _resting.Remove(serial);
     }
 
     // ---- What staff see ------------------------------------------------------------------
@@ -526,7 +532,9 @@ public static class MarketShopHouses
     {
         if (!_savers.TryGetValue(brain.Profile.Serial, out var s))
         {
-            return null;
+            return _resting.TryGetValue(brain.Profile.Serial, out var why) && _next.TryGetValue(brain.Profile.Serial, out var next)
+                ? $"Not looking for a shop house: {why}. Tries again in about {Math.Max(1, (next - Core.TickCount) / 60000)} min"
+                : null;
         }
 
         var gold = brain.Body is { } bot ? GoldOf(bot) : 0;
@@ -576,6 +584,14 @@ public static class MarketShopHouses
             lines.Add($"{s.Brain.Profile.Name} ({s.Brain.Profile.Speciality ?? s.Brain.Profile.Job}, {s.Map}): {WatchLine(s.Brain)}");
         }
 
+        foreach (var profile in BotManager.AllBotProfiles)
+        {
+            if (_resting.TryGetValue(profile.Serial, out var why))
+            {
+                lines.Add($"{profile.Name} ({profile.Speciality ?? profile.Job}, {profile.HomeMap}): gave up for {RestMs / 3600000} hours: {why}");
+            }
+        }
+
         return lines;
     }
 
@@ -607,6 +623,7 @@ public static class MarketShopHouses
     {
         _savers.Clear();
         _next.Clear();
+        _resting.Clear();
         _houses.Clear();
         _noPlot.Clear();
         Bought = 0;

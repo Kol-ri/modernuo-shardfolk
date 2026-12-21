@@ -305,17 +305,28 @@ public static class BotWaypoints
     // A plot no ready builder is near enough to may wait for good: the list says so.
     internal static string FreeState(Waypoint wp, List<(uint Bot, Map Map, Point3D At)> ready)
     {
+        var nearest = 0u;
+        var tiles = int.MaxValue;
+
         foreach (var (bot, map, at) in ready)
         {
-            if (wp.AppliesTo(map) && InReach(BotEconomy.Distance(at, wp.Location), BotConfig.BuildSiteMaxTiles) &&
-                !_buildClaims.ContainsKey(bot) && !IsUnreached(bot, wp))
+            var dist = BotEconomy.Distance(at, wp.Location);
+
+            if (dist < tiles && wp.AppliesTo(map) && !_buildClaims.ContainsKey(bot) && !IsUnreached(bot, wp))
             {
-                return " - free";
+                nearest = bot;
+                tiles = dist;
             }
         }
 
-        var within = BotConfig.BuildSiteMaxTiles > 0 ? $" within {BotConfig.BuildSiteMaxTiles} tiles" : "";
-        return $" - free, waiting: no builder with a deed{within}";
+        if (tiles == int.MaxValue)
+        {
+            return " - free, waiting: no free builder with a deed on this facet";
+        }
+
+        return InReach(tiles, BotConfig.BuildSiteMaxTiles)
+            ? " - free"
+            : $" - free, waiting: the nearest builder with a deed, {World.FindMobile((Serial)nearest)?.Name ?? "a builder"}, is {tiles} tiles away (limit {BotConfig.BuildSiteMaxTiles})";
     }
 
     /// <summary>True if a waypoint of any kind is within <paramref name="range"/> tiles of <paramref name="p"/> on this facet.</summary>

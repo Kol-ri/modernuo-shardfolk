@@ -69,7 +69,12 @@ public static class BotJobs
         // A full pack first: no gathering, working or shopping until the surplus is gone.
         if (PackFull(bot))
         {
-            PlanFullPack(brain, bot, plan);
+            // A builder's pack is full of the gold for its deed, and building needs no room in it.
+            if (!profile.Job.Equals("builder", StringComparison.OrdinalIgnoreCase) || !PlanHouse(brain, bot, plan))
+            {
+                PlanFullPack(brain, bot, plan);
+            }
+
             return;
         }
 
@@ -200,7 +205,7 @@ public static class BotJobs
 
         var surplus = SurplusOf(brain, bot);
         var hasGoods = surplus != null && CountOf(bot, surplus) > 0;
-        var keepGold = brain.Profile.GoldReserve * 2;
+        var keepGold = Math.Min(brain.Profile.GoldReserve * 2, GoldForHalfAFullPack(bot));
         var extraGold = BotEconomy.PackGold(bot) > keepGold;
 
         if (hasGoods && (job == "crafter"
@@ -220,6 +225,16 @@ public static class BotJobs
         BotStats.Add(BotStat.PackFullIdle);
         WarnOnce(brain, "pack full and nothing to sell or bank (or nowhere to) - not working");
         PlanSocialite(brain, bot, plan);
+    }
+
+    // The gold that weighs half of what makes a pack full. A rich bot's reserve alone can weigh more
+    // than a full pack: kept whole, it would leave the bot full, and idle, for good.
+    private static int GoldForHalfAFullPack(PlayerMobile bot)
+    {
+        var coin = bot.Backpack.FindItemByType<Gold>()?.Weight ?? 0;
+        var stones = bot.Backpack.MaxWeight * BotConfig.PackFullPercent / 200;
+
+        return coin <= 0 || stones <= 0 ? int.MaxValue : (int)Math.Min(int.MaxValue, stones / coin);
     }
 
     /// <summary>
@@ -1397,10 +1412,18 @@ public static class BotJobs
 
     private static void PlanBuilder(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
+        if (!PlanHouse(brain, bot, plan))
+        {
+            PlanSocialite(brain, bot, plan);
+        }
+    }
+
+    /// <summary>A builder's next step to a house of its own. False (nothing planned): it has one, or cannot get on with it now.</summary>
+    private static bool PlanHouse(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    {
         if (Multis.BaseHouse.HasHouse(bot))
         {
-            PlanSocialite(brain, bot, plan); // Already housed: just live here.
-            return;
+            return false;
         }
 
         // 1. No deed yet: pay for one once there is enough money.
@@ -1411,28 +1434,24 @@ public static class BotJobs
         {
             if (total < BotConfig.HouseDeedCost)
             {
-                PlanSocialite(brain, bot, plan);
-                return;
+                return false;
             }
 
             plan.Enqueue(BotStep.Do("buying a house deed", b => BotEconomy.TryBuyHouseDeed(b, BotConfig.HouseDeedCost)));
-
-            return;
+            return true;
         }
 
         // A walk to a goal the bot just gave up on is refused at once: no trip, so it must not count as one.
         if (BotWaypoints.ClaimedBuildSite(bot.Serial.Value) is { } claimed && brain.IsGoalBlocked(bot.Map, claimed))
         {
-            PlanSocialite(brain, bot, plan);
-            return;
+            return false;
         }
 
         // 2. Have a deed: go and place it on a reserved plot.
         if (!BotManager.TryReserveBuildSite(bot, out var site))
         {
             WarnOnce(brain, "no free build site near enough (buildSiteMaxTiles) - use [BotAddWaypoint BuildSite <label>");
-            PlanSocialite(brain, bot, plan);
-            return;
+            return false;
         }
 
         plan.Enqueue(BotStep.WalkTo("going to look at a plot of land", bot.Map, site, 2));
@@ -1452,6 +1471,7 @@ public static class BotJobs
                 BotWaypoints.ReleaseBuildSite(b.Serial.Value);
             }
         }));
+        return true;
     }
 
     // =================================================================================

@@ -46,10 +46,11 @@ in; see [How a bot gets its shop house](../Shardfolk.Market/README.md#how-a-bot-
 A builder with a house deed needs a plot: stand where you would click with the deed and use
 `[BotAddWaypoint BuildSite "Plot 1"`. The plot is for the facet you are on.
 
-- It goes to the nearest builder on that facet with a deed, no house and nothing else to do. If
+- A builder buys its deed by itself as soon as it has `houseDeedCost`, plot or no plot.
+- The plot goes to the nearest builder on that facet with a deed, no house and nothing else to do. If
   that one does not take it within 3 minutes, any builder within `buildSiteMaxTiles` (1,000) tiles
-  may. With no such builder the plot waits, and `[BotListWaypoints` says so: put plots near towns
-  where builders live, or raise the setting.
+  may. With no such builder the plot waits, and `[BotListWaypoints` says who is nearest and how
+  far: put plots near towns where builders live, or raise the setting.
 - The builder walks there: about 6 minutes per 1,000 tiles (`farTravelMsPerTile`), and only while
   bots run, so not while `pauseWhenEmpty` has them paused. The log has a line when it sets out,
   with the distance and the minutes, and one when the house stands. `[BotListWaypoints` shows
@@ -89,7 +90,9 @@ trip and unloads like a player would. A miner, smith or tinker carrying ore firs
 forge (ore is heavy, ingots light). Otherwise it walks to an NPC vendor and sells its job's
 surplus (ore and ingots for a miner, its own goods for a crafter, gems for adventurers and
 mages, weapons and armor for a merchant), then banks the takings. If no vendor will buy, it
-walks to a banker and deposits the surplus and any gold above twice its reserve. With nothing
+walks to a banker and deposits the surplus and any gold above twice its reserve, or above what
+weighs half of a full pack if that is less (gold has weight). A builder's gold for its deed fills
+its pack: it buys the deed and builds all the same. With nothing
 to unload, or nowhere to take it, it hangs out instead of working, and its job's warning is
 logged once.
 
