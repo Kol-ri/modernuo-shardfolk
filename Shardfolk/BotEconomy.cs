@@ -104,11 +104,12 @@ public static class BotEconomy
         var price = chosen.Price;
 
         var gold = (long)PackGold(bot) + Banker.GetBalance(bot);
+        var keeps = Keeps(bot, profile.GoldReserve / 4);
 
-        if (gold < price || gold - price < profile.GoldReserve / 4)
+        if (gold < price || gold - price < keeps)
         {
             // Can't afford it, or it would leave the bot broke.
-            NoteShopping(bot, vendor, $"can't afford {chosen.Item.GetType().Name} at {price} gp (has {gold} gp, keeps {profile.GoldReserve / 4} gp)");
+            NoteShopping(bot, vendor, $"can't afford {chosen.Item.GetType().Name} at {price} gp (has {gold} gp, keeps {keeps} gp)");
             return false;
         }
 
@@ -402,9 +403,38 @@ public static class BotEconomy
         }
 
         BotStats.Add(BotStat.GoldDeeds, cost);
-        GiveItem(bot, new SmallBrickHouseDeed());
+
+        // Whatever the pack weighs: a deed put in the bank instead would not be found, and the bot
+        // would buy another.
+        bot.Backpack.DropItem(NewSmallHouseDeed(bot.Serial.Value));
         return true;
     }
+
+    /// <summary>How many kinds of house <see cref="NewSmallHouseDeed"/> picks from.</summary>
+    internal const int SmallHouseKinds = 8;
+
+    /// <summary>
+    /// A new deed for the bot's kind of small (7x7) house: always the same for a serial, so the plot it
+    /// looks for and the house it then places match.
+    /// </summary>
+    internal static HouseDeed NewSmallHouseDeed(uint serial) =>
+        SmallHouseDeed((int)(BotOutfitBuilder.Roll(BotOutfitBuilder.SeedOf(serial), HouseKindSalt) % SmallHouseKinds));
+
+    // Its own roll, not one an outfit choice uses.
+    private const int HouseKindSalt = 90;
+
+    internal static HouseDeed SmallHouseDeed(int kind) =>
+        kind switch
+        {
+            0 => new StonePlasterHouseDeed(),
+            1 => new FieldStoneHouseDeed(),
+            2 => new SmallBrickHouseDeed(),
+            3 => new WoodHouseDeed(),
+            4 => new WoodPlasterHouseDeed(),
+            5 => new ThatchedRoofCottageDeed(),
+            6 => new StoneWorkshopDeed(),
+            _ => new MarbleWorkshopDeed()
+        };
 
     // ---- 2. NPC VENDORS ---------------------------------------------------------------
     //
@@ -435,6 +465,12 @@ public static class BotEconomy
     public static int Distance(Point3D a, Point3D b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
 
     public static int PackGold(PlayerMobile bot) => bot.Backpack?.GetAmount(typeof(Gold)) ?? 0;
+
+    /// <summary>
+    /// The gold a bot keeps back when buying something it can do without: <paramref name="reserve"/>, or
+    /// what an add-on has it saving for (<see cref="BotAddons.SavingFor"/>) if that is more.
+    /// </summary>
+    internal static int Keeps(PlayerMobile bot, int reserve) => Math.Max(reserve, BotAddons.SavingFor(BotManager.GetBrain(bot)));
 
     /// <summary>Applies BotConfig.GoldPayoutPercent. Use for every gold payout to a bot.</summary>
     public static int Scale(int gold) => (int)(gold * (long)BotConfig.GoldPayoutPercent / 100);
@@ -1095,10 +1131,36 @@ public static class BotEconomy
     // 'site' is the spot the player would have clicked on (the house centre is computed
     // from the deed's offset). Pre-scan good plots yourself and keep them in a list; the
     // BotManager.BuildSites list is where to put them.
-    public static bool TryPlaceHouse(PlayerMobile bot, Point3D site)
-    {
-        var deed = bot.Backpack?.FindItemByType<HouseDeed>();
+    public static bool TryPlaceHouse(PlayerMobile bot, Point3D site) =>
+        TryPlaceHouse(bot, bot.Backpack?.FindItemByType<HouseDeed>(), site);
 
+    /// <summary>
+    /// Pays <paramref name="cost"/> for <paramref name="deed"/> (a new one, not yet anywhere) and places its
+    /// house at <paramref name="site"/>. All or nothing: false leaves the bot its gold and deletes the deed.
+    /// </summary>
+    public static bool TryBuyAndPlaceHouse(PlayerMobile bot, HouseDeed deed, Point3D site, int cost)
+    {
+        if (bot.Backpack == null || BaseHouse.HasHouse(bot) || !TryPay(bot, cost))
+        {
+            deed.Delete();
+            return false;
+        }
+
+        bot.Backpack.DropItem(deed);
+
+        if (!TryPlaceHouse(bot, deed, site))
+        {
+            deed.Delete();
+            Refund(bot, cost);
+            return false;
+        }
+
+        BotStats.Add(BotStat.GoldDeeds, cost);
+        return true;
+    }
+
+    private static bool TryPlaceHouse(PlayerMobile bot, HouseDeed deed, Point3D site)
+    {
         // Bots have no account, so HasAccountHouse is always false for them; check the
         // character itself so one bot can't place a house every cycle.
         if (deed == null || BaseHouse.HasHouse(bot))

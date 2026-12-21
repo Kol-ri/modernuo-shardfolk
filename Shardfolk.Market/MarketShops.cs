@@ -111,6 +111,19 @@ public static class MarketShops
         }
     }
 
+    internal static bool HasShop(uint bot) => _shops.ContainsKey(bot);
+
+    /// <summary>The bot stands at the house it just bought: its shop opens now, or, if it cannot yet, at one of its next thinks.</summary>
+    internal static void OpenNow(BotBrain brain, PlayerMobile bot)
+    {
+        _nextTend.Remove(bot.Serial);
+
+        if (Tend(brain, bot) != null)
+        {
+            _nextTend[bot.Serial] = Core.TickCount + TendEveryMs + Utility.Random(TendEveryMs / 2);
+        }
+    }
+
     private static BaseHouse HouseOf(PlayerMobile bot)
     {
         foreach (var house in BaseHouse.GetHouses(bot))
@@ -527,9 +540,6 @@ public static class MarketShops
         return count;
     }
 
-    // How far from a bot's home the dev setup looks for a house spot.
-    private const int DevSiteRange = 120;
-
     // Goods of its own make the dev setup gives a crafter that has none.
     private const int DevStockCount = 6;
 
@@ -567,7 +577,7 @@ public static class MarketShops
 
             if (house == null)
             {
-                return $"No house spot found within {DevSiteRange} tiles of {near} on {bot.Map} for {name}.";
+                return $"No house spot found within {ShopPlotSearch.Range} tiles of {near} on {bot.Map} for {name}.";
             }
 
             placed = true;
@@ -624,39 +634,19 @@ public static class MarketShops
         return null;
     }
 
-    // Rings of candidate spots out from near, every 4 tiles: the first the placement rules allow.
+    // The first plot near that the placement rules allow, free of charge.
     private static BaseHouse DevPlaceHouse(PlayerMobile bot, Point3D near)
     {
-        var map = bot.Map;
-        var deed = new Multis.Deeds.SmallBrickHouseDeed();
-        bot.Backpack.DropItem(deed);
+        var search = new ShopPlotSearch(bot.Map, near);
 
-        for (var r = 8; r <= DevSiteRange; r += 4)
+        while (!search.Done)
         {
-            for (var dx = -r; dx <= r; dx += 4)
+            if (search.Next(bot, int.MaxValue, out var site) && BotEconomy.TryBuyAndPlaceHouse(bot, ShopHouse.Small.NewDeed(bot.Serial.Value), site, 0))
             {
-                for (var dy = -r; dy <= r; dy += 4)
-                {
-                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r)
-                    {
-                        continue;
-                    }
-
-                    var x = near.X + dx;
-                    var y = near.Y + dy;
-                    var site = new Point3D(x, y, map.GetAverageZ(x, y));
-                    var center = new Point3D(site.X - deed.Offset.X, site.Y - deed.Offset.Y, site.Z - deed.Offset.Z);
-
-                    if (HousePlacement.Check(bot, deed.MultiID, center, out _, deed.HouseDirection) == HousePlacementResult.Valid &&
-                        BotEconomy.TryPlaceHouse(bot, site))
-                    {
-                        return AnyHouseOf(bot);
-                    }
-                }
+                return AnyHouseOf(bot);
             }
         }
 
-        deed.Delete();
         return null;
     }
 
@@ -731,7 +721,8 @@ public static class MarketShops
             var listings = CountListings(vendor);
 
             lines.Add(
-                $"{bot?.Name ?? $"bot {botSerial}"}: \"{vendor.ShopName}\" at {vendor.Location} on {vendor.Map}, {listings} listed, " +
+                $"{bot?.Name ?? $"bot {botSerial}"}: \"{vendor.ShopName}\" in a {(BaseHouse.FindHouseAt(vendor) is { } house ? ShopHouse.NameOf(house) : "house")} " +
+                $"at {vendor.Location} on {vendor.Map}, {listings} listed, " +
                 $"vendor holds {vendor.HoldGold} gp, charges {Charge(vendor)} gp a day; bot's bank {(bot != null ? Banker.GetBalance(bot) : 0)} gp"
             );
         }

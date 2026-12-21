@@ -23,7 +23,7 @@
 //  It needs a populated world (NPC vendors spawned). It never adds a duplicate close to
 //  an existing waypoint of the same kind, so it is safe to run again after you add towns,
 //  and it leaves your hand-made waypoints alone. BuildSite plots are NOT automatic: where
-//  houses go is your call ([BotAddWaypoint BuildSite <label> this).
+//  houses go is your call ([BotAddWaypoint BuildSite <label>).
 //
 //  Run it once, check the result with [BotListWaypoints, and remove any you dislike with
 //  [BotRemoveWaypoint. It scans every mobile once, so expect a brief pause on a big shard.

@@ -512,6 +512,10 @@ public static class BotConfig
     /// <summary>shardfolk.houseDeedCost: what a builder pays for a house deed.</summary>
     public static readonly int HouseDeedCost = Int("houseDeedCost", 45000);
 
+    /// <summary>shardfolk.buildSiteMaxTiles: a builder takes no BuildSite plot farther away than this;
+    /// the plot waits for a nearer builder. 0 = any distance.</summary>
+    public static readonly int BuildSiteMaxTiles = Math.Max(0, Int("buildSiteMaxTiles", 1000));
+
     // ---- Buying from player vendors -----------------------------------------------
     /// <summary>shardfolk.vendorPriceMultiplier: a bot skips a player-vendor listing that costs
     /// more than this many times what an NPC shop charges for the same item (times its amount).</summary>

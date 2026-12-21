@@ -724,11 +724,12 @@ public static class MarketTrade
         typeof(BaseArmor).IsAssignableFrom(type) ? (int)ArmorQuality.Regular :
         typeof(BaseClothing).IsAssignableFrom(type) ? (int)ClothingQuality.Regular : -1;
 
-    // Same rule as player-vendor buying: pack and bank, keeping a quarter of the reserve.
+    // Same rule as player-vendor buying: pack and bank, keeping a quarter of the reserve, or what it
+    // is saving for its shop house.
     private static bool Affordable(BotBrain brain, PlayerMobile bot, long price)
     {
         var gold = (long)BotEconomy.PackGold(bot) + Banker.GetBalance(bot);
-        return gold >= price && gold - price >= brain.Profile.GoldReserve / 4;
+        return gold >= price && gold - price >= Math.Max(brain.Profile.GoldReserve / 4, MarketShopHouses.SavingFor(brain));
     }
 
     /// <summary>

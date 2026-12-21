@@ -1049,7 +1049,7 @@ public static class BotOutfits
     }
 
     private static bool CanPay(PlayerMobile bot, BotProfile p, int price) =>
-        price > 0 && (long)BotEconomy.PackGold(bot) + Banker.GetBalance(bot) - price >= p.GoldReserve;
+        price > 0 && (long)BotEconomy.PackGold(bot) + Banker.GetBalance(bot) - price >= BotEconomy.Keeps(bot, p.GoldReserve);
 
     /// <summary>
     /// From BotJobs at each new plan (and [BotOutfit name shopnow, <paramref name="staff"/>, which
@@ -1079,7 +1079,7 @@ public static class BotOutfits
         {
             BotStats.Add(BotStat.OutfitTooPoor);
             brain.OutfitRetryAt = Core.TickCount + UpgradeRetryMs;
-            brain.OutfitWaitReason = $"too poor: a {choice.Type} costs {choice.Price} gold at {choice.Vendor.Name} and it keeps {p.GoldReserve}";
+            brain.OutfitWaitReason = $"too poor: a {choice.Type} costs {choice.Price} gold at {choice.Vendor.Name} and it keeps {BotEconomy.Keeps(bot, p.GoldReserve)}";
             return false;
         }
 
@@ -1102,7 +1102,7 @@ public static class BotOutfits
             return false;
         }
 
-        var item = BotEconomy.BuyOneFromNpcVendor(bot, vendor, type, p.GoldReserve, out var price);
+        var item = BotEconomy.BuyOneFromNpcVendor(bot, vendor, type, BotEconomy.Keeps(bot, p.GoldReserve), out var price);
 
         if (item == null)
         {
@@ -1151,7 +1151,7 @@ public static class BotOutfits
 
         var pack = BotEconomy.PackGold(bot);
         var bank = Banker.GetBalance(bot);
-        BotReply.Send(m, $"Gold: {pack} in the pack + {bank} in the bank; it keeps {p.GoldReserve}.");
+        BotReply.Send(m, $"Gold: {pack} in the pack + {bank} in the bank; it keeps {BotEconomy.Keeps(bot, p.GoldReserve)}.");
 
         // What its next plan would bring the list to (a level, weapon skill or Str change).
         Refresh(bot, p, brain);
@@ -1250,7 +1250,7 @@ public static class BotOutfits
 
         if (!CanPay(bot, p, choice.Price))
         {
-            return $"Will not shop: too poor for a {choice.Type} ({choice.Price} gold at {choice.Vendor.Name}) above its reserve of {p.GoldReserve}.";
+            return $"Will not shop: too poor for a {choice.Type} ({choice.Price} gold at {choice.Vendor.Name}) above the {BotEconomy.Keeps(bot, p.GoldReserve)} it keeps.";
         }
 
         var when = brain.StepsLeft == 0 ? "at its next think" : $"when its current plan ends ({brain.Activity}, {brain.StepsLeft} steps left)";

@@ -171,6 +171,52 @@ and the gold on the vendor. `[BotMarket shops` lists every bot shop.
 
 A deleted bot's shop is removed with its stock and takings.
 
+### How a bot gets its shop house
+
+A crafter or merchant with no house, and with goods to sell, saves up for one:
+
+- **Price**: `shopHouseCost`. It goes for a plot once it has that, plus the 180 gp for wages and
+  its own gold reserve (a quarter of its starting gold).
+- **Saving**: until then it buys no outfit pieces, nothing from player vendors or players, and no
+  materials just to practise. It still buys what it needs for work that pays.
+- **Who saves**: on each facet at most as many bots as there are free shop slots (`shopsPerFacet`
+  less the crafters and merchants with a house there), the richest first. One that gains nothing
+  in 2 hours of running (time paused by `pauseWhenEmpty` does not count), or has the gold but
+  nothing to sell, gives its place to another and may try again 6 hours later. So does one with no
+  plot near its home (a small island may have none). `[BotWatch` and `[BotMarket shops` say why.
+- **Plot**: the nearest within 120 tiles of its home that ModernUO's placement rules allow, on the
+  road network, and more than 10 tiles from any waypoint (more for a bigger house). No
+  `BuildSite` waypoint is needed. It walks there, pays and places the house. The gold is taken
+  only if the house stands. The shop opens at once.
+- **Size**: once it has enough for a small house, the bot settles on that or holds out for a bigger
+  one. The price follows ModernUO's deed prices, with `shopHouseCost` for a small house:
+
+  | House | Times `shopHouseCost` | At the default |
+  |---|---|---|
+  | small (7x7) | 1 | 10,000 |
+  | small tower (8x7) | 2.02 | 20,205 |
+  | two-story villa (11x11) | 3.12 | 31,164 |
+  | two-story house (14x14) | 4.39 | 43,926 |
+
+  It considers a bigger one only with at least half its price in hand, and goes for it the more
+  often the more it has: about 1 in 5 with half, 3 in 4 with all of it. With no plot for it near
+  home, or no gain in 2 hours, it takes a small one after all. A bot that holds out opens its shop
+  later.
+- **Kind of house**: each bot has its own, always the same. Small: stone and plaster, fieldstone,
+  small brick, wood, wood and plaster, thatched roof, stone workshop or marble workshop.
+  Two-story: wood or stone and plaster.
+- The house never decays and gets a name ([Bot houses](../docs/install.md#bot-houses)).
+
+Keep shop houses off a facet with `shopHouseFacets`; what already stands there stays. Merchants
+get goods only from players (`wts`, player vendors: bot shops ask more than bots pay), so few of them
+will save. How long the first shop takes depends on what the crafters earn: with the default price
+and 1,000 bots, about 8 to 10 hours with bots running, for a well-placed tinker or bowyer.
+
+The log has a line for each house bought (`bought a shop house for N gp at ...`), and at most
+one an hour per facet when a bot finds no plot (`no plot for a shop house within 120 tiles of ...`).
+`[BotMarket shops` shows the slots used, houses with no shop yet and who is saving; `[BotWatch`
+shows one bot's progress.
+
 ## Settings (`shardfolk.market.*`)
 
 | Key | Default | Meaning |
@@ -180,8 +226,10 @@ A deleted bot's shop is removed with its stock and takings.
 | `spreadPercent` | `10` | Bots buy this much (1-45 %) below the reference price and sell this much above it. Prices stay strictly inside the NPC bounds either way. |
 | `tradeWithPlayers` | `true` | `wts`/`wtb` offers and secure trades with bots, and bots' own offers. |
 | `tradeGoldPerHour` | `5000` | The most gold one bot, and one player, moves in trades between players and bots in an hour. `0` = no limit. |
-| `botShops` | `true` | Crafters and merchants with a house keep a player vendor. |
-| `shopsPerFacet` | `20` | The most bot shops on one facet. |
+| `botShops` | `true` | Crafters and merchants buy a shop house and keep a player vendor in it. Off: no new houses, and existing shops are not tended. |
+| `shopsPerFacet` | `20` | The most bot shops on one facet, shop houses with no shop yet included. |
+| `shopHouseCost` | `10000` | What a crafter or merchant pays for a small shop house (0-1,000,000); bigger ones cost 2 to 4.4 times this (see [How a bot gets its shop house](#how-a-bot-gets-its-shop-house)). Builders pay `shardfolk.houseDeedCost`. |
+| `shopHouseFacets` | (empty) | Facets bots buy shop houses on, comma-separated, e.g. `"Trammel,Malas"`. Empty = every facet bots live on; `none` = nowhere. A name that is not a facet is logged at start-up and ignored. Existing houses and shops are not affected. |
 | `llmWaitSeconds` | `4` | With the LLM on, how long a bot waits for it to phrase an offer, thanks or refusal before saying the plain line (0-20; 0 = always the plain line). All LLM slots busy: the plain line at once. |
 | `holdGoodsMinutes` | `8` | Goods a bot has offered to a player (a wtb offer, a price answer) or named in an answer to "what's for sale" stay in its backpack this long, renewed by each new offer: its NPC sell trips and its shop leave them alone (0-60; 0 = off). `[BotWatch` shows what it keeps. |
 | `log` | `false` | Log every market line a bot says with its source (`llm`, or `canned` and why) and the LLM's text when not used. `[BotMarket log on\|off` switches it until restart. |
@@ -196,9 +244,9 @@ Out-of-range values are clamped. All are read at start-up.
 | `[BotMarket <item> [amount]` | GameMaster | Any traded item type, with or without trades: what NPC shops pay and charge, the market reference and the last 7 days' trades (or "no trades"), then what bots pay and ask for a lot of that amount, the lowest ask a generous bot makes (with `Shardfolk.Mind`), and what NPCs would pay for the lot (or why it is not traded). |
 | `[BotMarket test <bot name>` | GameMaster | A sample offer from that bot (something it needs, else its own goods): the canned line, the LLM's line with how long it took (no time limit here), and which a real offer would use and why. Nothing is offered. |
 | `[BotMarket log [on\|off]` | GameMaster | Shows, or switches until restart, the market line log (`shardfolk.market.log`). |
-| `[BotMarket shops` | GameMaster | Every bot shop: where its vendor is, listings, the gold on the vendor and its daily charge, and the bot's bank. |
-| `[BotMarket shop <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: gives a crafter bot a shop now. A small brick house on the first spot near its home the normal placement rules allow (if it has none), a few goods of its own craft (if it has none), enough bank gold for the 180 gp a new shop needs, then it is moved into its house and tends at once. |
+| `[BotMarket shops` | GameMaster | Every bot shop: what kind of house it is in, where its vendor is, listings, the gold on the vendor and its daily charge, and the bot's bank. Then the shop houses per facet, those with no shop in them yet, and each bot saving for one with its gold so far. |
+| `[BotMarket shop <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: gives a crafter bot a shop now. Its kind of 7x7 house on the first spot near its home the normal placement rules allow (if it has none), a few goods of its own craft (if it has none), enough bank gold for the 180 gp a new shop needs, then it is moved into its house and tends at once. |
 | `[BotMarket tend <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: moves the bot into its house and tends its shop now (wages, takings, stock), and shows what it did. |
 | `[BotMarket tend <bot name> payday` | GameMaster, `shardfolk.devCommands` | Testing: one pay day of the bot's vendor, now, through ModernUO's own pay code; run it again for the next day. It shows the outcome: paid (and what the vendor still holds), or quit unpaid, with what came back to the bot from the moving crate and whether anything new lies on the floor. |
 
-`[BotStats` gets a Market line: trades and gold since start-up, cancelled and open trades, bot shops.
+`[BotStats` gets a Market line: trades and gold since start-up, cancelled and open trades, bot shops, shop houses bought since start-up and bots saving for one.

@@ -43,7 +43,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `fixBotNames` | `true` | At start-up, renames bots whose name has a digit, has a job or trade as last name, fails ModernUO's player-name check (over 16 characters with the space, a filtered word), is a real player character's, or repeats another bot's (the lowest serial keeps it). See [Bot names](jobs.md#bot-names). Off: names are left as they are. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see [Job stats](jobs.md#job-stats)) up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
-| `packFullPercent` | `85` | A bot whose backpack holds this share of its item or weight limit stops gathering, working and shopping: it sells its job's surplus (crafters keep their ingots, mages their reagents) and banks the takings, or carries the surplus and gold above twice its reserve to a banker; with nothing to unload it hangs out. See [Full packs](jobs.md#full-packs). |
+| `packFullPercent` | `85` | A bot whose backpack holds this share of its item or weight limit stops gathering, working and shopping: it sells its job's surplus (crafters keep their ingots, mages their reagents) and banks the takings, or carries the surplus and gold above twice its reserve (or above half a full pack's weight, if less) to a banker; with nothing to unload it hangs out. See [Full packs](jobs.md#full-packs). |
 | `maxWorkDistance` | `800` | How far from home a waypoint may be. |
 | `pickFromAllWaypoints` | `Mine` | Waypoint kinds picked from every waypoint in range, not the 3 nearest. |
 | `waypointSpreadTiles` | `40` | Other kinds pick among the 3 nearest waypoints, but only those at most this many tiles farther than the nearest, so a town with one hangout or forge doesn't send its bots to the next town. |
@@ -62,7 +62,8 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `ingotsToSell` | `30` | A miner sells once it holds this many. |
 | `shopRange` | `2` | How close a bot must be to a player vendor to buy. |
 | `vendorSearchRange` | `80` | How far from home to look for vendors, bankers and player shops. |
-| `houseDeedCost` | `45000` | What a builder pays for a house deed. |
+| `houseDeedCost` | `45000` | What a builder pays for a house deed. Shop houses have their own price, `shardfolk.market.shopHouseCost` ([Shardfolk.Market](../Shardfolk.Market/README.md#settings-shardfolkmarket)). |
+| `buildSiteMaxTiles` | `1000` | A builder takes no `BuildSite` plot farther away than this (1,000 tiles is about 6 minutes' walk); the plot waits for a nearer builder. `0` = any distance. See [Build sites](jobs.md#build-sites). |
 | `vendorPriceMultiplier` | `3` | Bots skip a player-vendor listing that costs more than this many times what an NPC shop charges for the same item (times its amount), and never pay that NPC price or more (at most the NPC price less 1 gp), so values of 1 and above all mean "below the NPC price". NPC prices come from the shard's own shop lists. |
 | `vendorFlatPriceCap` | `500` | The most a bot pays for one player-vendor listing of an item that no NPC shop sells. |
 | `vendorSpendPerHour` | `2000` | The most gold one bot spends at player vendors in an hour; a listing over it is never bought. `0` = no limit. |
@@ -179,7 +180,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `walkBlockMinutes` | `10` | A goal a bot still could not reach after sidestepping, that stayed watched too long, or that was too crowded with other mobiles to stand within 3 tiles of its range at the end of a fast trip, is skipped by that bot for this long. |
 | `walkLog` | `false` | Logs one line per walk event, with the step it belongs to (see [Walking and travel](walking.md) for the lines). For diagnosing pathing. |
 | `vendorLog` | `false` | Logs what a bot decided at each player vendor it browses: what it bought, or why nothing (out of reach, not on its want list, over its price cap with the cap, listed under a minute ago, too little gold above a quarter of its reserve, pack full). `[BotWatch` shows the same lines. |
-| `openDoors` | `true` | Bots open closed doors in their way, by player rules: never a locked door, and a house door only in a house the bot owns or co-owns. Off = doors are walls to bots (and count as walls in the walk-away test). See [Walking and travel](walking.md). |
+| `openDoors` | `true` | Bots open closed doors in their way, by player rules: never a locked door, and a house door only in a house the bot owns or co-owns or a public one it may enter. Off = doors are walls to bots (and count as walls in the walk-away test). See [Walking and travel](walking.md). |
 | `roadGraph` | `true` | A bot a player sees, walking farther than `walkLegTiles`, follows a route over the facet's road graph. Off, or with no graph file for the facet, bots walk with legs alone. See [Road graph](walking.md#road-graph). |
 | `roadGridTiles` | `16` | One graph node per this many tiles. A file built with another value is not loaded: run `[BotRoads build` after changing it. |
 | `roadCostFactor` | `0.6` | What a step on a road land tile costs in a route, against 1 for any other step. Baked into the file: rebuild after changing it. |

@@ -35,8 +35,31 @@ existing bots keep theirs. `[BotCreate "First Last" <job>` picks one.
 | merchant | 15 | Item ID 60, Arms Lore 55 | Browses player vendors and buys what it wants; sells leftovers to NPCs |
 | miner | 10 | Mining 75, Lumberjacking 50 | Mines ore, smelts it at a forge, sells the ingots |
 | mage | 10 | Magery 75, Eval Int 70, Meditation 65, Resisting Spells 50, Wrestling 40 | Hunts like an adventurer but casts, uses up reagents, and restocks them (`mageReagentsWanted` of each) at an NPC shop that sells them |
-| builder | 5 | Carpentry 65 | Saves up for a house deed and places it at a build site |
+| builder | 5 | Carpentry 65 | Saves up for a house deed and places it at a build site (a `BuildSite` waypoint, which is used up once the house stands) |
 | socialite | 3 | Musicianship 50, Peacemaking 40 | Hangs around town and window-shops; every job does this when it has nothing to do |
+
+With `Shardfolk.Market`, crafters and merchants also save for a house of their own to keep a shop
+in; see [How a bot gets its shop house](../Shardfolk.Market/README.md#how-a-bot-gets-its-shop-house).
+
+## Build sites
+
+A builder with a house deed needs a plot: stand where you would click with the deed and use
+`[BotAddWaypoint BuildSite "Plot 1"`. The plot is for the facet you are on.
+
+- A builder buys its deed by itself as soon as it has `houseDeedCost`, plot or no plot.
+- The plot goes to the nearest builder on that facet with a deed, no house and nothing else to do. If
+  that one does not take it within 3 minutes, any builder within `buildSiteMaxTiles` (1,000) tiles
+  may. With no such builder the plot waits, and `[BotListWaypoints` says who is nearest and how
+  far: put plots near towns where builders live, or raise the setting.
+- The builder walks there: about 6 minutes per 1,000 tiles (`farTravelMsPerTile`), and only while
+  bots run, so not while `pauseWhenEmpty` has them paused. The log has a line when it sets out,
+  with the distance and the minutes, and one when the house stands. `[BotListWaypoints` shows
+  whether a plot is free, waits for a builder near enough, has one on the way, or was refused.
+- A builder that fails to reach its plot three times leaves it to the others for half an hour.
+- Once the house stands the plot is removed from the list. One where no house may stand stays, but
+  is skipped until a restart, with a warning in the log.
+- Each bot has its own kind of 7x7 house, always the same (small stone, brick, wood, plaster and
+  thatched houses, stone and marble workshops), so leave room for 7x7 tiles and the steps.
 
 ## Job stats
 
@@ -67,7 +90,9 @@ trip and unloads like a player would. A miner, smith or tinker carrying ore firs
 forge (ore is heavy, ingots light). Otherwise it walks to an NPC vendor and sells its job's
 surplus (ore and ingots for a miner, its own goods for a crafter, gems for adventurers and
 mages, weapons and armor for a merchant), then banks the takings. If no vendor will buy, it
-walks to a banker and deposits the surplus and any gold above twice its reserve. With nothing
+walks to a banker and deposits the surplus and any gold above twice its reserve, or above what
+weighs half of a full pack if that is less (gold has weight). A builder's gold for its deed fills
+its pack: it buys the deed and builds all the same. With nothing
 to unload, or nowhere to take it, it hangs out instead of working, and its job's warning is
 logged once.
 

@@ -126,6 +126,13 @@ public interface IBotAddon
     bool HoldsItem(BotBrain brain, Item item) => false;
 
     /// <summary>
+    /// Game loop: the gold (pack and bank) the bot must have left after buying something it can do
+    /// without (outfit pieces, player vendors, practice materials), or 0. Materials and tools for paying
+    /// work ignore it: they are what earns the gold.
+    /// </summary>
+    int SavingFor(BotBrain brain) => 0;
+
+    /// <summary>
     /// Game loop, before an LLM chat reply to <paramref name="speaker"/> is said (after the core's own
     /// filter): why the reply must not be said, or null. For claims the add-on knows to be false
     /// (Market: "I have boards for sale" from a bot with none to sell). A rejected reply is replaced
@@ -347,6 +354,24 @@ public static class BotAddons
         }
 
         return false;
+    }
+
+    /// <summary>The most any add-on wants the bot to have left after a purchase it can do without (<see cref="IBotAddon.SavingFor"/>); 0 = nothing.</summary>
+    public static int SavingFor(BotBrain brain)
+    {
+        var most = 0;
+
+        if (brain == null)
+        {
+            return most;
+        }
+
+        foreach (var addon in _addons)
+        {
+            most = Math.Max(most, addon.SavingFor(brain));
+        }
+
+        return most;
     }
 
     /// <summary>True if an add-on wants the bot to keep <paramref name="item"/> for now (<see cref="IBotAddon.HoldsItem"/>).</summary>

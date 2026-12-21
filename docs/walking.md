@@ -74,8 +74,12 @@ bots open doors like players (`openDoors`): a step blocked by a closed door open
 through, and a bot that finds no path (also to a shop or house a few steps away) walks to
 the closed door on its way that it may open (least walk to the door plus the door to the
 goal, within 12 tiles of it or of either end), stands on the near side, opens it and goes on;
-an upstairs shop gets its street door first, then its own. Bots never open a locked door, and
-open a house door only in a house they own or co-own. Doors close again on their own.
+an upstairs shop gets its street door first, then its own. Bots never open a locked door.
+They open a house door in a house they own or co-own and, from AOS on, in a public house (a
+shop) they are not banned from, if the door's access level lets them. Doors close again on
+their own; when one shuts on a bot's path, the bot opens it again itself after a second or so.
+Someone standing in or near an open doorway is a wall to the pathfinder too: with no path past
+them, a bot walks into the doorway and out on the other side.
 
 ## Road graph
 
