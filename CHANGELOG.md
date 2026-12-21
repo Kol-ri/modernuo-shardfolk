@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Docs: the READMEs are checked against the code and brought up to date (`Shardfolk.Mind`, shop houses, every wording of the companion orders, reversing the patches), and Known issues lists six more: house doors before AOS, blacksmiths with no forge, tailors losing gold, banked goods that are never used, islands with no plot for a shop, and first-person narration in LLM replies.
+
 ## v2.12.0 (2026-12-21)
 
 - New (`Shardfolk.Market`): crafters and merchants buy their own shop house. Until now only builders got houses and only crafters and merchants open shops, so no bot shop ever appeared without the dev command. A crafter or merchant with goods to sell saves for a house (holding its gold back from outfits, player vendors, players' offers and practice materials), finds a plot near home by ModernUO's placement rules, pays and opens its shop. No waypoint is needed. On each facet no more bots save than there are free shop slots (`shopsPerFacet`), and one that gains nothing for 2 hours makes way for another. Settings `shardfolk.market.shopHouseCost` (10000) and `shardfolk.market.shopHouseFacets` (empty = every facet bots live on). `[BotMarket shops`, `[BotWatch` and `[BotStats` show savers and shop houses; each purchase is logged. Add-ons: optional `IBotAddon.SavingFor`.

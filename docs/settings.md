@@ -3,8 +3,9 @@
 Every setting is optional. Add the ones you want to change to the `"settings"` block of
 `Distribution/Configuration/modernuo.json` (values are strings, like every ModernUO
 setting) and restart. The code only reads these keys, so the file only holds what you
-override. The one exception is the LLM connection, which an Owner can change in the staff
-panel: saving there changes just those keys in `modernuo.json` (see [Admin (Administrators only)](staff-panel.md#admin-administrators-only)). Old
+override. Three staff actions write to it, each changing only its own keys, after a backup: the LLM
+connection, which an Owner can change in the staff panel (see [Admin (Administrators only)](staff-panel.md#admin-administrators-only)),
+switching an add-on on or off (see [Modules](staff-panel.md#modules)), and `[BotUninstall confirm`. Old
 setting names from before 2.0.0 are still read; see [Upgrading from versions before 2.0.0](upgrading-from-1.x.md).
 
 ```json
@@ -193,4 +194,5 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 
 - [Shardfolk.Parties settings (`shardfolk.parties.*`)](../Shardfolk.Parties/README.md#settings-shardfolkparties)
 - [Shardfolk.Social settings (`shardfolk.social.*`)](../Shardfolk.Social/README.md#settings-shardfolksocial)
+- [Shardfolk.Market settings (`shardfolk.market.*`)](../Shardfolk.Market/README.md#settings-shardfolkmarket)
 - [Shardfolk.Mind settings (`shardfolk.mind.*`)](../Shardfolk.Mind/README.md#settings-shardfolkmind)

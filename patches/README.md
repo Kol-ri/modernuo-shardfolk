@@ -1,5 +1,9 @@
 # ModernUO patches
 
+Apply each from the ModernUO root with `git apply <patch>`, reverse it with `git apply -R <patch>`,
+and rebuild (see [Install](../docs/install.md)). Both call into the module, so reverse them before
+removing it (see [Uninstall](../docs/install.md#uninstall)).
+
 ## Bot death patch
 
 Bot bodies do not carry the `Mobile.Player` flag, and ModernUO deletes any mobile without
