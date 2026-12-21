@@ -119,6 +119,12 @@ public interface IBotAddon
     bool FollowsPlayer(BotBrain brain, Mobile player) => false;
 
     /// <summary>
+    /// Game loop: true if the bot must keep <paramref name="item"/> for now (an add-on has offered it to
+    /// a player), so its NPC sell trips leave it in the backpack.
+    /// </summary>
+    bool HoldsItem(BotBrain brain, Item item) => false;
+
+    /// <summary>
     /// Game loop, before an LLM chat reply to <paramref name="speaker"/> is said (after the core's own
     /// filter): why the reply must not be said, or null. For claims the add-on knows to be false
     /// (Market: "I have boards for sale" from a bot with none to sell). A rejected reply is replaced
@@ -287,6 +293,25 @@ public static class BotAddons
         foreach (var addon in _addons)
         {
             if (addon.FollowsPlayer(brain, player))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>True if an add-on wants the bot to keep <paramref name="item"/> for now (<see cref="IBotAddon.HoldsItem"/>).</summary>
+    public static bool HoldsItem(BotBrain brain, Item item)
+    {
+        if (brain == null || item == null)
+        {
+            return false;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.HoldsItem(brain, item))
             {
                 return true;
             }

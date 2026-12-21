@@ -23,6 +23,7 @@
 
 using System;
 using System.Collections.Generic;
+using Server.Text;
 using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
@@ -260,8 +261,154 @@ public static class MarketTrade
     /// <summary>The last wts/wtb a bot answered for a player: the bot, when, whether it made an offer, and what was asked.</summary>
     public readonly record struct RecentTalk(BotBrain Brain, long At, bool HadOffer, MarketSide Side, Type Type, int Amount);
 
-    private static void NoteContact(PlayerMobile player, BotBrain brain, bool hadOffer, long now, MarketSide side, Type type, int amount) =>
+    private static void NoteContact(PlayerMobile player, BotBrain brain, bool hadOffer, long now, MarketSide side, Type type, int amount)
+    {
         _recent[player.Serial] = new RecentTalk(brain, now, hadOffer, side, type, amount);
+
+        if (hadOffer && side == MarketSide.BotSells)
+        {
+            KeepGoods(brain, type);
+        }
+    }
+
+    // ---- Goods held for players ------------------------------------------------------------
+
+    // Per bot serial: each type it has offered or named to a player, and until when it keeps it.
+    private static readonly Dictionary<uint, Dictionary<Type, long>> _keptGoods = new();
+    private const int KeptPruneAt = 256;
+
+    /// <summary>
+    /// The bot offered or named <paramref name="type"/> to a player: its NPC sell trips and its
+    /// shop leave that type alone for holdGoodsMinutes (from now, renewed by each offer). Game loop.
+    /// </summary>
+    public static void KeepGoods(BotBrain brain, Type type)
+    {
+        if (brain?.Profile == null || type == null || MarketConfig.HoldGoodsMinutes <= 0)
+        {
+            return;
+        }
+
+        if (!_keptGoods.TryGetValue(brain.Profile.Serial, out var types))
+        {
+            PruneKept();
+            _keptGoods[brain.Profile.Serial] = types = new Dictionary<Type, long>();
+        }
+
+        types[type] = Core.TickCount + MarketConfig.HoldGoodsMinutes * 60_000L;
+    }
+
+    /// <summary>True while the bot keeps <paramref name="type"/> for a player (<see cref="KeepGoods"/>). Game loop.</summary>
+    public static bool KeepsGoods(BotBrain brain, Type type)
+    {
+        if (brain?.Profile == null || type == null || !_keptGoods.TryGetValue(brain.Profile.Serial, out var types) ||
+            !types.TryGetValue(type, out var until))
+        {
+            return false;
+        }
+
+        if (Core.TickCount - until < 0)
+        {
+            return true;
+        }
+
+        types.Remove(type);
+
+        if (types.Count == 0)
+        {
+            _keptGoods.Remove(brain.Profile.Serial);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// For [BotWatch: "Market: keeping iron ingots (7 min), fukiyas (3 min) for players", or null if
+    /// it keeps nothing. Game loop.
+    /// </summary>
+    public static string KeptLine(BotBrain brain)
+    {
+        if (brain?.Profile == null || !_keptGoods.TryGetValue(brain.Profile.Serial, out var types))
+        {
+            return null;
+        }
+
+        var now = Core.TickCount;
+        using var sb = ValueStringBuilder.Create();
+
+        foreach (var (type, until) in types)
+        {
+            if (now - until >= 0)
+            {
+                continue;
+            }
+
+            sb.Append(sb.Length == 0 ? "Market: keeping " : ", ");
+            sb.Append($"{MarketGoods.Plural(MarketGoods.NameOf(type), 2)} ({(until - now + 59_999) / 60_000} min)");
+        }
+
+        if (sb.Length == 0)
+        {
+            return null;
+        }
+
+        sb.Append(" for players");
+        return sb.ToString();
+    }
+
+    /// <summary>Tests only: the hold on <paramref name="type"/> has run out.</summary>
+    internal static void ExpireKeptForTests(BotBrain brain, Type type)
+    {
+        if (_keptGoods.TryGetValue(brain.Profile.Serial, out var types) && types.ContainsKey(type))
+        {
+            types[type] = Core.TickCount - 1;
+        }
+    }
+
+    // Bots that left or whose holds ran out without being looked at again.
+    private static void PruneKept()
+    {
+        if (_keptGoods.Count < KeptPruneAt)
+        {
+            return;
+        }
+
+        var now = Core.TickCount;
+        List<uint> empty = null;
+
+        foreach (var (serial, types) in _keptGoods)
+        {
+            List<Type> expired = null;
+
+            foreach (var (type, until) in types)
+            {
+                if (now - until >= 0)
+                {
+                    (expired ??= []).Add(type);
+                }
+            }
+
+            if (expired != null)
+            {
+                foreach (var type in expired)
+                {
+                    types.Remove(type);
+                }
+            }
+
+            if (types.Count == 0)
+            {
+                (empty ??= []).Add(serial);
+            }
+        }
+
+        if (empty != null)
+        {
+            foreach (var serial in empty)
+            {
+                _keptGoods.Remove(serial);
+            }
+        }
+    }
 
     /// <summary>
     /// The bot that last answered this player's wts/wtb within 2 minutes, and whether that answer
@@ -1576,6 +1723,7 @@ public static class MarketTrade
 
     internal static void ClearForTests()
     {
+        _keptGoods.Clear();
         _offersByPlayer.Clear();
         _offersByBot.Clear();
         _dealsByBot.Clear();
@@ -1609,6 +1757,15 @@ public static class MarketTrade
 
     /// <summary>Tests: this player may not sell this type to bots for now (the 24 h rule).</summary>
     internal static bool SellBackBlockedForTests(Mobile player, Type type) => BlockedBuyBack(player, type, Core.TickCount);
+
+    /// <summary>Tests: this player's open offer is gone (lapsed or turned down).</summary>
+    internal static void DropOfferForTests(Mobile player)
+    {
+        if (_offersByPlayer.TryGetValue(player.Serial, out var offer))
+        {
+            DropOffer(offer);
+        }
+    }
 
     /// <summary>Tests: this bot's trade has run out of time.</summary>
     internal static void ExpireDealForTests(Mobile bot)

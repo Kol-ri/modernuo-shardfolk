@@ -49,6 +49,13 @@ public static class MarketConfig
     public static readonly int LlmWaitSeconds = Math.Clamp(Int("llmWaitSeconds", 4), 0, 20);
 
     /// <summary>
+    /// shardfolk.market.holdGoodsMinutes: goods a bot has offered or named to a player (an offer, or
+    /// an answer to "what's for sale") stay in its backpack this long: no NPC sell trip, no shop
+    /// listing. Long enough to walk over, count gold and haggle (0 = off).
+    /// </summary>
+    public static readonly int HoldGoodsMinutes = Math.Clamp(Int("holdGoodsMinutes", 8), 0, 60);
+
+    /// <summary>
     /// shardfolk.market.log: log every market line a bot says, with its source (llm, or canned and
     /// why) and the LLM's text when it was not used. [BotMarket log on|off switches it until restart.
     /// </summary>

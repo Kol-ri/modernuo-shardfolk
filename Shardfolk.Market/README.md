@@ -51,7 +51,7 @@ Near bots, a player says what they want:
 | `deal` / `yes` | While the offer is open (30 s from when it is said): opens a secure trade with that bot. With no offer open, the bot that answered in the last 2 minutes says why (its offer ran out, or it made none); a bare `deal` with no market talk at all gets a short reply from the nearest bot. |
 | `how much?` / `what's your price` / `what would you pay` | Within 2 minutes of a bot answering the player's wts/wtb, about that same item and amount: the bot offers again at its price (its ask after its Greed with `Shardfolk.Mind`, or its bid), a real offer `deal` accepts. |
 | `50 a board` / `50 each` / `400 for the lot` / `how about 45?` | A counter-offer, in the same 2 minutes. The bot's price does not move: it answers with a canned line saying how the two compare ("Can't go that low.", "No need to pay that much.", "Can't pay that much.", "I'll pay more than that.", "That works.") and offers again at its own price. "each", "per", "apiece" or "a board" mean per item; "total", "for the lot" or "for them" mean the whole lot; a bare number is read whichever way is nearer the bot's price. |
-| `who has anything for sale` / `what are you selling` / `anything for sale?` / `who sells iron ingots` | Up to 3 bots within 8 tiles that can sell to the player now (nearest first) each say what they carry and their ask, by the same rules as a real offer: "I've got 40 iron ingots for 199 gold (about 5 each). Say wtb 40 iron ingots." (a second kind of goods is added with "and"). With an item named, only that item. If none can, one bot says "Nobody nearby has anything to sell right now." A line that starts with "I", "I'm" or "we" (the player's own goods) is not taken. |
+| `who has anything for sale` / `what are you selling` / `anything for sale?` / `who sells iron ingots` | Up to 3 bots within 8 tiles that can sell to the player now answer, nearest first. The nearest opens a real offer for its first goods at once, so "deal" takes it: "40 iron ingots for 199 gold. (say deal)". The others say what they carry and their ask: "I've got 40 iron ingots for 199 gold (about 5 each). Say wtb 40 iron ingots." (a second kind of goods is added with "and"). A bot whose own unasked offer to that player is still open says nothing more, and after the answer no bot offers to that player unasked for 5 minutes (the same wait as after an unasked offer). With an item named, only that item. If none can, one bot says "Nobody nearby has anything to sell right now." A line that starts with "I", "I'm" or "we" (the player's own goods) is not taken. |
 
 With trading on, every line starting with wts or wtb is the market's: it never goes on to the
 core's chat or the LLM. A bot answers it with an offer, or the real reason there is none ("Nobody
@@ -64,6 +64,10 @@ must not say what it has for sale, and should send the player to `wts`/`wtb`. A 
 still claims goods the bot cannot sell ("I have some boards", "I might have boards for sale", or
 "I have plenty for sale" from a bot with nothing to sell) is dropped for a polite no; a reply that
 denies having them ("I'm out of boards") is kept.
+
+Goods a bot has offered or named to a player are kept for them for `holdGoodsMinutes` (8 by
+default): the bot does not take them to an NPC shop or list them in its own shop meanwhile, so a
+player who walks over to buy still finds them. The bot can still sell them to any player.
 
 An offer names the count and the total gold and ends with "(say deal)", e.g. "I'll pay 172 gold
 for 40 iron ingots. (say deal)". A bot that needs, or has, fewer than asked offers that many
@@ -176,6 +180,7 @@ A deleted bot's shop is removed with its stock and takings.
 | `botShops` | `true` | Crafters and merchants with a house keep a player vendor. |
 | `shopsPerFacet` | `20` | The most bot shops on one facet. |
 | `llmWaitSeconds` | `4` | With the LLM on, how long a bot waits for it to phrase an offer, thanks or refusal before saying the plain line (0-20; 0 = always the plain line). All LLM slots busy: the plain line at once. |
+| `holdGoodsMinutes` | `8` | Goods a bot has offered to a player (a wtb offer, a price answer) or named in an answer to "what's for sale" stay in its backpack this long, renewed by each new offer: its NPC sell trips and its shop leave them alone (0-60; 0 = off). `[BotWatch` shows what it keeps. |
 | `log` | `false` | Log every market line a bot says with its source (`llm`, or `canned` and why) and the LLM's text when not used. `[BotMarket log on\|off` switches it until restart. |
 
 Out-of-range values are clamped. All are read at start-up.

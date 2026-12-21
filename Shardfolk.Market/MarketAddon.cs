@@ -56,6 +56,16 @@ public sealed class MarketAddon : IBotAddon
     // A chat reply may not claim goods the bot cannot sell; the market's own lines say what it has.
     public string RejectReply(BotBrain brain, Mobile speaker, string reply) => MarketChat.GoodsClaim(brain, reply);
 
+    public bool HoldsItem(BotBrain brain, Item item) => MarketTrade.KeepsGoods(brain, item.GetType());
+
+    public void WatchLines(BotBrain brain, List<string> lines)
+    {
+        if (MarketTrade.KeptLine(brain) is { } line)
+        {
+            lines.Add(line);
+        }
+    }
+
     public const string TradeGuidance =
         "You can't agree prices, trades or meeting places in chat, and never promise to buy or sell anything. " +
         "Never say what goods you have for sale: if asked, tell them to ask \"what's for sale?\". " +
