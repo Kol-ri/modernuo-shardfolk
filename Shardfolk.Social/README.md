@@ -25,7 +25,9 @@ answered the player. Json storage keeps `notesPerPlayer` notes per player (the l
 important, then the oldest, go first; importance: met 1, traded 2, partied and fought beside
 3, helped and attacked by 4) and `playersPerBot` players per bot (the least recently seen
 go first). A player character that is deleted or renamed is forgotten, and so is every
-player a deleted or retired bot knew. Offline bots (daily rhythm) keep their memory.
+player a deleted or retired bot knew. Offline bots (daily rhythm) keep their memory. If a bot
+was deleted while this add-on was off, a new bot with its serial does not inherit its memory:
+pairs first met before the bot was created are forgotten at start-up.
 
 When a player speaks to a bot, the LLM prompt gets one line about that player, after
 everything else and inside the prompt's size cap (it is trimmed first, note by note):

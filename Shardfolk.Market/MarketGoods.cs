@@ -543,7 +543,15 @@ public static class MarketGoods
         return copy;
     }
 
-    internal static void LoadBought(Dictionary<uint, List<uint>> items, Dictionary<uint, Dictionary<string, int>> units)
+    // A bot that is gone, or was made after the file was written, did not buy these goods. A file
+    // with no time in it (from before 2.11.0) cannot tell, so all of it is kept.
+    private static bool IsOwnRecord(uint bot, DateTime? savedAt) =>
+        savedAt is not { } at || World.FindMobile((Serial)bot) != null &&
+        !(BotIdentity.TryGetCreated(bot, out var created) && BotIdentity.IsFromEarlierOwner(at, created));
+
+    internal static void LoadBought(
+        Dictionary<uint, List<uint>> items, Dictionary<uint, Dictionary<string, int>> units, DateTime? savedAt = null
+    )
     {
         _boughtItems.Clear();
         _boughtUnits.Clear();
@@ -552,7 +560,7 @@ public static class MarketGoods
         {
             foreach (var (bot, list) in items)
             {
-                if (list != null)
+                if (list != null && IsOwnRecord(bot, savedAt))
                 {
                     _boughtItems[bot] = new HashSet<uint>(list);
                 }
@@ -563,7 +571,7 @@ public static class MarketGoods
         {
             foreach (var (bot, d) in units)
             {
-                if (d == null)
+                if (d == null || !IsOwnRecord(bot, savedAt))
                 {
                     continue;
                 }

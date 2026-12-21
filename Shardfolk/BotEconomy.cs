@@ -1110,6 +1110,7 @@ public static class BotEconomy
         // failures via messages to 'bot', which a bot never sees - so check the result
         // by looking at whether the deed is gone.
         deed.OnPlacement(bot, site);
+        BotHouses.Protect(bot);
 
         return deed.Deleted;
     }

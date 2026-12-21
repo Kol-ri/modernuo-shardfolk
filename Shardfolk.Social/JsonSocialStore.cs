@@ -239,6 +239,33 @@ public sealed class JsonSocialStore : ISocialStore
         }
     }
 
+    public void DropEarlierOwner(uint bot, DateTime created)
+    {
+        if (!_bots.TryGetValue(bot, out var pairs))
+        {
+            return;
+        }
+
+        var dropped = 0;
+
+        foreach (var pair in new List<SocialPair>(pairs.Values))
+        {
+            if (BotIdentity.IsFromEarlierOwner(pair.FirstMet, created))
+            {
+                pairs.Remove(pair.Player);
+                _pairs--;
+                _notes -= pair.Notes.Count;
+                _dirty = true;
+                dropped++;
+            }
+        }
+
+        if (dropped > 0)
+        {
+            logger.Information("Shardfolk.Social: forgot {Pairs} players an earlier bot with serial {Serial} knew", dropped, bot);
+        }
+    }
+
     public void DropPlayer(uint player)
     {
         foreach (var pairs in _bots.Values)

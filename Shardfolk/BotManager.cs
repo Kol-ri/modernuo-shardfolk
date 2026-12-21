@@ -333,6 +333,9 @@ public static class BotManager
             logger.Information("Shardfolk: {Count} bots are logged out (daily rhythm)", offline);
         }
 
+        // Has to run before the first timer tick: see BotHouses.
+        BotHouses.AtStartup(Profiles);
+
         BotRhythm.Start();
 
         if (stale > 0)

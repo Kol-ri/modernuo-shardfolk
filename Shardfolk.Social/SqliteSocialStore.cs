@@ -93,6 +93,8 @@ public sealed class SqliteSocialStore : ISocialStore
 
     private sealed record DropPlayerOp(uint Player) : Op;
 
+    private sealed record EarlierOwnerOp(uint Bot, DateTime Before) : Op;
+
     private sealed record LoadOp(uint Player) : Op;
 
     private sealed record VacuumOp(Action<string> Done) : Op;
@@ -230,6 +232,24 @@ public sealed class SqliteSocialStore : ISocialStore
 
     public void DropBot(uint bot) => Forget(bot, null);
 
+    public void DropEarlierOwner(uint bot, DateTime created)
+    {
+        if (_cache.TryGetValue(bot, out var pairs))
+        {
+            foreach (var pair in new List<SocialPair>(pairs.Values))
+            {
+                if (BotIdentity.IsFromEarlierOwner(pair.FirstMet, created))
+                {
+                    pairs.Remove(pair.Player);
+                    _cachedPairs--;
+                }
+            }
+        }
+
+        Enqueue(new EarlierOwnerOp(bot, BotIdentity.OldestOwnRecord(created)));
+        _wake.Set();
+    }
+
     public void DropPlayer(uint player)
     {
         foreach (var pairs in _cache.Values)
@@ -313,6 +333,12 @@ public sealed class SqliteSocialStore : ISocialStore
             {
                 DropPlayer(player);
                 return;
+            }
+
+            if (BotIdentity.TryGetCreated(db.Bot, out var created) && BotIdentity.IsFromEarlierOwner(db.FirstMet, created))
+            {
+                DropEarlierOwner(db.Bot, created);
+                continue;
             }
 
             var pairs = Pairs(db.Bot);
@@ -707,6 +733,11 @@ public sealed class SqliteSocialStore : ISocialStore
                             writes++;
                             break;
                         }
+                    case EarlierOwnerOp e:
+                        {
+                            writes += DeleteMetBefore(tx, e.Bot, e.Before);
+                            break;
+                        }
                     default:
                         {
                             later.Add(op);
@@ -853,6 +884,39 @@ public sealed class SqliteSocialStore : ISocialStore
         cmd.Parameters.AddWithValue("$place", (object)place ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$c", count);
         cmd.ExecuteNonQuery();
+    }
+
+    // first_met of 0 or less is a pair with no known time (default(DateTime) is stored negative): kept.
+    private int DeleteMetBefore(SqliteTransaction tx, uint bot, DateTime before)
+    {
+        var players = new List<uint>();
+
+        using (var cmd = _db.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "SELECT player FROM pairs WHERE bot = $b AND first_met > 0 AND first_met < $t;";
+            cmd.Parameters.AddWithValue("$b", (long)bot);
+            cmd.Parameters.AddWithValue("$t", Unix(before));
+
+            using var r = cmd.ExecuteReader();
+
+            while (r.Read())
+            {
+                players.Add((uint)r.GetInt64(0));
+            }
+        }
+
+        foreach (var player in players)
+        {
+            Delete(tx, "bot = $b AND player = $p", bot, player);
+        }
+
+        if (players.Count > 0)
+        {
+            logger.Information("Shardfolk.Social: forgot {Pairs} players an earlier bot with serial {Serial} knew", players.Count, bot);
+        }
+
+        return players.Count;
     }
 
     private void Delete(SqliteTransaction tx, string where, uint bot, uint player)

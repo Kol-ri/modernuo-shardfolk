@@ -18,7 +18,7 @@
 //
 //  The bot's side waits in a container on the bot. A world save can hold an open trade;
 //  after a crash the player's side comes back at their next login (ModernUO), and the bot's
-//  side is put back in its pack on its first think (SweepLeftovers).
+//  side is put back in its pack at start-up by the core (BotHouses), also with Market off.
 // =====================================================================================
 
 using System;
@@ -121,7 +121,6 @@ public static class MarketTrade
     private static readonly Dictionary<Serial, HourBudget> _botBudgets = new();
     private static readonly Dictionary<Serial, HourBudget> _playerBudgets = new();
     private static readonly Dictionary<(Serial, Type), long> _boughtFromBots = new();
-    private static readonly HashSet<Serial> _swept = new();
 
     private static TimerExecutionToken _watch;
 
@@ -1673,43 +1672,11 @@ public static class MarketTrade
             Cancel(deal, null);
         }
 
-        _swept.Remove(serial);
         _lingerUntil.Remove(serial);
 
         if (_held.Remove(serial))
         {
             brain.ReleaseControl();
-        }
-    }
-
-    /// <summary>
-    /// First think of a bot since start-up: a trade container left on it by a crash or a save
-    /// taken mid-trade is emptied into its pack and removed.
-    /// </summary>
-    public static void SweepLeftovers(PlayerMobile bot)
-    {
-        if (!_swept.Add(bot.Serial) || _dealsByBot.ContainsKey(bot.Serial))
-        {
-            return;
-        }
-
-        for (var i = bot.Items.Count - 1; i >= 0; i--)
-        {
-            if (i >= bot.Items.Count || bot.Items[i] is not SecureTradeContainer cont || cont.Trade?.Valid == true)
-            {
-                continue;
-            }
-
-            for (var j = cont.Items.Count - 1; j >= 0; j--)
-            {
-                if (j < cont.Items.Count && cont.Items[j] is not VirtualCheck)
-                {
-                    bot.AddToBackpack(cont.Items[j]);
-                }
-            }
-
-            logger.Information("Shardfolk.Market: {Bot} had a trade container left from before a restart; its goods are back in its pack", bot.Name);
-            cont.Delete();
         }
     }
 
@@ -1731,7 +1698,6 @@ public static class MarketTrade
         _botBudgets.Clear();
         _playerBudgets.Clear();
         _boughtFromBots.Clear();
-        _swept.Clear();
         _recent.Clear();
         _held.Clear();
         _restarts.Clear();
