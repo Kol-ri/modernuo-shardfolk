@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- New: a **Modules** page in the `[Bots` panel, and `[BotModules [<name> on|off]`: which add-ons are installed and on. An Administrator can switch an installed one on or off; the choice is saved to `modernuo.json` (only that key changes, after a backup) and takes effect at the next restart. Game Masters see the page without the buttons. The Overview page has an add-ons line. Add-ons of your own: call `BotAddons.Declare` before the enabled check to be listed with a switch (see `docs/writing-addons.md`).
+
 ## v2.10.1 (2026-12-21)
 
 - Fixed: saving LLM settings in the `[Bots` panel, and `[BotUninstall`, no longer rewrite `modernuo.json` from the settings loaded at start-up, which lost hand edits made while the server ran. The file is read again and only the `shardfolk.*` values being saved change (comments and layout stay); it is written to a temporary file and renamed into place, after the usual backup. A file that is not valid JSON is refused and left alone.

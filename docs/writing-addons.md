@@ -21,7 +21,8 @@ ModernUO's own `CLAUDE.md` code rules and `dev-docs/` like everything else in it
   which ModernUO runs after every `Configure()`, so the add-on is in the list before any
   bot thinks.
 - It has a `shardfolk.<name>.enabled` setting, and does not register when that (or
-  `shardfolk.enabled`) is off.
+  `shardfolk.enabled`) is off. It calls `BotAddons.Declare` before that check, so staff can see it
+  and switch it on while it is off.
 - It reads settings with `ServerConfiguration.GetSetting`, never `GetOrUpdateSetting`
   (which writes defaults into the shard's config), with generic defaults: no shard-specific
   values in code.
@@ -45,7 +46,7 @@ public static class PartyConfig
 }
 ```
 
-The add-on class implements `IBotAddon` and registers one instance:
+The add-on class implements `IBotAddon`, declares itself and, when on, registers one instance:
 
 ```csharp
 public sealed class BotParties : IBotAddon
@@ -54,6 +55,10 @@ public sealed class BotParties : IBotAddon
 
     public static void Configure()
     {
+        BotAddons.Declare(
+            "Shardfolk.Parties", "parties.enabled", PartyConfig.Enabled, "Players can invite bots into their party as companions."
+        );
+
         if (BotConfig.Enabled && PartyConfig.Enabled)
         {
             BotAddons.Register(Instance);
@@ -63,6 +68,13 @@ public sealed class BotParties : IBotAddon
     public string Name => "Shardfolk.Parties";
 }
 ```
+
+`BotAddons.Declare(name, settingKey, enabled, summary)` puts the add-on on the `[Bots` panel's
+[Modules](staff-panel.md#modules) page and in `[BotModules`, on or off. `name` is the same as
+`IBotAddon.Name`; `settingKey` is the on/off setting **without** `shardfolk.`; `enabled` is that
+setting's value alone, not combined with `shardfolk.enabled`; `summary` is one short line. The
+switch saves the setting for the next restart: nothing calls the add-on when it is switched. An
+add-on that registers without declaring is listed as "On (no switch)", and not at all while off.
 
 `BotAddons.Register` ignores an instance already registered. Set-up that needs more than the
 settings (opening a data file, subscribing to events) can go in the add-on's own
@@ -243,6 +255,8 @@ public sealed class BotHello : IBotAddon
 
     public static void Configure()
     {
+        BotAddons.Declare("Shardfolk.Hello", "hello.enabled", Enabled, "Counts bot deaths.");
+
         if (!BotConfig.Enabled || !Enabled)
         {
             return;

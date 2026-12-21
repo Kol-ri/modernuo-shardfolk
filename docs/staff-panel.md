@@ -17,7 +17,7 @@ the action runs only if you answer Yes, and the panel checks your access again w
 Bots active and dormant (over `maxActive`), with the `maxBots` and `maxActive` settings; bots per
 home facet against the `autoPopulateFacets` target; players online, and **Paused** (yes when
 `pauseWhenEmpty` is on and no one is online, so staff online count too); LLM chat state and any
-back-off; think time over the last minute; the last `bots.json` write at a world save and any
+back-off; the installed add-ons, on or off (see [Modules](#modules)); think time over the last minute; the last `bots.json` write at a world save and any
 changes still waiting for the next save. A red line means `bots.json` is read-only. **Refresh**
 redraws the page.
 
@@ -112,6 +112,21 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
   and Yes runs `[BotOrphans delete force`: only when you know `bots.json` is right. The log
   records who deleted how many, and whether past the guard. Nothing is deleted if `bots.json`
   was not loaded.
+
+## Modules
+
+The core and every add-on, one row each: its name, whether it is in this build, its state and what it
+does. The same list as `[BotModules`.
+
+- **State**: **On**, **Off**, **On after restart** or **Off after restart** (switched since start-up).
+  **Not installed**: a shipped add-on whose folder is not in this build. **On (no switch)**: an add-on
+  that does not tell the core its setting (see [Writing add-ons](writing-addons.md#registering)).
+- **Enable** / **Disable** (Admin, installed add-ons only): `[BotModules <name> on|off`. It asks first,
+  then saves `shardfolk.<add-on>.enabled` to `modernuo.json`, after a copy to `Backups/Shardfolk/`;
+  nothing else in the file changes. **It takes effect at the next restart**: until then the add-on
+  keeps doing what it did. Pressing the button again before the restart takes it back.
+- The core has no switch: it is on unless `shardfolk.enabled` is false. To take Shardfolk out, use
+  **Uninstall** on the Admin page.
 
 ## Admin (Administrators only)
 

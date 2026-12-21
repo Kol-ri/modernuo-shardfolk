@@ -39,6 +39,10 @@ public sealed class BotSocial : IBotAddon
 
     public static void Configure()
     {
+        BotAddons.Declare(
+            "Shardfolk.Social", "social.enabled", SocialConfig.Enabled, "Bots remember the players they meet and chat with each other."
+        );
+
         if (!BotConfig.Enabled || !SocialConfig.Enabled)
         {
             return;

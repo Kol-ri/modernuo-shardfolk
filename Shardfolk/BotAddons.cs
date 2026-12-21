@@ -2,8 +2,9 @@
 //  Shardfolk / BotAddons.cs
 //
 //  The extension point for optional add-ons (e.g. Shardfolk.Parties). An add-on
-//  implements IBotAddon and calls BotAddons.Register from its own Configure(). The core
-//  only ever calls through this interface, so it builds and runs with no add-on present.
+//  implements IBotAddon and, from its own Configure(), calls BotAddons.Declare (on or off)
+//  and BotAddons.Register (only when on). The core only ever calls through this interface,
+//  so it builds and runs with no add-on present.
 // =====================================================================================
 
 using System;
@@ -163,6 +164,53 @@ public static class BotAddons
         {
             _addons.Add(addon);
         }
+    }
+
+    // Every installed add-on that said so, on or off.
+    private static readonly List<AddonInfo> _declared = new();
+
+    internal static IReadOnlyList<AddonInfo> Declared => _declared;
+
+    /// <summary>
+    /// Call first in the add-on's Configure(), before its enabled check, so that staff see it and can
+    /// switch it on while it is off ([BotModules, the [Bots panel's Modules page).
+    /// </summary>
+    /// <param name="name">The add-on's name, as <see cref="IBotAddon.Name"/>.</param>
+    /// <param name="settingKey">Its on/off setting without "shardfolk.", e.g. "market.enabled".</param>
+    /// <param name="enabled">That setting's value now (not combined with shardfolk.enabled).</param>
+    /// <param name="summary">One line on what it does.</param>
+    public static void Declare(string name, string settingKey, bool enabled, string summary)
+    {
+        if (BotModules.IndexOf(_declared, name) < 0)
+        {
+            _declared.Add(new AddonInfo(name, settingKey, true, enabled, summary));
+        }
+    }
+
+    /// <summary>Notes what an add-on's setting was saved as, null if that is what is running.</summary>
+    internal static void SetPending(string name, bool? pending)
+    {
+        var i = BotModules.IndexOf(_declared, name);
+
+        if (i >= 0)
+        {
+            _declared[i] = _declared[i] with { Pending = pending };
+        }
+    }
+
+    /// <summary>Tests only: forgets every declared add-on and returns them, for <see cref="RestoreDeclaredForTests"/>.</summary>
+    internal static AddonInfo[] TakeDeclaredForTests()
+    {
+        var all = _declared.ToArray();
+        _declared.Clear();
+        return all;
+    }
+
+    /// <summary>Tests only: puts back exactly what <see cref="TakeDeclaredForTests"/> returned.</summary>
+    internal static void RestoreDeclaredForTests(AddonInfo[] declared)
+    {
+        _declared.Clear();
+        _declared.AddRange(declared);
     }
 
     /// <summary>Tests only: removes every add-on and returns them, for <see cref="RestoreForTests"/>.</summary>

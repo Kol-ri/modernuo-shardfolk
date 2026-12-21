@@ -13,8 +13,9 @@ git submodule add -b main https://github.com/Kol-ri/modernuo-shardfolk Projects/
 
 An add-on folder that is not there is not compiled. With a copy, leave out the
 `Shardfolk.*` add-on folders you do not want. With a submodule, keep the folders and switch
-the add-ons off instead (`shardfolk.parties.enabled` and `shardfolk.social.enabled` set to
-`false`): deleting files inside a submodule leaves it modified in every `git status`.
+the add-ons off instead, on the `[Bots` panel's [Modules](staff-panel.md#modules) page or with
+`[BotModules <name> off` (saved as `shardfolk.<name>.enabled`, used from the next restart):
+deleting files inside a submodule leaves it modified in every `git status`.
 Apply the bot death patch (see [Bot death patch](../patches/README.md#bot-death-patch); without it a bot that dies is deleted),
 then build and start the server. From the ModernUO root:
 
@@ -33,8 +34,9 @@ patches first (`git apply -R ...`).
 ## Core + add-ons
 
 Keep the add-on folders next to `Shardfolk/`, apply any ModernUO patch the add-on's
-README (in its folder) asks for, and rebuild. Each add-on has an `enabled` setting, so you can
-turn it off without removing its files.
+README (in its folder) asks for, and rebuild. Each add-on can be switched off, without removing
+its files, on the `[Bots` panel's [Modules](staff-panel.md#modules) page (Administrator; takes
+effect at the next restart).
 
 For core + `Shardfolk.Parties`, from the ModernUO root, apply both patches:
 

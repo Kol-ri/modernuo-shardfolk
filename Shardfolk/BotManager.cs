@@ -86,6 +86,7 @@ public static class BotManager
         CommandSystem.Register("BotRhythm", AccessLevel.Administrator, BotRhythm.BotRhythm_OnCommand);
         CommandSystem.Register("BotDeleteFacet", AccessLevel.Administrator, BotDeleteFacet_OnCommand);
         CommandSystem.Register("BotUninstall", AccessLevel.Administrator, BotUninstall.BotUninstall_OnCommand);
+        CommandSystem.Register("BotModules", AccessLevel.GameMaster, BotModules.BotModules_OnCommand);
 
         if (BotConfig.DevCommands)
         {

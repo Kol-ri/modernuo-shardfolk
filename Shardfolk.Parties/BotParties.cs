@@ -23,6 +23,10 @@ public sealed class BotParties : IBotAddon
 
     public static void Configure()
     {
+        BotAddons.Declare(
+            "Shardfolk.Parties", "parties.enabled", PartyConfig.Enabled, "Players can invite bots into their party as companions."
+        );
+
         if (BotConfig.Enabled && PartyConfig.Enabled)
         {
             BotAddons.Register(Instance);
