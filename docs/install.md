@@ -100,8 +100,8 @@ forever as characters with no account, so remove them first.
 1. **Run `[BotUninstall`** (Administrator), with the server running. It reports what it
    would delete: bots per facet (dormant, logged-out and dead bots included, a logged-out
    bot on the facet it left), orphan bodies (bot bodies with no profile), `[BotRoads route`
-   markers, and every bot that owns a house (builders place them), with the house's
-   location and facet. Check the report, then within 2 minutes run
+   markers, and every bot that owns a house (builders place them, and with `Shardfolk.Market`
+   crafters and merchants buy one for their shop), with the house's location and facet. Check the report, then within 2 minutes run
    **`[BotUninstall confirm`**. It stops every bot, deletes every bot's body and profile,
    the orphan bodies and the markers, sets `shardfolk.enabled` to `false` in
    `modernuo.json` (copied to `Backups/Shardfolk/` first), stops any bot from being

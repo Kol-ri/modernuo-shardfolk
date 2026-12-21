@@ -6,6 +6,9 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- New (`Shardfolk.Market`): crafters and merchants buy their own shop house. Until now only builders got houses and only crafters and merchants open shops, so no bot shop ever appeared without the dev command. A crafter or merchant with goods to sell saves for a one-room house (holding its gold back from outfits, player vendors, players' offers and practice materials), finds a plot near home by ModernUO's placement rules, pays and opens its shop. No waypoint is needed. On each facet no more bots save than there are free shop slots (`shopsPerFacet`), and one that gains nothing for 2 hours makes way for another. Settings `shardfolk.market.shopHouseCost` (10000) and `shardfolk.market.shopHouseFacets` (empty = every facet bots live on). `[BotMarket shops`, `[BotWatch` and `[BotStats` show savers and shop houses; each purchase is logged. Add-ons: optional `IBotAddon.SavingFor`.
+- Fixed: a builder's build site was used up when the builder set out, even if no house was ever placed. It is now kept for that builder on the way and removed only once the house stands. A plot the placement rules refuse stays in the list but is skipped until a restart, with one warning naming it; a plot a builder fails to reach three times goes to the others.
+
 ## v2.11.0 (2026-12-21)
 
 - New: a **Modules** page in the `[Bots` panel, and `[BotModules [<name> on|off]`: which add-ons are installed and on. An Administrator can switch an installed one on or off; the choice is saved to `modernuo.json` (only that key changes, after a backup) and takes effect at the next restart. Game Masters see the page without the buttons. The Overview page has an add-ons line. Add-ons of your own: call `BotAddons.Declare` before the enabled check to be listed with a switch (see `docs/writing-addons.md`).

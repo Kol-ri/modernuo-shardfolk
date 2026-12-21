@@ -73,26 +73,111 @@ public static class BotWaypoints
     }
 
     /// <summary>
-    /// Hands a free house plot to a builder bot and REMOVES it from the list, so each plot is
-    /// used once. Use "this" when adding BuildSite waypoints (see [BotAddWaypoint) so a plot
-    /// on Felucca isn't spent by a Trammel bot.
+    /// Claims a free house plot for a builder bot (serial <paramref name="bot"/>): no other bot is offered
+    /// it, and the bot gets the same one again until its house stands (<see cref="BuildSiteUsed"/>, which
+    /// removes the plot), the plot is refused, or it has set out <see cref="MaxBuildTrips"/> times without
+    /// getting there. Claims are kept in memory only. Use "this" when adding BuildSite waypoints (see
+    /// [BotAddWaypoint) so a plot on Felucca isn't spent by a Trammel bot.
     /// </summary>
-    public static bool TakeBuildSite(Map map, out Point3D site)
+    public static bool ClaimBuildSite(uint bot, Map map, out Point3D site)
     {
-        for (var i = 0; i < All.Count; i++)
+        if (_buildClaims.TryGetValue(bot, out var claim))
         {
-            var wp = All[i];
-
-            if (wp.Kind.Equals("BuildSite", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map))
+            if (claim.Trips < MaxBuildTrips && claim.Site.AppliesTo(map) && All.Contains(claim.Site) && !_refusedSites.Contains(claim.Site))
             {
+                _buildClaims[bot] = (claim.Site, claim.Trips + 1);
+                site = claim.Site.Location;
+                return true;
+            }
+
+            if (claim.Trips >= MaxBuildTrips)
+            {
+                _unreachedSites.Add((bot, claim.Site));
+            }
+
+            _buildClaims.Remove(bot);
+        }
+
+        foreach (var wp in All)
+        {
+            if (wp.Kind.Equals("BuildSite", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map) &&
+                !_refusedSites.Contains(wp) && !_unreachedSites.Contains((bot, wp)) && !IsClaimed(wp))
+            {
+                _buildClaims[bot] = (wp, 1);
                 site = wp.Location;
-                All.RemoveAt(i);
-                Save();
                 return true;
             }
         }
 
         site = default;
+        return false;
+    }
+
+    // Trips to one plot that never arrive before the bot gives up on it.
+    private const int MaxBuildTrips = 3;
+
+    private static readonly Dictionary<uint, (Waypoint Site, int Trips)> _buildClaims = new();
+
+    // Plots the placement rules refused: skipped until restart, as what is in the way may be gone by then.
+    private static readonly HashSet<Waypoint> _refusedSites = new();
+
+    private static readonly HashSet<(uint Bot, Waypoint Site)> _unreachedSites = new();
+
+    private static bool IsClaimed(Waypoint wp)
+    {
+        foreach (var (site, _) in _buildClaims.Values)
+        {
+            if (site == wp)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The bot's house stands on its claimed plot: the plot is used up.</summary>
+    public static void BuildSiteUsed(uint bot)
+    {
+        if (_buildClaims.Remove(bot, out var claim) && All.Remove(claim.Site))
+        {
+            Save();
+        }
+    }
+
+    /// <summary>The house could not be placed on the bot's claimed plot: it stays in the list, but no bot tries it again until a restart.</summary>
+    public static void BuildSiteRefused(uint bot, string name)
+    {
+        if (_buildClaims.Remove(bot, out var claim) && _refusedSites.Add(claim.Site))
+        {
+            logger.Warning(
+                "Shardfolk: {Name} could not place a house at build site '{Label}' ({Site}, {Map}): blocked, or not allowed there. No bot tries it again until a restart",
+                name, claim.Site.Label, claim.Site.Location, claim.Site.Map
+            );
+        }
+    }
+
+    /// <summary>The bot stopped or no longer wants its plot: another may have it.</summary>
+    public static void ReleaseBuildSite(uint bot) => _buildClaims.Remove(bot);
+
+    internal static void ClearBuildClaimsForTests()
+    {
+        _buildClaims.Clear();
+        _refusedSites.Clear();
+        _unreachedSites.Clear();
+    }
+
+    /// <summary>True if a waypoint of any kind is within <paramref name="range"/> tiles of <paramref name="p"/> on this facet.</summary>
+    internal static bool AnyNear(Map map, Point3D p, int range)
+    {
+        foreach (var wp in All)
+        {
+            if (wp.AppliesTo(map) && BotEconomy.Distance(wp.Location, p) <= range)
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 

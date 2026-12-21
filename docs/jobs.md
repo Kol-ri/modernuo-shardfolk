@@ -35,8 +35,11 @@ existing bots keep theirs. `[BotCreate "First Last" <job>` picks one.
 | merchant | 15 | Item ID 60, Arms Lore 55 | Browses player vendors and buys what it wants; sells leftovers to NPCs |
 | miner | 10 | Mining 75, Lumberjacking 50 | Mines ore, smelts it at a forge, sells the ingots |
 | mage | 10 | Magery 75, Eval Int 70, Meditation 65, Resisting Spells 50, Wrestling 40 | Hunts like an adventurer but casts, uses up reagents, and restocks them (`mageReagentsWanted` of each) at an NPC shop that sells them |
-| builder | 5 | Carpentry 65 | Saves up for a house deed and places it at a build site |
+| builder | 5 | Carpentry 65 | Saves up for a house deed and places it at a build site (a `BuildSite` waypoint, which is used up once the house stands) |
 | socialite | 3 | Musicianship 50, Peacemaking 40 | Hangs around town and window-shops; every job does this when it has nothing to do |
+
+With `Shardfolk.Market`, crafters and merchants also save for a house of their own to keep a shop
+in; see [How a bot gets its shop house](../Shardfolk.Market/README.md#how-a-bot-gets-its-shop-house).
 
 ## Job stats
 

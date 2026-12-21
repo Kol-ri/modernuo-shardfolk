@@ -942,9 +942,9 @@ public static class BotManager
 
     // ---- Build sites --------------------------------------------------------------
 
-    /// <summary>Plots come from BuildSite waypoints ([BotAddWaypoint BuildSite ...); each is used once.</summary>
+    /// <summary>Plots come from BuildSite waypoints ([BotAddWaypoint BuildSite ...); each is used up once a house stands on it.</summary>
     public static bool TryReserveBuildSite(PlayerMobile bot, out Point3D site) =>
-        BotWaypoints.TakeBuildSite(bot.Map, out site);
+        BotWaypoints.ClaimBuildSite(bot.Serial.Value, bot.Map, out site);
 
     // ---- Commands -----------------------------------------------------------------
 

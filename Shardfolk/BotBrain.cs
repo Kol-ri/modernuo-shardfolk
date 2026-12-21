@@ -403,6 +403,7 @@ public sealed class BotBrain
         EndFight(Body);
         BotStats.OnBrainStopped(this);
         BotSpots.Release(Profile.Serial);
+        BotWaypoints.ReleaseBuildSite(Profile.Serial);
         IsControlled = false;
     }
 
@@ -631,6 +632,7 @@ public sealed class BotBrain
         LogoutPending = false;
         Activity = "offline";
         _timer.Cancel();
+        BotWaypoints.ReleaseBuildSite(Profile.Serial);
 
         BotStats.Add(BotStat.RhythmLogout);
         BotManager.SaveProfiles();

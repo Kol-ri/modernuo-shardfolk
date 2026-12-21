@@ -39,6 +39,7 @@ public sealed class MarketAddon : IBotAddon
         {
             BotPrices.Build();
             MarketStore.Load();
+            MarketShopHouses.ReportUnknownFacets();
         }
     }
 
@@ -48,6 +49,7 @@ public sealed class MarketAddon : IBotAddon
     {
         MarketChat.MaybeOffer(brain, bot);
         MarketShops.MaybeTend(brain, bot);
+        MarketShopHouses.OnThink(brain, bot);
         return false;
     }
 
@@ -61,11 +63,19 @@ public sealed class MarketAddon : IBotAddon
 
     public bool HoldsItem(BotBrain brain, Item item) => MarketTrade.KeepsGoods(brain, item.GetType());
 
+    // A bot saving for its shop house keeps its gold for it.
+    public int SavingFor(BotBrain brain) => MarketShopHouses.SavingFor(brain);
+
     public void WatchLines(BotBrain brain, List<string> lines)
     {
         if (MarketTrade.KeptLine(brain) is { } line)
         {
             lines.Add(line);
+        }
+
+        if (MarketShopHouses.WatchLine(brain) is { } saving)
+        {
+            lines.Add(saving);
         }
     }
 
@@ -77,6 +87,7 @@ public sealed class MarketAddon : IBotAddon
     public void OnBrainStopped(BotBrain brain)
     {
         MarketTrade.OnBrainStopped(brain);
+        MarketShopHouses.Forget(brain.Profile.Serial);
 
         var serial = brain.Profile.Serial;
         MarketChat.Forget((Serial)serial);
@@ -97,7 +108,7 @@ public sealed class MarketAddon : IBotAddon
 
     public void AddStatsLines(List<string> lines) =>
         lines.Add(
-            $"Market: {MarketTrade.Completed} trades ({MarketTrade.CompletedGold}gp), {MarketTrade.Cancelled} cancelled, {MarketTrade.OpenDeals} open, {MarketShops.ShopCount} bot shops"
+            $"Market: {MarketTrade.Completed} trades ({MarketTrade.CompletedGold}gp), {MarketTrade.Cancelled} cancelled, {MarketTrade.OpenDeals} open, {MarketShops.ShopCount} bot shops, {MarketShopHouses.Bought} shop houses bought, {MarketShopHouses.SaverCount} bots saving for one"
         );
 
     // Bots pay at most the market bid for a player-vendor listing of a traded type.

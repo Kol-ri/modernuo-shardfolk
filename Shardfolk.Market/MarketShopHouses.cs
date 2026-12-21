@@ -1,0 +1,568 @@
+// =====================================================================================
+//  Shardfolk.Market / MarketShopHouses.cs
+//
+//  How a crafter or merchant gets the house its shop goes in. One with goods to sell and no
+//  house saves up shopHouseCost; it keeps that gold back from everything it can do without
+//  (IBotAddon.SavingFor). With enough, it looks for a plot near its home (ShopPlotSearch), walks
+//  there, pays, places the smallest house by the normal placement rules and opens its shop.
+//
+//  Savers: at most as many per facet as there are free shop slots (shopsPerFacet less the shop
+//  houses that stand), the richest first. One that gains nothing in two hours of running gives
+//  its place up, so a bot that cannot earn does not block one that can. Kept in memory: after a
+//  restart they are picked again.
+// =====================================================================================
+
+using System;
+using System.Collections.Generic;
+using Server.Items;
+using Server.Logging;
+using Server.Mobiles;
+using Server.Multis;
+
+namespace Server.Shardfolk;
+
+public static class MarketShopHouses
+{
+    private static readonly ILogger logger = LogFactory.GetLogger(typeof(MarketShopHouses));
+
+    // How often a bot that is not saving asks whether it should, and how often a saver is looked at.
+    private const int AskEveryMs = 5 * 60 * 1000;
+    private const int SaverEveryMs = 60 * 1000;
+
+    // Running time (pauses not counted) without a new high in its gold before a saver gives up.
+    internal const long StallMs = 2 * 60 * 60 * 1000L;
+
+    // Running time for one walk to a plot.
+    private const long TripMs = 10 * 60 * 1000L;
+
+    // Plots it could not reach or build on before it gives up for now.
+    private const int MaxTrips = 3;
+
+    // How long a bot that gave up waits before it may save again.
+    private const long RestMs = 6 * 60 * 60 * 1000L;
+
+    // Placement checks per think: about 0.1 ms on average.
+    private const int ChecksPerThink = 50;
+
+    // A bot takes a poorer saver's place only with this much more gold, or two equals would keep swapping.
+    private const int SwapMargin = 500;
+
+    // Two savers' plots are at least this far apart.
+    private const int PlotGap = 12;
+
+    private const long HouseCountMs = 30 * 1000;
+    private const long NoPlotLogMs = 60 * 60 * 1000L;
+
+    private sealed class Saver
+    {
+        public BotBrain Brain;
+        public Map Map;
+        public long Best;
+        public long Stalled;
+        public long LastCheck;
+        public ShopPlotSearch Search;
+        public Point3D? Site;
+        public bool OnTrip;
+        public long TripTime;
+        public int Trips;
+    }
+
+    private static readonly Dictionary<uint, Saver> _savers = new();
+    private static readonly Dictionary<uint, long> _next = new();
+    private static readonly Dictionary<Map, (long At, int Count)> _houses = new();
+    private static readonly Dictionary<Map, (long At, int Unlogged)> _noPlot = new();
+
+    public static int SaverCount => _savers.Count;
+
+    /// <summary>Shop houses bought since start-up.</summary>
+    public static int Bought { get; private set; }
+
+    /// <summary>Gold a bot needs before it goes for a plot: the price, a new shop's wages, and its own reserve.</summary>
+    internal static int Target(BotProfile profile) => MarketConfig.ShopHouseCost + MarketShops.NewShopBankGold + Math.Max(0, profile.GoldReserve);
+
+    /// <summary>What a saver keeps back from purchases it can do without; 0 for any other bot.</summary>
+    public static int SavingFor(BotBrain brain) =>
+        brain != null && _savers.ContainsKey(brain.Profile.Serial) ? Target(brain.Profile) : 0;
+
+    /// <summary>May bots buy shop houses on this facet? An empty <paramref name="facets"/> allows all; Ilshenar never has houses.</summary>
+    internal static bool FacetAllowed(string[] facets, Map map) =>
+        map != null && map != Map.Internal && map != Map.Ilshenar &&
+        (facets.Length == 0 || Array.Exists(facets, f => f.Equals(map.Name, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Start-up: a name in shopHouseFacets that is no facet would silently keep shops off the one that was meant.</summary>
+    internal static void ReportUnknownFacets()
+    {
+        foreach (var name in MarketConfig.ShopHouseFacets)
+        {
+            if (!name.Equals("none", StringComparison.OrdinalIgnoreCase) &&
+                (!Map.TryParse(name, null, out var map) || map == null || map == Map.Internal))
+            {
+                logger.Warning("Shardfolk.Market: shardfolk.market.shopHouseFacets names '{Name}', which is not a facet; ignored", name);
+            }
+        }
+    }
+
+    /// <summary>On a bot's think: joins the savers, or takes a saver one step on. Nothing happens while bots are paused.</summary>
+    public static void OnThink(BotBrain brain, PlayerMobile bot)
+    {
+        if (!MarketConfig.BotShops || BotConfig.PauseWhenEmpty && BotManager.PlayersOnline == 0)
+        {
+            return;
+        }
+
+        var serial = brain.Profile.Serial;
+        var now = Core.TickCount;
+
+        if (_next.TryGetValue(serial, out var next) && now - next < 0)
+        {
+            return;
+        }
+
+        if (_savers.TryGetValue(serial, out var saver))
+        {
+            _next[serial] = now + SaverEveryMs;
+            Tick(saver, bot, now);
+            return;
+        }
+
+        _next[serial] = now + AskEveryMs + Utility.Random(AskEveryMs / 2);
+
+        if (IsCandidate(brain, bot) && TryJoin(brain, bot, now))
+        {
+            _next[serial] = now + SaverEveryMs;
+        }
+    }
+
+    // ---- Who saves -------------------------------------------------------------------
+
+    private static bool Fits(BotBrain brain, PlayerMobile bot) =>
+        brain.Profile.Job?.ToLowerInvariant() is "crafter" or "merchant" && !BaseHouse.HasHouse(bot);
+
+    // Goods to sell are asked for too: a merchant only gets any from players, and an empty shop is no use.
+    private static bool IsCandidate(BotBrain brain, PlayerMobile bot) =>
+        Fits(brain, bot) && bot.Map?.Name == brain.Profile.HomeMap && FacetAllowed(MarketConfig.ShopHouseFacets, bot.Map) &&
+        MarketGoods.AllOwnGoods(brain, bot).Count > 0;
+
+    private static long GoldOf(PlayerMobile bot) => (long)BotEconomy.PackGold(bot) + Banker.GetBalance(bot);
+
+    private static bool TryJoin(BotBrain brain, PlayerMobile bot, long now)
+    {
+        var map = bot.Map;
+        var gold = GoldOf(bot);
+        var free = FreeSlots(map);
+
+        if (free <= 0)
+        {
+            return false;
+        }
+
+        var count = 0;
+        Saver poorest = null;
+        var least = long.MaxValue;
+        List<uint> away = null;
+
+        foreach (var (serial, s) in _savers)
+        {
+            if (s.Map != map)
+            {
+                continue;
+            }
+
+            // Logged out by the daily rhythm: its gold brings it back in when it returns.
+            if (!s.Brain.Profile.Online || s.Brain.Body is not { Deleted: false } body)
+            {
+                (away ??= []).Add(serial);
+                continue;
+            }
+
+            count++;
+
+            if (s.Site == null && GoldOf(body) is var g && g < least)
+            {
+                least = g;
+                poorest = s;
+            }
+        }
+
+        foreach (var serial in away ?? [])
+        {
+            _savers.Remove(serial);
+        }
+
+        if (count >= free)
+        {
+            if (poorest == null || gold < least + SwapMargin)
+            {
+                return false;
+            }
+
+            _savers.Remove(poorest.Brain.Profile.Serial);
+            poorest.Brain.Watch?.Add("a richer bot took its place saving for a shop house");
+        }
+
+        _savers[brain.Profile.Serial] = new Saver { Brain = brain, Map = map, Best = gold, LastCheck = now };
+        brain.Watch?.Add($"saving for a shop house: {gold} of {Target(brain.Profile)} gp");
+        return true;
+    }
+
+    /// <summary>Shop slots left on a facet: shopsPerFacet less the crafters and merchants with a house there.</summary>
+    internal static int FreeSlots(Map map) => MarketConfig.ShopsPerFacet - HousesOn(map);
+
+    private static int HousesOn(Map map)
+    {
+        var now = Core.TickCount;
+
+        if (_houses.TryGetValue(map, out var known) && now - known.At < HouseCountMs)
+        {
+            return known.Count;
+        }
+
+        var count = 0;
+
+        foreach (var profile in BotManager.AllBotProfiles)
+        {
+            if (ShopHouseOf(profile)?.Map == map)
+            {
+                count++;
+            }
+        }
+
+        _houses[map] = (now, count);
+        return count;
+    }
+
+    // The house of a bot whose job keeps shops, or null.
+    private static BaseHouse ShopHouseOf(BotProfile profile)
+    {
+        if (profile.Job?.ToLowerInvariant() is not ("crafter" or "merchant") ||
+            World.FindMobile((Serial)profile.Serial) is not PlayerMobile { Deleted: false } bot || !BaseHouse.HasHouse(bot))
+        {
+            return null;
+        }
+
+        foreach (var house in BaseHouse.GetHouses(bot))
+        {
+            if (house is { Deleted: false } && house.IsOwner(bot))
+            {
+                return house;
+            }
+        }
+
+        return null;
+    }
+
+    // ---- One saver ---------------------------------------------------------------------
+
+    private static void Tick(Saver s, PlayerMobile bot, long now)
+    {
+        var serial = s.Brain.Profile.Serial;
+
+        // A pause or a log-out in between is not running time.
+        var ran = Math.Min(now - s.LastCheck, 2L * SaverEveryMs);
+        s.LastCheck = now;
+
+        if (!Fits(s.Brain, bot) || SaversOn(s.Map) > FreeSlots(s.Map))
+        {
+            _savers.Remove(serial);
+            return;
+        }
+
+        if (bot.Map != s.Map || MarketTrade.IsBusy(bot))
+        {
+            return;
+        }
+
+        if (s.OnTrip)
+        {
+            s.TripTime += ran;
+
+            if (s.TripTime >= TripMs)
+            {
+                s.Brain.Watch?.Add($"could not get to the plot at {s.Site}");
+                DropSite(s, now);
+            }
+
+            return;
+        }
+
+        var gold = GoldOf(bot);
+
+        if (s.Site == null && gold < Target(s.Brain.Profile))
+        {
+            if (gold > s.Best)
+            {
+                s.Best = gold;
+                s.Stalled = 0;
+            }
+            else
+            {
+                Stall(s, ran, now);
+            }
+
+            return;
+        }
+
+        // Sold since: it waits for new goods rather than own an empty shop.
+        if (MarketGoods.AllOwnGoods(s.Brain, bot).Count == 0)
+        {
+            Stall(s, ran, now);
+            return;
+        }
+
+        s.Stalled = 0;
+
+        // From here on at every think, until it is on its way.
+        _next[serial] = now;
+
+        if (s.Site == null)
+        {
+            Look(s, bot, now);
+            return;
+        }
+
+        var site = s.Site.Value;
+
+        if (s.Brain.StartErrand("going to look at a plot for its shop", s.Map, site, 2, b => Arrive(s, b, site)))
+        {
+            s.OnTrip = true;
+            s.TripTime = 0;
+            _next[serial] = now + SaverEveryMs;
+        }
+    }
+
+    // Two hours of running with nothing gained (or, with the gold, nothing to sell): another bot's turn.
+    private static void Stall(Saver s, long ran, long now)
+    {
+        s.Stalled += ran;
+
+        if (s.Stalled >= StallMs)
+        {
+            s.Brain.Watch?.Add("gives up saving for a shop house: no gain, or nothing to sell, for two hours");
+            Leave(s.Brain.Profile.Serial, now);
+        }
+    }
+
+    private static int SaversOn(Map map)
+    {
+        var count = 0;
+
+        foreach (var s in _savers.Values)
+        {
+            if (s.Map == map)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private static void Look(Saver s, PlayerMobile bot, long now)
+    {
+        s.Search ??= new ShopPlotSearch(s.Map, s.Brain.Home);
+
+        if (s.Search.Next(bot, ChecksPerThink, out var site) && !TakenBySaver(s, site))
+        {
+            s.Site = site;
+            s.Brain.Watch?.Add($"found a plot for a shop house at {site}");
+        }
+        else if (s.Search.Done)
+        {
+            NoPlot(s, now);
+        }
+    }
+
+    private static bool TakenBySaver(Saver self, Point3D site)
+    {
+        foreach (var s in _savers.Values)
+        {
+            if (s != self && s.Map == self.Map && s.Site is { } other && BotEconomy.Distance(other, site) < PlotGap)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // At the plot. The errand may be an old one: its saver gave up, or was given another plot.
+    private static void Arrive(Saver s, PlayerMobile bot, Point3D site)
+    {
+        var serial = s.Brain.Profile.Serial;
+
+        if (!_savers.TryGetValue(serial, out var current) || current != s || s.Site != site || bot.Map != s.Map)
+        {
+            return;
+        }
+
+        var cost = MarketConfig.ShopHouseCost;
+
+        if (GoldOf(bot) < cost + MarketShops.NewShopBankGold)
+        {
+            // It spent some on the way (materials, a revive): save on, and look again from the start.
+            s.Site = null;
+            s.OnTrip = false;
+            s.Search = null;
+            return;
+        }
+
+        if (!BotEconomy.TryBuyAndPlaceHouse(bot, ShopPlotSearch.NewDeed(), site, cost))
+        {
+            s.Brain.Watch?.Add($"could not place a shop house at {site}");
+            DropSite(s, Core.TickCount);
+            return;
+        }
+
+        _savers.Remove(serial);
+        _houses.Remove(s.Map);
+        Bought++;
+        s.Brain.Profile.Remember("Bought a house for my shop.");
+        logger.Information(
+            "Shardfolk.Market: {Bot} ({Trade}) bought a shop house for {Cost} gp at {Spot} on {Map}",
+            bot.Name, s.Brain.Profile.Speciality ?? s.Brain.Profile.Job, cost, site, s.Map
+        );
+
+        // The vendor's wages come out of the bank.
+        var wages = MarketShops.NewShopBankGold - Banker.GetBalance(bot);
+
+        if (wages > 0)
+        {
+            BotEconomy.DepositExtraGold(bot, Math.Max(0, BotEconomy.PackGold(bot) - wages));
+        }
+
+        MarketShops.OpenNow(s.Brain, bot);
+    }
+
+    private static void DropSite(Saver s, long now)
+    {
+        s.Site = null;
+        s.OnTrip = false;
+
+        if (++s.Trips >= MaxTrips)
+        {
+            NoPlot(s, now);
+        }
+    }
+
+    private static void NoPlot(Saver s, long now)
+    {
+        s.Brain.Watch?.Add("found no plot for a shop house near home");
+        Leave(s.Brain.Profile.Serial, now);
+
+        var seen = _noPlot.TryGetValue(s.Map, out var last);
+
+        if (seen && now - last.At < NoPlotLogMs)
+        {
+            _noPlot[s.Map] = (last.At, last.Unlogged + 1);
+            return;
+        }
+
+        _noPlot[s.Map] = (now, 0);
+        logger.Information(
+            "Shardfolk.Market: no plot for a shop house within {Range} tiles of {Home} on {Map} for {Bot}, who tries again in {Hours} hours ({More} more on this facet since the last such line)",
+            ShopPlotSearch.Range, s.Brain.Home, s.Map, s.Brain.Profile.Name, RestMs / 3600000, last.Unlogged
+        );
+    }
+
+    private static void Leave(uint serial, long now)
+    {
+        _savers.Remove(serial);
+        _next[serial] = now + RestMs;
+    }
+
+    /// <summary>The bot stopped (deleted, retired).</summary>
+    internal static void Forget(uint serial)
+    {
+        _savers.Remove(serial);
+        _next.Remove(serial);
+    }
+
+    // ---- What staff see ------------------------------------------------------------------
+
+    internal static string WatchLine(BotBrain brain)
+    {
+        if (!_savers.TryGetValue(brain.Profile.Serial, out var s))
+        {
+            return null;
+        }
+
+        var gold = brain.Body is { } bot ? GoldOf(bot) : 0;
+
+        return s.OnTrip ? $"Walking to a plot for its shop house at {s.Site}" :
+            gold >= Target(brain.Profile) ? $"Has the {Target(brain.Profile)} gp for a shop house; looking for a plot, or waiting for goods to sell" :
+            $"Saving for a shop house: {gold} of {Target(brain.Profile)} gp";
+    }
+
+    /// <summary>For [BotMarket shops: slots per facet, houses with no shop in them, and the savers.</summary>
+    internal static List<string> Describe()
+    {
+        var lines = new List<string>();
+        var maps = new Dictionary<Map, int>();
+
+        foreach (var profile in BotManager.AllBotProfiles)
+        {
+            if (ShopHouseOf(profile) is not { } house)
+            {
+                continue;
+            }
+
+            maps[house.Map] = maps.GetValueOrDefault(house.Map) + 1;
+
+            if (!MarketShops.HasShop(profile.Serial))
+            {
+                lines.Add($"{profile.Name} ({profile.Speciality ?? profile.Job}): a house at {house.Location} on {house.Map}, no shop in it yet");
+            }
+        }
+
+        foreach (var (map, count) in maps)
+        {
+            lines.Insert(0, $"Shop houses on {map}: {count} of {MarketConfig.ShopsPerFacet}");
+        }
+
+        lines.Add(
+            $"A shop house costs {MarketConfig.ShopHouseCost} gp; bots buy them on " +
+            $"{(MarketConfig.ShopHouseFacets.Length == 0 ? "every facet they live on" : string.Join(", ", MarketConfig.ShopHouseFacets))}. " +
+            $"Saving for one: {_savers.Count}"
+        );
+
+        foreach (var s in _savers.Values)
+        {
+            lines.Add($"{s.Brain.Profile.Name} ({s.Brain.Profile.Speciality ?? s.Brain.Profile.Job}, {s.Map}): {WatchLine(s.Brain)}");
+        }
+
+        return lines;
+    }
+
+    // ---- Tests -----------------------------------------------------------------------------
+
+    internal static bool JoinForTests(BotBrain brain, PlayerMobile bot) => IsCandidate(brain, bot) && TryJoin(brain, bot, Core.TickCount);
+
+    /// <summary>One look at a saver, as if <paramref name="ran"/> ms of running had passed (counted up to the pause limit).</summary>
+    internal static void TickForTests(BotBrain brain, PlayerMobile bot, long ran)
+    {
+        if (_savers.TryGetValue(brain.Profile.Serial, out var s))
+        {
+            s.LastCheck = Core.TickCount - ran;
+            Tick(s, bot, Core.TickCount);
+        }
+    }
+
+    internal static void ArriveForTests(BotBrain brain, PlayerMobile bot, Point3D site)
+    {
+        if (_savers.TryGetValue(brain.Profile.Serial, out var s))
+        {
+            s.Site = site;
+            s.OnTrip = true;
+            Arrive(s, bot, site);
+        }
+    }
+
+    internal static void ClearForTests()
+    {
+        _savers.Clear();
+        _next.Clear();
+        _houses.Clear();
+        _noPlot.Clear();
+        Bought = 0;
+    }
+}

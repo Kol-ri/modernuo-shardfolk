@@ -8,7 +8,8 @@
 //  [BotMarket test <bot>     a sample offer from that bot: the canned line, the LLM's line, and
 //                             which a real offer would use
 //  [BotMarket log [on|off]   log every market line and its source, until restart
-//  [BotMarket shops          every bot shop: where, listings, vendor gold, the bot's bank
+//  [BotMarket shops          every bot shop: where, listings, vendor gold, the bot's bank;
+//                             then shop houses per facet, those with no shop yet, and who is saving
 //  [BotMarket shop <bot>     dev (shardfolk.devCommands): give a crafter bot a house near home,
 //                             a few goods if it has none, and its shop now
 //  [BotMarket tend <bot>     dev: move the bot into its house and tend its shop now
@@ -62,10 +63,15 @@ public static class MarketCommands
                 BotReply.Send(from, line);
             }
 
+            foreach (var line in MarketShopHouses.Describe())
+            {
+                BotReply.Send(from, line);
+            }
+
             return;
         }
 
-        if (e.Arguments[0].Equals("shop", StringComparison.OrdinalIgnoreCase) ||
+        if (e.Arguments[0].Equals("shop",StringComparison.OrdinalIgnoreCase) ||
             e.Arguments[0].Equals("tend", StringComparison.OrdinalIgnoreCase))
         {
             var setUp = e.Arguments[0].Equals("shop", StringComparison.OrdinalIgnoreCase);

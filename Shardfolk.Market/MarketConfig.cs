@@ -41,6 +41,16 @@ public static class MarketConfig
     /// <summary>shardfolk.market.shopsPerFacet: the most bot shops on one facet.</summary>
     public static readonly int ShopsPerFacet = Math.Max(0, Int("shopsPerFacet", 20));
 
+    /// <summary>shardfolk.market.shopHouseCost (0-1,000,000): what a crafter or merchant pays for the
+    /// house its shop goes in. Builders pay shardfolk.houseDeedCost instead.</summary>
+    public static readonly int ShopHouseCost = Math.Clamp(Int("shopHouseCost", 10000), 0, 1000000);
+
+    /// <summary>shardfolk.market.shopHouseFacets: the facets bots buy shop houses on, e.g. "Trammel,Malas".
+    /// Empty = every facet bots live on; "none" = nowhere. Houses and shops that already stand are not affected.</summary>
+    public static readonly string[] ShopHouseFacets =
+        (ServerConfiguration.GetSetting(ShardfolkSettings.Key("market.shopHouseFacets"), "") ?? "")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     /// <summary>
     /// shardfolk.market.llmWaitSeconds: with the LLM on, how long a bot waits for it to phrase an
     /// offer, thanks or refusal before saying the plain line (0 = always the plain line). With every

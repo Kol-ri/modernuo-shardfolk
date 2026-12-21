@@ -598,7 +598,7 @@ public static class BotJobs
         // Nothing pays at its skill: it buys only to practise, from a small daily budget.
         var practising = BotCrafting.Practising(bot, spec, state);
 
-        if (practising && BotCrafting.PractiseGoldLeft(state) <= 0)
+        if (practising && (BotCrafting.PractiseGoldLeft(state) <= 0 || BotAddons.SavingFor(brain) > 0))
         {
             return false;
         }
@@ -1005,7 +1005,7 @@ public static class BotJobs
         }
 
         // 2. Money to spend: browse a few player shops.
-        var browsing = BotEconomy.PackGold(bot) + Banker.GetBalance(bot) > profile.GoldReserve &&
+        var browsing = BotEconomy.PackGold(bot) + Banker.GetBalance(bot) > BotEconomy.Keeps(bot, profile.GoldReserve) &&
                        PlanShopping(brain, bot, plan, 3);
 
         // 3. Then hang around town for a while before the next round.
@@ -1431,9 +1431,18 @@ public static class BotJobs
         plan.Enqueue(BotStep.WalkTo("going to look at a plot of land", bot.Map, site, 2));
         plan.Enqueue(BotStep.Do("building a house", b =>
         {
-            if (!BotEconomy.TryPlaceHouse(b, site))
+            if (BotEconomy.TryPlaceHouse(b, site))
             {
-                logger.Warning("Shardfolk: {Name} could not place a house at {Site}", b.Name, site);
+                BotWaypoints.BuildSiteUsed(b.Serial.Value);
+            }
+            else if (!Multis.BaseHouse.HasHouse(b) && b.Backpack?.FindItemByType<HouseDeed>() != null)
+            {
+                BotWaypoints.BuildSiteRefused(b.Serial.Value, b.Name);
+            }
+            else
+            {
+                // Nothing wrong with the plot: the deed is gone, or it got a house some other way.
+                BotWaypoints.ReleaseBuildSite(b.Serial.Value);
             }
         }));
     }
@@ -1652,7 +1661,7 @@ public static class BotJobs
 
         var money = BotEconomy.PackGold(bot) + Banker.GetBalance(bot);
 
-        if (money <= brain.Profile.GoldReserve)
+        if (money <= BotEconomy.Keeps(bot, brain.Profile.GoldReserve))
         {
             return false;
         }
