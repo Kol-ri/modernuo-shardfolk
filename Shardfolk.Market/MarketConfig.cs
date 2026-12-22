@@ -24,6 +24,10 @@ public static class MarketConfig
     /// players move an item's reference price away from the middle of its NPC prices.</summary>
     public static readonly int SwingPercent = Math.Clamp(Int("swingPercent", 30), 0, 90);
 
+    /// <summary>shardfolk.market.trendUnits (at least 10): how many units traded with players in the last
+    /// 7 days, all one way, move the reference price half of swingPercent. Higher = prices react less.</summary>
+    public static readonly int TrendUnits = Math.Max(10, Int("trendUnits", 200));
+
     /// <summary>shardfolk.market.spreadPercent (1-45): bots buy this much below the reference
     /// price and sell this much above it.</summary>
     public static readonly int SpreadPercent = Math.Clamp(Int("spreadPercent", 10), 1, 45);

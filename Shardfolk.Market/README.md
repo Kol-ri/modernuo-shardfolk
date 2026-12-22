@@ -22,15 +22,21 @@ buying from a bot to sell to an NPC, never pays.
   traded at all.
 - What NPCs pay for the actual goods counts too: an exceptional or magic item is never sold
   for less than an NPC would pay for it.
-- Bots buy at `spreadPercent` below the reference price and sell at `spreadPercent` above it,
-  so buying from one bot to sell to another never pays either.
+- Bots buy at `spreadPercent` below the reference price and sell at `spreadPercent` above it, and
+  whatever the reference does, no bot pays more than the middle of the NPC prices or asks less
+  than it. That line does not move with trades, so buying from one bot to sell to another, or
+  the other way round, never pays: not in one lot or many, not with several characters, and not
+  by waiting, at any `swingPercent`, `spreadPercent` and `trendUnits`.
 
 ## Market prices
 
 Each traded type's reference price starts in the middle of its NPC floor and ceiling, and
 moves with the last 7 days of trades between bots and players, by up to `swingPercent`: bots
 selling to players pushes it up, bots buying from players pushes it down (so dumping goods on
-bots lowers what they pay). A few trades barely move it; it never leaves the NPC bounds.
+bots lowers what they pay). `trendUnits` units traded one way move it half of `swingPercent`, and
+three times as many three quarters of it, so a few trades barely move it; it never leaves the NPC bounds.
+A lot is priced with its own effect on the reference included: a big lot costs more each to buy,
+and fetches less each, than a small one, and splitting it up changes little.
 Trades between bots (a bot buying at a bot's shop) do not count.
 
 Bots buying at player vendors pay at most the market bid for a traded type. (For any item,
@@ -230,6 +236,7 @@ shows one bot's progress.
 |---|---|---|
 | `enabled` | `true` | Off = the add-on does not register; bots buy at player vendors by the core rules only. |
 | `swingPercent` | `30` | How far (0-90 %) the last 7 days of trades with players move a reference price from the middle of its NPC prices. |
+| `trendUnits` | `200` | How many units traded one way in those 7 days move the price half of `swingPercent` (at least 10). Higher = prices react less, to big lots too; up to 2.14.0 it was fixed at 50. |
 | `spreadPercent` | `10` | Bots buy this much (1-45 %) below the reference price and sell this much above it. Prices stay strictly inside the NPC bounds either way. |
 | `tradeWithPlayers` | `true` | `wts`/`wtb` offers and secure trades with bots, and bots' own offers. |
 | `tradeGoldPerHour` | `5000` | The most gold one bot, and one player, moves in trades between players and bots in an hour. `0` = no limit. |
@@ -247,7 +254,7 @@ Out-of-range values are clamped. All are read at start-up.
 
 | Command | Access | What it does |
 |---|---|---|
-| `[BotMarket` | GameMaster | The settings, open offers and trades, trades since start-up, bot shops, and the item types traded in the last 7 days (most traded first): NPC floor and ceiling, reference, bid and ask per unit, units bots bought and sold. |
+| `[BotMarket` | GameMaster | The settings, open offers and trades, trades since start-up, bot shops, and the item types traded in the last 7 days (most traded first): NPC floor and ceiling, reference, bid and ask for a lot of 100 (1 for goods that do not stack), units bots bought and sold. |
 | `[BotMarket <item> [amount]` | GameMaster | Any traded item type, with or without trades: what NPC shops pay and charge, the market reference and the last 7 days' trades (or "no trades"), then what bots pay and ask for a lot of that amount, the lowest ask a generous bot makes (with `Shardfolk.Mind`), and what NPCs would pay for the lot (or why it is not traded). |
 | `[BotMarket test <bot name>` | GameMaster | A sample offer from that bot (something it needs, else its own goods): the canned line, the LLM's line with how long it took (no time limit here), and which a real offer would use and why. Nothing is offered. |
 | `[BotMarket log [on\|off]` | GameMaster | Shows, or switches until restart, the market line log (`shardfolk.market.log`). |
