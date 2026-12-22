@@ -93,6 +93,12 @@ public sealed record BotRequest(BotRequestKind Kind, string Text, string Place =
     public BotPlace? Target { get; init; }
 
     /// <summary>
+    /// Guide: only asked where it is ("where's the bank?", "I'm looking for the bank"), not to be taken. If
+    /// the bot knows no such place, the line was talk about something else.
+    /// </summary>
+    public bool Question { get; init; }
+
+    /// <summary>
     /// Only asks whether the bot would do it: the add-on answers Started or Refused and neither
     /// starts nor says anything.
     /// </summary>

@@ -46,6 +46,9 @@ public enum PromiseCheck
     /// <summary>As All, but following, coming, leading and waiting may be said: the bot really is following this player (a party companion and its master).</summary>
     AllowFollow,
 
+    /// <summary>As AllowFollow, and "I'll show you the way" too: the bot is leading this player somewhere right now.</summary>
+    AllowLead,
+
     /// <summary>No promise check: the caller phrases an action it has already started (a Market offer).</summary>
     Off,
 }
@@ -694,14 +697,15 @@ public static class BotLlm
     {
         "meet you at", "meet you by", "meet you in", "meet you there", "meet me at", "meet me by", "meet me in",
         "meet me there", "i'll sell you", "i will sell you", "i'll give you", "i will give you", "on my way",
-        "let's go", "lets go", "let's head", "lets head", "i'll show you the way", "i will show you the way",
-        "i'll take you", "i will take you", "i'll bring you", "i will bring you"
+        "let's go", "lets go", "let's head", "lets head"
     };
 
     /// <summary>
     /// True if <paramref name="line"/> promises a deed that <paramref name="check"/> does not allow:
-    /// following, coming, leading or waiting (unless <see cref="PromiseCheck.AllowFollow"/>), meeting
-    /// somewhere, selling or giving, heading off together. Pure string work, any thread.
+    /// following, coming or waiting (unless <see cref="PromiseCheck.AllowFollow"/>), leading the way (unless
+    /// <see cref="PromiseCheck.AllowLead"/>), meeting somewhere, selling, giving or fetching, heading off
+    /// together. The wordings of leading, following and fetching are read by <see cref="BotPromises"/>.
+    /// Pure string work, any thread.
     /// </summary>
     public static bool IsPromise(ReadOnlySpan<char> line, PromiseCheck check = PromiseCheck.All)
     {
@@ -718,7 +722,8 @@ public static class BotLlm
         }
 
         return BotChat.ContainsAnyWord(buffer, OtherPromises) ||
-               check != PromiseCheck.AllowFollow && BotChat.ContainsAnyWord(buffer, FollowPromises);
+               check == PromiseCheck.All && BotChat.ContainsAnyWord(buffer, FollowPromises) ||
+               BotPromises.Agrees(buffer, check == PromiseCheck.AllowFollow, check == PromiseCheck.AllowLead);
     }
 
     /// <summary>One chat line from model text (see Clean), or null. Pure string work, any thread.</summary>

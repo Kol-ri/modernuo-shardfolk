@@ -79,6 +79,11 @@ public static class MindRequests
             return false;
         }
 
+        if (request.Question)
+        {
+            return OnWhereQuestion(brain, player, request);
+        }
+
         // Parties does the joining; whether this bot cares to is its nature.
         if (request.Kind == BotRequestKind.PartyUp && brain.BusyWith == null && MoodRefuses(brain, player, false))
         {
@@ -88,6 +93,36 @@ public static class MindRequests
         }
 
         BotRequests.Ask(brain, player, request);
+        return true;
+    }
+
+    /// <summary>
+    /// "Where's the bank?", "I'm looking for the bank": the bot leads the way, or, if it cannot or will not
+    /// just now, says where it is. False if it knows no such place: the line is ordinary talk.
+    /// </summary>
+    private static bool OnWhereQuestion(BotBrain brain, PlayerMobile player, BotRequest request)
+    {
+        var bot = brain.Body;
+
+        if (!BotPlaces.TryFind(brain, bot, request.Place, out var place, true) || place.Map != bot.Map || place.Kind == BotPlaceKind.DungeonInside)
+        {
+            return false;
+        }
+
+        if (brain.BusyWith == null && (brain.Request == null || brain.Request.Player == player) && player.Combatant != bot &&
+            ActiveFor(player, brain) < MindConfig.RequestsPerPlayer && !MoodRefuses(brain, player, false))
+        {
+            BotRequests.Ask(brain, player, request with { Target = place });
+            return true;
+        }
+
+        if (BotPlaces.Directions(place, bot.Location, null) is not { } directions)
+        {
+            return false;
+        }
+
+        BotStats.AddRequest(request.Kind, BotRequestOutcome.Refused);
+        BotRequests.Reply(brain, player, request.Text, directions);
         return true;
     }
 
@@ -281,7 +316,7 @@ public static class MindRequests
     }
 
     /// <summary>Why this bot will not lead anyone to this dungeon's entrance, or null: only one it would hunt in itself.</summary>
-    private static string DungeonDanger(PlayerMobile bot, BotPlace place)
+    internal static string DungeonDanger(PlayerMobile bot, BotPlace place)
     {
         var map = place.Map;
 

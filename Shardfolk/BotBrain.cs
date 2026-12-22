@@ -4292,8 +4292,7 @@ public sealed partial class BotBrain
         var system = BuildSystemPrompt(bot, speaker);
         var history = BotChatHistory.Get(botSerial.Value, speakerSerial.Value, Core.TickCount);
 
-        // A companion talking to its own master really is following: it may say so.
-        var promises = BotAddons.FollowsPlayer(this, speaker) ? PromiseCheck.AllowFollow : PromiseCheck.All;
+        var promises = PromisesTo(speaker);
 
         BotLlm.RequestReply(
             system,
@@ -4436,6 +4435,12 @@ public sealed partial class BotBrain
         }
     }
 
+    // What the bot may say it does for this player: only what it is doing (a request, a companion and its master).
+    private PromiseCheck PromisesTo(Mobile speaker) =>
+        _request is { } request && request.Player == speaker
+            ? request.Kind == BotRequestKind.Guide ? PromiseCheck.AllowLead : PromiseCheck.AllowFollow
+            : BotAddons.FollowsPlayer(this, speaker) ? PromiseCheck.AllowFollow : PromiseCheck.All;
+
     /// <summary>Back on the game thread. Re-check everything: the world has moved on.</summary>
     private void DeliverReply(Serial botSerial, Serial speakerSerial, string heard, string reply, bool droppedPromise)
     {
@@ -4455,6 +4460,15 @@ public sealed partial class BotBrain
         }
 
         var speaker = World.FindMobile(speakerSerial);
+
+        // The walk it was asked about may have ended while the model was thinking.
+        if (reply != null && BotLlm.IsPromise(reply, PromisesTo(speaker)))
+        {
+            BotStats.Add(BotStat.LlmFiltered);
+            Watch?.Add($"reply dropped (an empty promise): {reply}");
+            reply = null;
+            droppedPromise = true;
+        }
 
         if (reply != null && BotAddons.RejectReply(this, speaker, reply) is { } why)
         {

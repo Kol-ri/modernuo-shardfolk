@@ -732,9 +732,11 @@ public static class MarketShops
             }
 
             var listings = CountListings(vendor);
+            var house = vendor.House ?? BaseHouse.FindHouseAt(vendor);
+            var trade = bot != null && BotManager.GetBrain(bot) is { } brain ? $" ({BotCrafting.ShortJobLabel(brain.Profile)})" : "";
 
             lines.Add(
-                $"{bot?.Name ?? $"bot {botSerial}"}: \"{vendor.ShopName}\" in a {(BaseHouse.FindHouseAt(vendor) is { } house ? ShopHouse.NameOf(house) : "house")} " +
+                $"{bot?.Name ?? $"bot {botSerial}"}{trade}: sign \"{house?.Sign?.Name ?? "none"}\", vendor \"{vendor.ShopName}\", in a {(house != null ? ShopHouse.NameOf(house) : "house")} " +
                 $"at {vendor.Location} on {vendor.Map}, {listings} listed, " +
                 $"vendor holds {vendor.HoldGold} gp, charges {Charge(vendor)} gp a day; bot's bank {(bot != null ? Banker.GetBalance(bot) : 0)} gp"
             );

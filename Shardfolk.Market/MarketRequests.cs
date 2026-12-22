@@ -243,15 +243,91 @@ public static class MarketRequests
 
     // ---- Bot shops as places ----------------------------------------------------------
 
-    /// <summary>"briar's shop", "briar holt's store", "your shop": that bot's shop on this bot's facet, or null.</summary>
+    // A shop asked for by its trade is looked for this far around, a walk the bot can make; else the
+    // words mean the town's NPC.
+    private const int TradeShopTiles = 500;
+
+    // What a player calls the shop of each crafter's trade.
+    private static readonly Dictionary<CrafterSpeciality, string[]> TradeWords = new()
+    {
+        [CrafterSpeciality.Blacksmith] = ["blacksmith", "smith", "smithy"],
+        [CrafterSpeciality.Tailor] = ["tailor", "clothes", "clothing"],
+        [CrafterSpeciality.Carpenter] = ["carpenter", "woodworker", "furniture"],
+        [CrafterSpeciality.Tinker] = ["tinker"],
+        [CrafterSpeciality.Bowyer] = ["bowyer", "fletcher", "bow"]
+    };
+
+    private static readonly string[] MerchantWords = ["merchant", "trader"];
+
+    /// <summary>
+    /// The bot shop on this bot's facet that <paramref name="name"/> means, or null: by its owner ("briar's
+    /// shop", "briar holt's store", "your shop"), by the name on its sign or vendor ("needle and thread"), or
+    /// by its trade ("tailor's shop", the nearest within a walk).
+    /// </summary>
     public static BotPlace? FindPlace(BotBrain brain, string name)
     {
-        if (brain?.Body is not { } bot || !TryShopOwner(name, out var owner))
+        if (brain?.Body is not { } bot || string.IsNullOrEmpty(name))
         {
             return null;
         }
 
-        return TryFindShop(bot, (o, _) => owner == "your" ? o == bot : IsOwner(o.Name, owner), out var shop) ? shop : null;
+        var isShopOf = TryShopOwner(name, out var owner);
+
+        if (isShopOf && TryFindShop(bot, (o, _) => owner == "your" ? o == bot : IsOwner(o.Name, owner), out var shop))
+        {
+            return shop;
+        }
+
+        // "needle and thread", also with "shop" after it.
+        var bare = name;
+
+        foreach (var word in ShopWords)
+        {
+            if (name.Length > word.Length && name.EndsWith(word, StringComparison.Ordinal))
+            {
+                bare = name[..^word.Length];
+                break;
+            }
+        }
+
+        string signed = null;
+
+        bool IsSigned(Mobile o, PlayerVendor vendor)
+        {
+            foreach (var sign in new[] { (vendor.House ?? BaseHouse.FindHouseAt(vendor))?.Sign?.Name, vendor.ShopName })
+            {
+                if (!string.IsNullOrWhiteSpace(sign) && BotPlaces.CleanName(sign) is { Length: > 0 } said && (said == name || said == bare))
+                {
+                    signed = sign.Trim();
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (TryFindShop(bot, IsSigned, out shop))
+        {
+            return shop with { Name = signed };
+        }
+
+        return isShopOf && TryFindShop(bot, (o, _) => IsTrade(o, owner), out shop) &&
+               BotEconomy.Distance(bot.Location, shop.Location) <= TradeShopTiles &&
+               BotPlaces.MayWalk(shop.Map, shop.Location, BotPlaceKind.Shop)
+            ? shop
+            : null;
+    }
+
+    private static bool IsTrade(Mobile owner, string said)
+    {
+        if (BotManager.GetBrain(owner)?.Profile is not { } profile)
+        {
+            return false;
+        }
+
+        return BotCrafting.IsCrafter(profile)
+            ? Array.IndexOf(TradeWords[BotCrafting.SpecOf(profile).Id], said) >= 0
+            : profile.Job?.Equals("merchant", StringComparison.OrdinalIgnoreCase) == true && Array.IndexOf(MerchantWords, said) >= 0;
     }
 
     /// <summary>"briar's shop" -> "briar"; false if the words are not a shop of someone's.</summary>

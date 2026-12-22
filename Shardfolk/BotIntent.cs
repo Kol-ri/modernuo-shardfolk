@@ -25,7 +25,8 @@ public static class BotIntent
         "follow", "come", "walk", "accompany", "take", "show", "lead", "guide", "bring", "wait", "stay", "stand", "hold",
         "leave", "go", "shoo", "get", "buzz", "bother", "back", "sell", "buy", "party", "join", "hunt", "hunting", "group",
         "team", "doing", "up", "working", "stop", "wyd", "move", "mind", "nevermind", "nvm", "far enough", "the way",
-        "find it", "fight", "adventure", "adventuring", "busy", "what is it you"
+        "find it", "fight", "adventure", "adventuring", "busy", "what is it you", "where", "wheres", "looking", "trying to find", "need to find",
+        "which way", "how do i find", "how can i find", "directions to"
     };
 
     // Taken off the start of a line, again and again, before the request is read.
@@ -59,6 +60,35 @@ public static class BotIntent
     private static readonly string[] GuideWhole =
     {
         "show me the way", "show us the way", "lead the way", "lead me", "guide me", "take me there", "lead me there", "guide me there", "show me the way there"
+    };
+
+    // Asking for a place without asking to be taken: a guide too, if the bot knows the place (BotRequest.Question).
+    // A longer phrase goes before the one it starts with.
+    private static readonly string[] AskStarts =
+    {
+        "i'm looking for", "im looking for", "i am looking for", "we're looking for", "we are looking for", "looking for", "i'm trying to find", "im trying to find",
+        "i am trying to find", "i need to find", "i need to get to", "i want to get to", "i'm trying to get to", "im trying to get to",
+        "where's", "wheres", "where is", "where can i find", "where do i find", "where could i find", "where might i find",
+        "do you know where", "you know where", "tell me where", "show me where",
+        "do you know the way to", "you know the way to", "tell me the way to", "what's the way to", "whats the way to", "what is the way to",
+        "how do i get to", "how can i get to", "how do we get to", "how would i get to", "how to get to", "tell me how to get to", "do you know how to get to",
+        "how do i find", "how can i find", "which way to", "which way is", "which way do i go to", "which way do i go for", "directions to", "show me", "show us"
+    };
+
+    // Added to such a line, before or after it, they ask to be taken: "I'm looking for the bank, can you take me?"
+    private static readonly string[] TakeMe =
+    {
+        "take me there", "take me", "take us there", "take us", "lead me there", "lead me", "lead us there", "lead the way", "guide me there", "guide me",
+        "show me the way there", "show me the way", "show us the way", "show me where it is", "show me where", "show me there", "show me", "walk me there", "bring me there"
+    };
+
+    private static readonly string[] TakeMeOpeners = { "can you", "could you", "would you", "will you", "can u", "could u", "please", "pls", "and", "so", "maybe" };
+
+    // More small talk around such a line.
+    private static readonly string[] AskClosers =
+    {
+        "do you know where it is", "do you know where that is", "do you know the way", "do you know it", "do you know", "can you help me", "can you help", "could you help me",
+        "could you help", "any idea", "any ideas", "from here", "around here", "round here", "near here", "nearby", "here", "is", "at"
     };
 
     private static readonly string[] WaitStarts =
@@ -172,6 +202,11 @@ public static class BotIntent
         if (Array.IndexOf(GuideWhole, t) >= 0)
         {
             return new BotRequest(BotRequestKind.Guide, text, "");
+        }
+
+        if (AskedPlace(text, t) is { } asked)
+        {
+            return asked;
         }
 
         if (Array.IndexOf(PartyWhole, t) >= 0 || Starts(t, PartyStarts, out _))
@@ -349,6 +384,72 @@ public static class BotIntent
         }
 
         rest = "";
+        return false;
+    }
+
+    // "where's the bank", "I'm looking for the bank, can you take me?", "take me there, I'm looking for the bank".
+    private static BotRequest AskedPlace(string text, string t)
+    {
+        var take = false;
+
+        if (Starts(t, TakeMe, out var after) && Starts(after, AskStarts, out _))
+        {
+            take = true;
+            t = after;
+        }
+
+        if (!Starts(t, AskStarts, out var place))
+        {
+            return null;
+        }
+
+        bool cut;
+
+        do
+        {
+            cut = false;
+
+            if (TryCutEnd(ref place, TakeMe))
+            {
+                take = cut = true;
+
+                while (TryCutEnd(ref place, TakeMeOpeners))
+                {
+                }
+            }
+
+            cut |= TryCutEnd(ref place, AskClosers);
+        }
+        while (cut);
+
+        // "do you know where the way to the bank is"
+        foreach (var way in WayTo)
+        {
+            if (place.StartsWith(way, StringComparison.Ordinal))
+            {
+                place = place[way.Length..];
+                break;
+            }
+        }
+
+        var name = BotPlaces.CleanName(place);
+        return name.Length == 0 && !take ? null : new BotRequest(BotRequestKind.Guide, text, name) { Question = !take };
+    }
+
+    private static readonly string[] WayTo = { "the way to ", "a way to ", "way to ", "the road to " };
+
+    // Takes one of these off the end, if whole words and not all there is.
+    private static bool TryCutEnd(ref string t, string[] ends)
+    {
+        foreach (var end in ends)
+        {
+            if (t.Length > end.Length && t[^(end.Length + 1)] == ' ' && t.EndsWith(end, StringComparison.Ordinal))
+            {
+                t = t[..^(end.Length + 1)];
+                return true;
+            }
+        }
+
         return false;
     }
 

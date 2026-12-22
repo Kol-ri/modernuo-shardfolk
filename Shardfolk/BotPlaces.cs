@@ -149,9 +149,11 @@ public static class BotPlaces
 
     /// <summary>
     /// The place <paramref name="name"/> (from <see cref="CleanName"/>) means to this bot: a place of an
-    /// add-on (a bot's shop), a kind of NPC near it, a dungeon's entrance, a waypoint or a town. Game loop.
+    /// add-on (a bot's shop), a kind of NPC near it, a dungeon's entrance, a waypoint or a town. With
+    /// <paramref name="exact"/> the name must be all of it, not just hold it: "I'm looking for a friend from
+    /// Minoc" and "looking for leather" ask for no place. Game loop.
     /// </summary>
-    public static bool TryFind(BotBrain brain, PlayerMobile bot, string name, out BotPlace place)
+    public static bool TryFind(BotBrain brain, PlayerMobile bot, string name, out BotPlace place, bool exact = false)
     {
         place = default;
         var map = bot?.Map;
@@ -167,8 +169,14 @@ public static class BotPlaces
             return true;
         }
 
-        return TryFindNpc(bot, map, name, out place) || TryFindNamed(map, name, out place);
+        return !(exact && Array.IndexOf(GoodsWords, name) >= 0) && TryFindNpc(bot, map, name, out place) || TryFindNamed(map, name, exact, out place);
     }
+
+    // Words for an NPC's shop that are also goods: "looking for potions" is trade talk, "the potion shop" a place.
+    private static readonly string[] GoodsWords =
+    {
+        "weapon", "weapons", "armor", "armour", "clothes", "clothing", "magic", "reagent", "reagents", "potion", "potions", "supplies", "general", "bow", "bows", "leather", "ship"
+    };
 
     private static bool TryFindNpc(PlayerMobile bot, Map map, string name, out BotPlace place)
     {
@@ -228,7 +236,7 @@ public static class BotPlaces
         return false;
     }
 
-    private static bool TryFindNamed(Map map, string name, out BotPlace place)
+    private static bool TryFindNamed(Map map, string name, bool exact, out BotPlace place)
     {
         place = default;
 
@@ -238,7 +246,8 @@ public static class BotPlaces
         foreach (var wp in BotWaypoints.All)
         {
             if (wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map) && !string.IsNullOrWhiteSpace(wp.Label) &&
-                (BotChat.ContainsWord(name, wp.Label.Trim()) || BotChat.ContainsWord(wp.Label, name)))
+                (exact ? CleanName(wp.Label) == name || CleanName(wp.Label).StartsWith($"{name} ", StringComparison.Ordinal) :
+                    BotChat.ContainsWord(name, wp.Label.Trim()) || BotChat.ContainsWord(wp.Label, name)))
             {
                 dungeon = wp;
                 break;
@@ -251,7 +260,7 @@ public static class BotPlaces
             return true;
         }
 
-        if (!BotWhere.TryFindPlace(map, name, out var label, out var at, out var inDungeon))
+        if (!BotWhere.TryFindPlace(map, name, out var label, out var at, out var inDungeon) || exact && CleanName(label) != name)
         {
             return false;
         }

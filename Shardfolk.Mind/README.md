@@ -69,7 +69,8 @@ canned, in its own manner (warm, neutral or gruff). Any other line goes on to ch
 |---|---|
 | "wait here", "stay here", "wait for me" | Stands there for `waitMinutes`, counted again while the player is within `hearingRange`, 30 minutes at most. Then it goes on with its work where it stopped. |
 | "follow me", "come with me" (also "follow me to the bank") | Follows the player for `followMinutes`, inside guarded regions only. |
-| "take me to the bank", "show me the way to Minoc", "lead me to Briar's shop" | Leads the way on foot and waits whenever the player is more than 10 tiles behind. Places: the bank, a healer, an NPC trade ("a tailor", "the blacksmith", "the inn"), a bot's shop by its owner's name (with `Shardfolk.Market`), a town, a dungeon's entrance, or any named waypoint. The time limit is the length of the road plus some slack, 10 minutes at most. |
+| "take me to the bank", "show me the way to Minoc", "lead me to Briar's shop" | Leads the way on foot and waits whenever the player is more than 10 tiles behind. Places: the bank, a healer, an NPC trade ("a tailor", "the blacksmith", "the inn"), a bot's shop by its owner's name, the name on its sign ("Needle and Thread") or its trade ("the tailor's shop") (with `Shardfolk.Market`), a town, a dungeon's entrance, or any named waypoint. The time limit is the length of the road plus some slack, 10 minutes at most. |
+| "I'm looking for the bank", "where's the bank?", "how do I get to Minoc?", "which way to the inn?", "show me the healer" | Leads the way too, or, if it cannot or will not just now, says where it is. With "can you take me?" added it is the row above. If the bot knows no place of that name, the line is chat ("where's my sword?", "looking for leather"). |
 | "go away", "leave me alone" | Walks 10 to 20 tiles off. For 30 minutes it does not greet that player or offer them goods, and answers them only when named. Never refused by mood. |
 | "what are you doing?" | Says what it is really doing. |
 | "sell me 50 boards", "buy my hides" | With `Shardfolk.Market`: a real offer (see its README). |
@@ -102,6 +103,7 @@ them and how they ended.
 |---|---|---|
 | `[BotMind <name>` | GameMaster | The bot's traits, persona, and the values they give it: when it flees, what it hunts, greet chance, hangout length and vendor spend, each next to its setting, and its prompt line. Every line starts with the bot's name ("Oda Oakley: Mind: Warmth 33, ..."). |
 | `[BotMind <name> reroll` | GameMaster | Rolls its traits again (saved with the next world save). |
+| `[BotMind <name> dungeons` | GameMaster | The 5 nearest dungeon entrances on the bot's facet: how dangerous each is for it, and whether it would lead a player there from where it stands, or why not (its mood aside). |
 | `[BotMind find <friendly\|grumpy\|bold\|cautious\|greedy\|generous> [range]` | GameMaster | The 5 nearest running bots with that trait (65 and up, or 35 and below, the same lines as the tone and `[BotStats`): name, distance, direction and the trait's value. Range in tiles, 100 by default and at most. With none in range, the 5 nearest on the facet, with distance and direction. |
 
 `[BotWatch` shows the traits too, and `[BotStats` adds a line counting friendly and grumpy, bold
