@@ -9,7 +9,9 @@
 //
 //    Hangout  next to every Banker NPC
 //    Forge    within 1 tile of the forge nearest to each Blacksmith / Weaponsmith NPC
-//             (within ForgeSearchRadius; a smith with no forge nearby adds none)
+//             (within ForgeSearchRadius; a smith with no forge nearby adds none), and by
+//             every forge with an anvil a smith can work at in a guarded town or within
+//             SmithyHangoutRadius of a Hangout, NPC or not
 //    Mine     the nearest mountainside to each banker and Miner NPC where a bot can stand on or
 //             next to mineable ground and walk there from the town (over the road graph, if
 //             the facet has one); unusable spots are passed over quietly
@@ -18,7 +20,8 @@
 //             and walk there from the town; unusable spots are passed over quietly
 //    Dungeon  the entrance of every dungeon region that has one defined
 //
-//  [BotAutoWaypoints trees adds Tree waypoints only, for a shard that already has the rest.
+//  [BotAutoWaypoints trees adds Tree waypoints only, for a shard that already has the rest;
+//  [BotAutoWaypoints forges adds Forge waypoints only.
 //
 //  It needs a populated world (NPC vendors spawned). It never adds a duplicate close to
 //  an existing waypoint of the same kind, so it is safe to run again after you add towns,
@@ -72,8 +75,8 @@ public static class BotAutoWaypoints
         CommandSystem.Register("BotAutoWaypoints", AccessLevel.Administrator, BotAutoWaypoints_OnCommand);
     }
 
-    [Usage("BotAutoWaypoints [trees]")]
-    [Description("Creates Hangout, Forge, Mine, Tree and Dungeon waypoints from the NPCs, trees and regions in the world; 'trees' adds Tree waypoints only. Never next to one of the same kind.")]
+    [Usage("BotAutoWaypoints [trees | forges]")]
+    [Description("Creates Hangout, Forge, Mine, Tree and Dungeon waypoints from the NPCs, trees and regions in the world; 'trees' adds Tree waypoints only, 'forges' Forge waypoints only. Never next to one of the same kind.")]
     private static void BotAutoWaypoints_OnCommand(CommandEventArgs e)
     {
         var from = e.Mobile;
@@ -92,8 +95,9 @@ public static class BotAutoWaypoints
         }
 
         var treesOnly = e.Length > 0 && e.GetString(0).Equals("trees", StringComparison.OrdinalIgnoreCase);
+        var forgesOnly = e.Length > 0 && e.GetString(0).Equals("forges", StringComparison.OrdinalIgnoreCase);
         var skipped = new List<string>();
-        BotReply.Send(from, Generate(facets, from, skipped, treesOnly));
+        BotReply.Send(from, Generate(facets, from, skipped, treesOnly, forgesOnly));
 
         foreach (var line in skipped)
         {
@@ -107,8 +111,9 @@ public static class BotAutoWaypoints
     /// Adds Hangout, Forge, Mine and Dungeon waypoints on the given facets. Returns a summary.
     /// A spot [BotCheckWaypoints would reject is not added but listed in <paramref name="skipped"/>;
     /// <paramref name="walker"/> stands in for a bot in that check, as in [BotCheckWaypoints.
+    /// <paramref name="treesOnly"/>, <paramref name="forgesOnly"/>: only that kind.
     /// </summary>
-    internal static string Generate(List<Map> facets, Mobile walker, List<string> skipped, bool treesOnly = false)
+    internal static string Generate(List<Map> facets, Mobile walker, List<string> skipped, bool treesOnly = false, bool forgesOnly = false)
     {
         int hangouts = 0, forges = 0, mines = 0, dungeons = 0;
         var skippedBefore = skipped.Count;
@@ -128,7 +133,7 @@ public static class BotAutoWaypoints
 
             switch (m)
             {
-                case Banker:
+                case Banker when !forgesOnly:
                     {
                         treeSeeds.Add((m.Map, m.Location, town));
 
@@ -155,12 +160,17 @@ public static class BotAutoWaypoints
 
                         break;
                     }
-                case Miner when !treesOnly:
+                case Miner when !treesOnly && !forgesOnly:
                     {
                         mineSeeds.Add((m.Map, m.Location, town));
                         break;
                     }
             }
+        }
+
+        if (!treesOnly)
+        {
+            forges += AddTownSmithies(facets, walker, skipped);
         }
 
         foreach (var (map, loc, label) in treeSeeds)
@@ -181,7 +191,7 @@ public static class BotAutoWaypoints
 
         foreach (var region in Region.Regions)
         {
-            if (!treesOnly && region is DungeonRegion d && d.Entrance != Point3D.Zero && facets.Contains(d.Map) &&
+            if (!treesOnly && !forgesOnly && region is DungeonRegion d && d.Entrance != Point3D.Zero && facets.Contains(d.Map) &&
                 TryAddNear("Dungeon", d.Map, d.Entrance, d.Name ?? "Dungeon", 20, walker, skipped))
             {
                 dungeons++;
@@ -215,13 +225,99 @@ public static class BotAutoWaypoints
             perFacet.Add($"{map.Name} {n}");
         }
 
-        var added = treesOnly
-            ? $"Added {trees} tree waypoints ({string.Join(", ", perFacet)})."
-            : $"Added {hangouts} hangouts, {forges} forges, {mines} mines, {trees} trees ({string.Join(", ", perFacet)}), {dungeons} dungeons.";
+        var added = treesOnly ? $"Added {trees} tree waypoints ({string.Join(", ", perFacet)})." :
+            forgesOnly ? $"Added {forges} forge waypoints." :
+            $"Added {hangouts} hangouts, {forges} forges, {mines} mines, {trees} trees ({string.Join(", ", perFacet)}), {dungeons} dungeons.";
 
         var skips = skipped.Count - skippedBefore;
         return skips > 0 ? $"{added}{reach} Skipped {skips} spots [BotCheckWaypoints would reject:" : $"{added}{reach}";
     }
+
+    /// <summary>
+    /// A Forge waypoint at every forge with an anvil a smith can work at (BotForges.TryFindSmithSpotAt)
+    /// inside a guarded town region, or within <see cref="SmithyHangoutRadius"/> of a Hangout: not
+    /// every smithy has a smith NPC by it, and a town whose decoration was cleared may keep only the
+    /// forges of its map. Only Forge waypoints a smith can use hold a smithy's place: one by a forge
+    /// with no anvil in reach does not stop a smithy next to it. Returns how many were added.
+    /// </summary>
+    private static int AddTownSmithies(List<Map> facets, Mobile walker, List<string> skipped)
+    {
+        var areas = new List<(Map Map, Rectangle2D Rect, string Label)>();
+
+        foreach (var region in Region.Regions)
+        {
+            if (region is GuardedRegion && region.Map != null && facets.Contains(region.Map) && !string.IsNullOrEmpty(region.Name))
+            {
+                foreach (var r in region.Area)
+                {
+                    areas.Add((region.Map, new Rectangle2D(r.Start.X, r.Start.Y, r.Width, r.Height), region.Name));
+                }
+            }
+        }
+
+        foreach (var map in facets)
+        {
+            foreach (var wp in BotWaypoints.All)
+            {
+                if (wp.Kind.Equals("Hangout", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map))
+                {
+                    var town = wp.Label.EndsWith(" bank", StringComparison.OrdinalIgnoreCase) ? wp.Label[..^5] : wp.Label;
+                    areas.Add((
+                        map,
+                        new Rectangle2D(wp.X - SmithyHangoutRadius, wp.Y - SmithyHangoutRadius, SmithyHangoutRadius * 2 + 1, SmithyHangoutRadius * 2 + 1),
+                        town
+                    ));
+                }
+            }
+        }
+
+        var added = 0;
+        var smithies = new Dictionary<Map, List<Point3D>>();
+
+        foreach (var (map, rect, label) in areas)
+        {
+            if (!smithies.TryGetValue(map, out var known))
+            {
+                smithies[map] = known = new List<Point3D>(BotForges.SmithForges(map));
+            }
+
+            for (var x = rect.Start.X; x < rect.End.X; x++)
+            {
+                for (var y = rect.Start.Y; y < rect.End.Y; y++)
+                {
+                    if (!BotForges.TryFindSmithSpotAt(map, x, y, out var spot) ||
+                        known.Exists(p => BotEconomy.Distance(p, spot) <= SmithyGap))
+                    {
+                        continue;
+                    }
+
+                    // Once looked at, a smithy's other forge tiles are within the gap whatever the check says.
+                    known.Add(spot);
+
+                    var problem = BotWaypoints.Problem("Forge", map, spot, walker);
+
+                    if (problem != null)
+                    {
+                        skipped.Add($"  Forge '{label} smithy' ({spot.X},{spot.Y},{spot.Z}) [{map.Name}]: {problem}");
+                        continue;
+                    }
+
+                    if (BotWaypoints.AddIfNew("Forge", map, spot, $"{label} smithy", 0))
+                    {
+                        added++;
+                    }
+                }
+            }
+        }
+
+        return added;
+    }
+
+    // Around a Hangout (a town's bank), how far to look for a smithy outside the town's region.
+    private const int SmithyHangoutRadius = 30;
+
+    // Smith forges closer than this are the same smithy.
+    private const int SmithyGap = 15;
 
     /// <summary>Adds a waypoint on a free standing tile within a few steps of <paramref name="near"/>.</summary>
     private static bool TryAddNear(string kind, Map map, Point3D near, string label, int minGap, Mobile walker, List<string> skipped) =>

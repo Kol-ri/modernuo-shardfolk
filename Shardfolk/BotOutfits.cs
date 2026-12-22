@@ -1365,8 +1365,8 @@ public static class BotOutfits
 
     // ---- [BotOutfit -----------------------------------------------------------------
 
-    [Usage("BotOutfit <name | all | preview> | BotOutfit <name> show | shopnow")]
-    [Description("Dresses a bot (or, with 'all', every bot when no player can see it) again for its current skills and Str, free and at once, upgrade pieces included; no re-roll. With shardfolk.outfits off: plain clothes. 'preview' shows the one-time level re-roll. '<name> show' lists its wanted pieces, the shop and price for each, and when it will shop; '<name> shopnow' sends it to buy the next one now, with its own gold.")]
+    [Usage("BotOutfit <name | all | preview> | BotOutfit smiths [apply] | BotOutfit <name> show | shopnow")]
+    [Description("Dresses a bot (or, with 'all', every bot when no player can see it) again for its current skills and Str, free and at once, upgrade pieces included; no re-roll. With shardfolk.outfits off: plain clothes. 'preview' shows the one-time level re-roll. 'smiths' lists smiths with no forge in reach and the trade each would change to; 'smiths apply' changes them (level kept, smith goods banked). '<name> show' lists its wanted pieces, the shop and price for each, and when it will shop; '<name> shopnow' sends it to buy the next one now, with its own gold.")]
     private static void BotOutfit_OnCommand(CommandEventArgs e)
     {
         var m = e.Mobile;
@@ -1374,7 +1374,7 @@ public static class BotOutfits
 
         if (arg.Length == 0)
         {
-            BotReply.Send(m, "Usage: [BotOutfit <name | all | preview>, or [BotOutfit <name> show | shopnow");
+            BotReply.Send(m, "Usage: [BotOutfit <name | all | preview | smiths [apply]>, or [BotOutfit <name> show | shopnow");
             return;
         }
 
@@ -1389,10 +1389,31 @@ public static class BotOutfits
             }
 
             lines.AddRange(SpecialityPreviewLines());
+            lines.AddRange(SmithLines(false, out _));
 
             foreach (var line in lines)
             {
                 BotReply.Send(m, line);
+            }
+
+            return;
+        }
+
+        if (arg.Equals("smiths", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var line in SmithLines(true, out _))
+            {
+                BotReply.Send(m, line);
+            }
+
+            return;
+        }
+
+        if (arg.Equals("smiths apply", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!BotManager.RefuseWhileReadOnly(m))
+            {
+                ApplySmithChanges(m);
             }
 
             return;
@@ -1530,6 +1551,151 @@ public static class BotOutfits
                 }
             }
         }
+    }
+
+    // ---- Smiths with no forge in reach -------------------------------------------------
+
+    /// <summary>
+    /// Smiths that cannot work for want of a forge (BotCrafting.SmithTradeChange), for [BotOutfit
+    /// smiths (<paramref name="full"/>: one line per smith) and [BotOutfit preview (a summary). Nothing
+    /// changes until staff run [BotOutfit smiths apply, so forges can be placed first.
+    /// <paramref name="changes"/>: the smiths apply would move, with their new trade.
+    /// </summary>
+    internal static List<string> SmithLines(bool full, out List<(BotProfile P, CraftSpec To)> changes)
+    {
+        var lines = new List<string>();
+        var stay = new List<BotProfile>();
+        var waitFacet = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        changes = new List<(BotProfile, CraftSpec)>();
+
+        foreach (var p in BotManager.AllProfiles)
+        {
+            switch (BotCrafting.SmithTradeChange(p, out var to))
+            {
+                case BotCrafting.SmithCheck.Changes:
+                    {
+                        changes.Add((p, to));
+                        break;
+                    }
+                case BotCrafting.SmithCheck.NoOtherTrade:
+                    {
+                        stay.Add(p);
+                        break;
+                    }
+                case BotCrafting.SmithCheck.FacetHasNoForge:
+                    {
+                        var facet = BotCrafting.HomeMapOf(p).Name;
+                        waitFacet[facet] = waitFacet.GetValueOrDefault(facet) + 1;
+                        break;
+                    }
+            }
+        }
+
+        var waiting = 0;
+
+        foreach (var n in waitFacet.Values)
+        {
+            waiting += n;
+        }
+
+        if (changes.Count + stay.Count + waiting == 0)
+        {
+            if (full)
+            {
+                lines.Add("Smiths: every smith has a Forge waypoint with an anvil in reach.");
+            }
+
+            return lines;
+        }
+
+        lines.Add(
+            $"Smiths with no forge in reach: {changes.Count} change trade with [BotOutfit smiths apply (level kept, smith goods, ingots, ore and tools banked), {stay.Count} stay smiths (no other trade open at home), {waiting} on a facet with no smith forge at all{(full ? ":" : "; [BotOutfit smiths lists them")}"
+        );
+
+        if (!full)
+        {
+            return lines;
+        }
+
+        foreach (var (p, to) in changes)
+        {
+            var value = World.FindMobile((Serial)p.Serial) is PlayerMobile body ? body.Skills[SkillName.Blacksmith].Base : 0;
+            lines.Add($"  {p.Name} ({WhereLabel(p)}): blacksmith {value:F1} -> {to.Name}");
+        }
+
+        foreach (var p in stay)
+        {
+            lines.Add($"  {p.Name} ({WhereLabel(p)}): stays a blacksmith - place a forge and anvil within reach, and [BotAddWaypoint Forge");
+        }
+
+        foreach (var (facet, n) in waitFacet)
+        {
+            lines.Add($"  {facet}: {n} smiths wait - no Forge waypoint there has an anvil in reach: run [BotAutoWaypoints, or place a forge and anvil and [BotAddWaypoint Forge");
+        }
+
+        return lines;
+    }
+
+    // "Felucca, near Capital bank": the facet and the nearest Hangout waypoint to a bot's home.
+    private static string WhereLabel(BotProfile p)
+    {
+        var map = BotCrafting.HomeMapOf(p);
+        var home = BotCrafting.HomeOf(p);
+        string label = null;
+        var best = int.MaxValue;
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (wp.Kind.Equals("Hangout", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map))
+            {
+                var d = BotEconomy.Distance(home, wp.Location);
+
+                if (d < best)
+                {
+                    best = d;
+                    label = wp.Label;
+                }
+            }
+        }
+
+        return label == null ? $"{map.Name} {home.X},{home.Y}" : $"{map.Name}, near {label}";
+    }
+
+    // [BotOutfit smiths apply: every smith on the list takes up its new trade now, and is dressed for
+    // it when no player can see it. Ghosts wait for a later run.
+    private static void ApplySmithChanges(Mobile m)
+    {
+        SmithLines(false, out var changes);
+        int changed = 0, banked = 0, ghosts = 0;
+
+        foreach (var (p, to) in changes)
+        {
+            if (World.FindMobile((Serial)p.Serial) is not PlayerMobile { Deleted: false } body)
+            {
+                continue;
+            }
+
+            if (!body.Alive)
+            {
+                ghosts++;
+                continue;
+            }
+
+            banked += BotCrafting.ChangeSmithTrade(p, body, to);
+            BotManager.GetBrain(body)?.ChangedTrade();
+            Enqueue(p.Serial, true);
+            changed++;
+        }
+
+        if (changed > 0)
+        {
+            BotManager.SaveProfiles();
+        }
+
+        BotReply.Send(
+            m,
+            $"{changed} smiths changed trade ({banked} items banked); each is dressed for its new trade when no player can see it.{(ghosts > 0 ? $" {ghosts} are dead: run it again once they are resurrected." : "")}"
+        );
     }
 
     // ---- Re-roll preview -------------------------------------------------------------

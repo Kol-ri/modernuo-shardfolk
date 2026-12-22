@@ -890,6 +890,57 @@ public static class BotStats
                 $"  {spec.Name} {count[(int)id]}: made {CrafterPair(id, CrafterStat.Made)} (exceptional {CrafterPair(id, CrafterStat.Exceptional)}), failed {CrafterPair(id, CrafterStat.Failed)}, refused {CrafterPair(id, CrafterStat.Refused)}, tools bought {CrafterPair(id, CrafterStat.ToolsBought)}; gold in {CrafterPair(id, CrafterStat.GoldIn)}, out {CrafterPair(id, CrafterStat.GoldOut)}, net last 60 min {CrafterLastHour(id, CrafterStat.GoldIn) - CrafterLastHour(id, CrafterStat.GoldOut)}"
             );
         }
+
+        AddSmithForgeLines(lines);
+    }
+
+    // Smiths that cannot work for want of a forge (BotForges.ReachFrom), per facet, with what to do.
+    private static void AddSmithForgeLines(List<string> lines)
+    {
+        var none = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        int smiths = 0, far = 0, stuck = 0;
+
+        foreach (var p in BotManager.AllProfiles)
+        {
+            if (!BotCrafting.IsCrafter(p) || BotCrafting.Find(p.Speciality)?.Id != CrafterSpeciality.Blacksmith)
+            {
+                continue;
+            }
+
+            smiths++;
+            var map = BotCrafting.HomeMapOf(p);
+
+            switch (BotForges.ReachFrom(map, BotCrafting.HomeOf(p), World.FindMobile((Serial)p.Serial)))
+            {
+                case ForgeReach.Far:
+                    {
+                        far++;
+                        break;
+                    }
+                case ForgeReach.None:
+                    {
+                        stuck++;
+                        none[map.Name] = none.GetValueOrDefault(map.Name) + 1;
+                        break;
+                    }
+            }
+        }
+
+        if (smiths == 0)
+        {
+            return;
+        }
+
+        lines.Add(
+            $"  smiths with no forge in reach {stuck} of {smiths}, with only a far forge (up to {BotConfig.MaxWorkDistance * BotForges.FarForgeFactor} tiles by road) {far}"
+        );
+
+        foreach (var (facet, n) in none)
+        {
+            lines.Add(
+                $"  warning: {n} smiths on {facet} have no Forge waypoint with an anvil they can reach: run [BotAutoWaypoints, or place a forge and anvil and [BotAddWaypoint Forge; [BotOutfit smiths lists them"
+            );
+        }
     }
 }
 

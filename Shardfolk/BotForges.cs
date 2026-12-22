@@ -1,8 +1,17 @@
 using System;
+using System.Collections.Generic;
 using Server.Engines.Craft;
 using Server.Mobiles;
 
 namespace Server.Shardfolk;
+
+/// <summary>Where a smith's nearest usable forge is, seen from its home (<see cref="BotForges.ReachFrom"/>).</summary>
+public enum ForgeReach
+{
+    None,
+    Near, // Within maxWorkDistance, joined by road
+    Far   // Only within FarForgeFactor times that, joined by road
+}
 
 /// <summary>What a Work step needs within reach, as a player would to do the same thing.</summary>
 public enum BotStation
@@ -86,6 +95,113 @@ public static class BotForges
     /// <summary>Whether a workable forge (see HasWorkableForge) and an anvil in sight are both within <paramref name="range"/> of <paramref name="p"/>.</summary>
     public static bool HasForgeAndAnvilNear(Map map, Point3D p, int range) =>
         HasWorkableForge(map, p, range) && HasAnvilInSight(map, p, range);
+
+    // ---- Forges a smith can reach from home ------------------------------------------
+
+    /// <summary>
+    /// How much further than maxWorkDistance a smith goes to a forge the road graph joins to its
+    /// home, when none is nearer: as far as a crafter goes for materials (BotJobs.FindSupplier).
+    /// </summary>
+    public const int FarForgeFactor = 2;
+
+    // Forge items come and go: the list is rebuilt after this long, or at once if the Forge
+    // waypoints changed (commands, tests and the uninstall edit the waypoint list directly).
+    private const long SmithForgesMs = 10 * 60 * 1000L;
+
+    private static readonly Dictionary<Map, (long Built, int Print, List<Point3D> Points)> _smithForges = new();
+
+    /// <summary>
+    /// The Forge waypoints on <paramref name="map"/> a smith can work at: a workable forge and an
+    /// anvil within <see cref="WaypointRange"/>, as BotJobs.PlanWorkplace requires. Cached per facet.
+    /// </summary>
+    public static List<Point3D> SmithForges(Map map)
+    {
+        var print = ForgePrint(map);
+
+        if (_smithForges.TryGetValue(map, out var known) && known.Print == print &&
+            Core.TickCount - known.Built < SmithForgesMs)
+        {
+            return known.Points;
+        }
+
+        var points = new List<Point3D>();
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (IsForgeWaypoint(wp, map) && HasForgeAndAnvilNear(map, wp.Location, WaypointRange))
+            {
+                points.Add(wp.Location);
+            }
+        }
+
+        _smithForges[map] = (Core.TickCount, print, points);
+        return points;
+    }
+
+    /// <summary>
+    /// Whether a smith living at <paramref name="home"/> can work: <see cref="ForgeReach.Near"/> for a
+    /// smith forge (<see cref="SmithForges"/>) within maxWorkDistance that the road graph joins to home,
+    /// <see cref="ForgeReach.Far"/> for one only within <see cref="FarForgeFactor"/> times that.
+    /// <paramref name="walker"/>: the smith, if it exists, for the road check (BotRoads.Joined).
+    /// </summary>
+    public static ForgeReach ReachFrom(Map map, Point3D home, Mobile walker = null)
+    {
+        if (map == null || map == Map.Internal)
+        {
+            return ForgeReach.None;
+        }
+
+        var near = BotConfig.MaxWorkDistance;
+        var far = near * FarForgeFactor;
+        var forges = SmithForges(map);
+
+        foreach (var p in forges)
+        {
+            if (BotEconomy.Distance(home, p) <= near && BotRoads.Joined(walker, map, home, p))
+            {
+                return ForgeReach.Near;
+            }
+        }
+
+        // A far forge is a long trip: only one the route planner confirms for this smith (none without it).
+        if (walker != null)
+        {
+            foreach (var p in forges)
+            {
+                var d = BotEconomy.Distance(home, p);
+
+                if (d > near && d <= far && BotRoads.Joined(walker, map, home, p, true))
+                {
+                    return ForgeReach.Far;
+                }
+            }
+        }
+
+        return ForgeReach.None;
+    }
+
+    /// <summary>Forgets the smith forge lists (tests that place forges and anvils).</summary>
+    internal static void ResetSmithForges() => _smithForges.Clear();
+
+    private static bool IsForgeWaypoint(Waypoint wp, Map map) =>
+        wp.Kind.Equals("Forge", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map);
+
+    private static int ForgePrint(Map map)
+    {
+        var hash = new HashCode();
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (IsForgeWaypoint(wp, map))
+            {
+                hash.Add(wp.X);
+                hash.Add(wp.Y);
+                hash.Add(wp.Z);
+            }
+        }
+
+        return hash.ToHashCode();
+    }
 
     // Forges in sight of p within range, as the player check counts them: items and statics.
     internal static int FindForges(Map map, Point3D p, int range, Span<Point3D> into)
@@ -311,6 +427,39 @@ public static class BotForges
                         return true;
                     }
                 }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// If (<paramref name="x"/>, <paramref name="y"/>) holds a forge (static, multi or item, any
+    /// height): a standable tile next to it from which that forge is workable and an anvil is in
+    /// sight, both within <see cref="WaypointRange"/>, where a smith can work. False if there is none.
+    /// </summary>
+    public static bool TryFindSmithSpotAt(Map map, int x, int y, out Point3D spot)
+    {
+        spot = default;
+
+        if (map == null || map == Map.Internal || x < 0 || y < 0 || x >= map.Width || y >= map.Height)
+        {
+            return false;
+        }
+
+        foreach (var tile in map.Tiles.GetStaticAndMultiTiles(x, y))
+        {
+            if (IsForgeId(tile.ID) && TryStandNextTo(map, x, y, tile.Z, out spot) && HasAnvilInSight(map, spot, WaypointRange))
+            {
+                return true;
+            }
+        }
+
+        foreach (var item in map.GetItemsAt(new Point2D(x, y)))
+        {
+            if (IsForge(item) && TryStandNextTo(map, x, y, item.Z, out spot) && HasAnvilInSight(map, spot, WaypointRange))
+            {
+                return true;
             }
         }
 

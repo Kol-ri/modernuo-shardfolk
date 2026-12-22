@@ -122,13 +122,33 @@ the server log names the waypoint once: it then uses another forge, or banks or 
 or goes on mining. It never smelts or smiths without a forge. `[BotStats` counts these as
 "no forge in range".
 
+A smith works at the nearest such Forge waypoint within `maxWorkDistance` of home that the road
+graph joins to home. With none, it goes to one up to twice as far, if the route planner finds a
+road there; a forge across the water never counts. `[BotAutoWaypoints` (or `[BotAutoWaypoints
+forges`, Forge waypoints only) adds a Forge waypoint by every forge with an anvil a smith can work
+at in a guarded town or within 30 tiles of a Hangout waypoint, NPC smith or not, at most one per
+15 tiles. `[BotStats` counts the smiths with no forge in reach and those with only a far one, and
+names each facet with smiths that have none.
+
+**Smiths with no forge in reach.** A new crafter is a blacksmith only where a smith forge is in
+reach of its home. A smith with none at all (one made before, or whose forge went) stays idle and
+says so in the log. `[BotOutfit smiths` lists such smiths with what each would become: the trade
+it would roll now among those open at its home, by the same seeded roll as at creation.
+`[BotOutfit smiths apply` changes them, once per bot: the new trade takes over its blacksmith
+level (the skill moves across, as for a crafter whose trade is not open), it gets the new trade's
+tool and outfit, and its smith goods, ingots, ore and smith's tools go to its bank. It keeps its
+gold. A smith with no other trade open at home stays a smith, as does every smith on a facet with
+no smith forge at all (place a forge and an anvil and `[BotAddWaypoint Forge` there). Nothing
+changes at start-up: place forges first, then apply.
+
 ## Crafters
 
 Each crafter has a speciality (`Speciality` in `bots.json`), rolled by `crafterMix` among the
 trades whose tool an NPC within `maxWorkDistance` of its home, and reachable from it by road,
 sells, where the facet has a road graph (a crafter could never work at the others; fletcher's
-tools, for one, are sold only by Bowyers). Blacksmith is always open,
-and takes the whole weight where nothing else is. The job is still `crafter`; `[BotList` and the `[Bots` panel show it as "crafter (tailor)", and
+tools, for one, are sold only by Bowyers). Blacksmith is open where a smith forge is in reach
+(see Forges above), and takes the whole weight where nothing else is open. Where no trade at all
+is open, a new bot takes another job than crafter. The job is still `crafter`; `[BotList` and the `[Bots` panel show it as "crafter (tailor)", and
 `[BotCreate "First Last" crafter <speciality>` or the panel's "Crafter as" picker choose one.
 
 | Speciality | Main skill | Side skills (about 15 lower, at least 30) | Str | Dex | Int | Materials | Tool | Works at | Short of materials |
@@ -152,7 +172,8 @@ random among the profitable items, else among the three least bad. Items no NPC 
 went unsold on its last trip, it makes only while it holds fewer than 3 of that item and fewer
 than 10 such goods in all (pack and bank), so they never pile up. A crafter with nothing that pays at its skill
 practises: it makes the cheapest item it can still gain skill on (one an NPC buys first), and buys
-materials for it only within `crafterPractiseGold` a day. If it can gain on nothing it has the
+materials for it only within `crafterPractiseGold` a day (kept in `bots.json`, so a restart does
+not renew it). If it can gain on nothing it has the
 materials for, it makes the item that loses least, one an NPC buys first. While something
 does pay, `crafterTrainPercent` of its choices (default 20%) go to the cheapest item it can still
 gain skill on with a raw success chance of 0.5 or more (an NPC buyer first): items far below its
@@ -171,7 +192,12 @@ use (ModernUO's own wear).
 Materials come from NPC shops at their real prices (the nearest shop with them in stock, as far as
 for a tool; twice that, if none nearer has them, only for a crafter that cannot gather its own,
 since near shops run out of ingots when many smiths and tinkers share them, and a town may have
-one shop of 20 boards). Only a shop
+one shop of 20 boards). While something pays at its skill, it restocks only the materials that go
+into what pays and has not gone unsold: a tailor that can make leather goods that pay buys hides
+and leather, and no cloth (no cloth item pays at NPC prices), as what it made of the cloth would only
+lose. Only if no shop in reach sells what pays does it buy the rest, out of the daily
+`crafterPractiseGold`, as while it practises; and never while an add-on has it saving for
+something (a house, say). Only a shop
 with a road route from home counts (the road graph, where the facet has one): never one on an
 island such as Skara Brae. A shop refills
 for bots as it does for players: an hour after its last refill, and an item that sold out comes
