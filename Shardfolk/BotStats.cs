@@ -239,6 +239,61 @@ public static class BotStats
 
     public static long SinceStart(BotStat stat) => _total[(int)stat];
 
+    // ---- Requests from players, by kind (BotRequests): since start-up only, there are few -----
+
+    private static readonly long[,] _requests = new long[Enum.GetValues<BotRequestKind>().Length, Enum.GetValues<BotRequestOutcome>().Length];
+    private static readonly long[,] _requestEnds = new long[Enum.GetValues<BotRequestKind>().Length, Enum.GetValues<BotRequestEnd>().Length];
+
+    /// <summary>Counts what became of a player's request. Game thread.</summary>
+    internal static void AddRequest(BotRequestKind kind, BotRequestOutcome outcome) => _requests[(int)kind, (int)outcome]++;
+
+    /// <summary>Counts how a started request ended. Game thread.</summary>
+    internal static void AddRequestEnd(BotRequestKind kind, BotRequestEnd end) => _requestEnds[(int)kind, (int)end]++;
+
+    internal static long RequestCount(BotRequestKind kind, BotRequestOutcome outcome) => _requests[(int)kind, (int)outcome];
+
+    internal static long RequestEnds(BotRequestKind kind, BotRequestEnd end) => _requestEnds[(int)kind, (int)end];
+
+    /// <summary>One short line per kind asked for: "  Guide: Started 3, Refused 1; ended Arrived 2, LeftBehind 1".</summary>
+    internal static void AddRequestLines(List<string> lines)
+    {
+        lines.Add("Requests from players, since start:");
+        var any = false;
+
+        foreach (var kind in Enum.GetValues<BotRequestKind>())
+        {
+            var counts = new List<string>();
+            var ends = new List<string>();
+
+            foreach (var outcome in Enum.GetValues<BotRequestOutcome>())
+            {
+                if (_requests[(int)kind, (int)outcome] is > 0 and var n)
+                {
+                    counts.Add($"{outcome} {n}");
+                }
+            }
+
+            foreach (var end in Enum.GetValues<BotRequestEnd>())
+            {
+                if (_requestEnds[(int)kind, (int)end] is > 0 and var n)
+                {
+                    ends.Add($"{end} {n}");
+                }
+            }
+
+            if (counts.Count + ends.Count > 0)
+            {
+                any = true;
+                lines.Add($"  {kind}: {string.Join(", ", counts)}{(ends.Count > 0 ? $"; ended {string.Join(", ", ends)}" : "")}");
+            }
+        }
+
+        if (!any)
+        {
+            lines.Add("  none");
+        }
+    }
+
     private static void Reset()
     {
         Array.Clear(_total);
@@ -249,6 +304,8 @@ public static class BotStats
         _stackSamples = 0;
         _since = DateTime.UtcNow;
         ResetCrafters();
+        Array.Clear(_requests);
+        Array.Clear(_requestEnds);
         BotDanger.ResetStats();
         BotSpots.ResetStats();
     }
@@ -535,6 +592,7 @@ public static class BotStats
         lines.Add($"Worn by bots: {worn} items on {bodies} bodies ({outfit} outfit items); items in the world {World.Items.Count}");
 
         AddCrafterLines(lines);
+        AddRequestLines(lines);
 
         foreach (var addon in BotAddons.All)
         {
@@ -697,6 +755,15 @@ public static class BotStats
 
         BotReply.Send(m, $"Avoids: {BotDanger.DescribeOwn(brain.Profile)}");
         BotReply.Send(m, BotSpots.Describe(brain.Profile.Serial));
+
+        if (brain.Request is { } request)
+        {
+            var to = request.Place is { } place ? $" to {place.Name} {place.Location}" : "";
+            BotReply.Send(
+                m,
+                $"Request: {request.Kind}{to} for {request.Player.Name}, {request.SecondsLeft} s left{(request.Lagging ? ", waiting for them to catch up" : "")}"
+            );
+        }
 
         if (brain.DungeonNote is { } dungeon)
         {

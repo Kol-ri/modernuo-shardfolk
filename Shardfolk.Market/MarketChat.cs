@@ -47,6 +47,11 @@ public static class MarketChat
             return false;
         }
 
+        if (MarketRequests.OnAnswer(player, text))
+        {
+            return true;
+        }
+
         if (IsYes(text))
         {
             return OnYes(player, text);
@@ -54,6 +59,11 @@ public static class MarketChat
 
         if (!IsMarketLine(text))
         {
+            if (MarketRequests.IsRequestLine(player, text))
+            {
+                return false;
+            }
+
             // Right after a wts/wtb, "how much would you sell for?" is about that deal, not a survey.
             if (OnPriceTalk(player, text))
             {
@@ -268,7 +278,7 @@ public static class MarketChat
         {
             if (m == player || BotManager.GetBrain(m) is not { } brain || !m.Alive ||
                 brain.IsControlled && !MarketTrade.IsHeld(m) || MarketTrade.IsBusyFor(m, player) || MarketTrade.Declines(m, player) ||
-                m.Combatant != null)
+                m.Combatant != null || brain.Request is { } request && request.Player != player || brain.IsAvoiding(player))
             {
                 continue;
             }
@@ -703,6 +713,11 @@ public static class MarketChat
             return $"busy ({brain.Activity})";
         }
 
+        if (brain.Request is { } request && request.Player != player)
+        {
+            return $"on a request for {request.Player.Name}";
+        }
+
         if (!bot.InRange(player.Location, MarketTrade.KeepRange))
         {
             return $"too far ({BotEconomy.Distance(bot.Location, player.Location)} tiles, offers need {MarketTrade.KeepRange})";
@@ -774,6 +789,9 @@ public static class MarketChat
             mustName: MarketVoice.ItemWord(offer.Type), stillWanted: () => MarketTrade.IsOpen(offer),
             onSaid: () => MarketTrade.StartOfferClock(offer), count: offer.Amount, gold: offer.Price
         );
+
+    /// <summary>The offer in the bot's plain words, never the LLM's: the answer to a request.</summary>
+    internal static void AnnouncePlain(MarketOffer offer, PlayerMobile player) => Announce(offer, player, null, false);
 
     /// <summary>The canned offer line as said: count, total gold, "(say deal)".</summary>
     public static string OfferLine(MarketOffer offer, PlayerMobile player, bool unprompted) =>
@@ -943,7 +961,7 @@ public static class MarketChat
 
         _nextOfferCheck[bot.Serial] = now + OfferCheckMs + Utility.Random(OfferCheckMs);
 
-        if (!brain.RollChattiness() || MarketTrade.IsBusy(bot) || bot.Map == null || bot.Map == Map.Internal)
+        if (!brain.RollChattiness() || brain.Request != null || MarketTrade.IsBusy(bot) || bot.Map == null || bot.Map == Map.Internal)
         {
             return;
         }
@@ -960,7 +978,7 @@ public static class MarketChat
         foreach (var m in bot.Map.GetMobilesInRange<PlayerMobile>(bot.Location, OfferRange))
         {
             if (m != bot && MarketTrade.CanDeal(bot, m, true) && !MarketTrade.PlayerBusy(m) && brain.CanReply(m) &&
-                !MarketTrade.TryGetOffer(m, out _) &&
+                !MarketTrade.TryGetOffer(m, out _) && !brain.IsAvoiding(m) &&
                 (!_playerOfferedAt.TryGetValue(m.Serial, out var at) || now - at >= PlayerOfferCooldownMs))
             {
                 target = m;
@@ -1013,5 +1031,6 @@ public static class MarketChat
     {
         _nextOfferCheck.Clear();
         _playerOfferedAt.Clear();
+        MarketRequests.ClearForTests();
     }
 }

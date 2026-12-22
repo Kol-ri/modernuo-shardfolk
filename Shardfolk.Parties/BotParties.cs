@@ -41,6 +41,9 @@ public sealed class BotParties : IBotAddon
 
     public bool OnSpeech(Mobile speaker, string text) => BotCompanionHooks.TryHandleSpeech(speaker, text);
 
+    public BotRequestResult TryRequest(BotBrain brain, PlayerMobile player, BotRequest request) =>
+        request.Kind == BotRequestKind.PartyUp ? BotCompanion.TryPartyUp(brain, player, request) : BotRequestResult.NotHandled;
+
     public void OnBrainStopped(BotBrain brain)
     {
         _pendingInvites.Remove(brain);

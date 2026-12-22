@@ -79,6 +79,14 @@ companion (`/follow`); `/Bob stay` goes to one. Spoken aloud, an order must be a
 | `leave`, `dismiss`, `go home`, `you're dismissed` | Leave the party and go back to work. |
 | `help`, `orders`, `commands` | List the orders. |
 
+Follow, stay, come and status also work in looser words, with the name anywhere in the line: "Bob,
+follow me to the bank", "Bob, wait here please", "please come here, Bob", "Bob, what are you doing?".
+The other orders need the name (or `all`) first, so "heal Bob" is not an order to Bob.
+
+With `Shardfolk.Mind` installed, a player can also ask a bot to join in plain words ("Bob, join my
+party", "want to go hunting, Bob?"). It is the same invitation as the party menu's Add, with the
+same rules: the bot joins a moment later, or says why not.
+
 Anything else said in party chat that names a companion goes to normal bot chat, so
 companions can be talked to as well as ordered about.
 

@@ -55,6 +55,10 @@ public sealed class MarketAddon : IBotAddon
 
     public bool OnSpeech(Mobile speaker, string text) => MarketChat.OnSpeech(speaker, text);
 
+    public BotRequestResult TryRequest(BotBrain brain, PlayerMobile player, BotRequest request) => MarketRequests.TryRequest(brain, player, request);
+
+    public BotPlace? FindPlace(BotBrain brain, string name) => MarketRequests.FindPlace(brain, name);
+
     // Chat about trading outside a wts/wtb line: the bot sends the player to the market words.
     public string PromptExtra(BotBrain brain, Mobile speaker) => MarketConfig.TradeWithPlayers ? TradeGuidance : null;
 
@@ -87,6 +91,7 @@ public sealed class MarketAddon : IBotAddon
     public void OnBrainStopped(BotBrain brain)
     {
         MarketTrade.OnBrainStopped(brain);
+        MarketRequests.Forget(brain);
         MarketShopHouses.Forget(brain.Profile.Serial);
 
         var serial = brain.Profile.Serial;

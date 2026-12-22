@@ -703,6 +703,19 @@ public static class MarketShops
         return made;
     }
 
+    /// <summary>The bot shops on <paramref name="map"/> with a vendor in them: the owner bot and its vendor. Game loop.</summary>
+    internal static IEnumerable<(Mobile Owner, PlayerVendor Vendor)> OpenShops(Map map)
+    {
+        foreach (var (botSerial, vendorSerial) in _shops)
+        {
+            if (World.FindMobile((Serial)botSerial) is { Deleted: false } bot &&
+                World.FindMobile((Serial)vendorSerial) is PlayerVendor { Deleted: false } vendor && vendor.Map == map)
+            {
+                yield return (bot, vendor);
+            }
+        }
+    }
+
     /// <summary>One line per bot shop: where, what it holds, and the bot's bank.</summary>
     internal static List<string> Describe()
     {

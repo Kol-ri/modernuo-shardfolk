@@ -22,7 +22,7 @@ public static class BotWhere
         "where", "how do i get to", "how do i find", "how to get to", "way to", "directions to"
     };
 
-    private readonly record struct Place(string Name, Point3D Location, bool IsWaypoint);
+    private readonly record struct Place(string Name, Point3D Location, bool IsWaypoint, bool InDungeon = false);
 
     private static readonly Dictionary<Map, List<Place>> _places = new();
     private static int _waypointsSeen = -1;
@@ -155,6 +155,40 @@ public static class BotWhere
         return true;
     }
 
+    /// <summary>
+    /// The longest-named place on this facet that <paramref name="text"/> names. <paramref name="inDungeon"/>: it is a
+    /// dungeon's region, so its location is inside. Game loop.
+    /// </summary>
+    internal static bool TryFindPlace(Map map, string text, out string name, out Point3D at, out bool inDungeon)
+    {
+        Place? best = null;
+
+        foreach (var place in PlacesOn(map))
+        {
+            if (place.Name.Length >= 3 && (best is not { } b || place.Name.Length > b.Name.Length) && BotChat.ContainsWord(text, place.Name))
+            {
+                best = place;
+            }
+        }
+
+        name = best?.Name;
+        at = best?.Location ?? Point3D.Zero;
+        inDungeon = best?.InDungeon == true;
+        return best != null;
+    }
+
+    /// <summary>Every named place on this facet a player can see from the road: waypoints and towns, not the insides of dungeons.</summary>
+    internal static IEnumerable<(string Name, Point3D At)> Landmarks(Map map)
+    {
+        foreach (var place in PlacesOn(map))
+        {
+            if (!place.InDungeon)
+            {
+                yield return (place.Name, place.Location);
+            }
+        }
+    }
+
     // Waypoint labels and named regions on a facet, cached; rebuilt when the waypoint count
     // changes or after five minutes.
     private static List<Place> PlacesOn(Map map)
@@ -202,7 +236,7 @@ public static class BotWhere
 
             if (seen.Add(name))
             {
-                list.Add(new Place(name, at, false));
+                list.Add(new Place(name, at, false, region is DungeonRegion));
             }
         }
 

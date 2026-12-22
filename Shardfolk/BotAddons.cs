@@ -139,6 +139,29 @@ public interface IBotAddon
     /// by a polite no, as for a dropped promise.
     /// </summary>
     string RejectReply(BotBrain brain, Mobile speaker, string reply) => null;
+
+    /// <summary>
+    /// Game loop: a player asked this bot to do something (<see cref="BotRequests.Ask"/>). Take it - start
+    /// the deed, or refuse - and say so yourself with a canned line (<see cref="BotRequests.Reply"/>), a yes
+    /// only once the deed has started; or return <see cref="BotRequestResult.NotHandled"/> to leave it to
+    /// the next add-on. With <see cref="BotRequest.Probe"/>, only answer whether you would: start and say nothing.
+    /// </summary>
+    BotRequestResult TryRequest(BotBrain brain, PlayerMobile player, BotRequest request) => BotRequestResult.NotHandled;
+
+    /// <summary>
+    /// Game loop: the place <paramref name="name"/> means, if it is one of this add-on's (Market: "briar's
+    /// shop"), or null. Lower case, without "the" and the like (<see cref="BotPlaces.CleanName"/>).
+    /// </summary>
+    BotPlace? FindPlace(BotBrain brain, string name) => null;
+
+    /// <summary>True if the add-on turns players' spoken requests to bots into <see cref="BotRequests.Ask"/> (Mind).</summary>
+    bool TakesRequests => false;
+
+    /// <summary>
+    /// Where the add-on stands among the others, lowest first; the same number keeps registration order. An
+    /// add-on that reads ordinary speech goes after those with commands of their own (orders, wts and wtb).
+    /// </summary>
+    int Order => 0;
 }
 
 public static class BotAddons
@@ -167,9 +190,65 @@ public static class BotAddons
     /// <summary>Call from the add-on's Configure(); the core starts bots in Initialize().</summary>
     public static void Register(IBotAddon addon)
     {
-        if (!_addons.Contains(addon))
+        if (_addons.Contains(addon))
         {
-            _addons.Add(addon);
+            return;
+        }
+
+        var at = _addons.Count;
+
+        while (at > 0 && _addons[at - 1].Order > addon.Order)
+        {
+            at--;
+        }
+
+        _addons.Insert(at, addon);
+    }
+
+    /// <summary>The first add-on's answer to a player's request; NotHandled if none takes it. Use <see cref="BotRequests.Ask"/>.</summary>
+    internal static BotRequestResult TryRequest(BotBrain brain, PlayerMobile player, BotRequest request)
+    {
+        foreach (var addon in _addons)
+        {
+            var result = addon.TryRequest(brain, player, request);
+
+            if (result.Outcome != BotRequestOutcome.NotHandled)
+            {
+                return result;
+            }
+        }
+
+        return BotRequestResult.NotHandled;
+    }
+
+    /// <summary>The first add-on's place of this name (<see cref="IBotAddon.FindPlace"/>), or null.</summary>
+    internal static BotPlace? FindPlace(BotBrain brain, string name)
+    {
+        foreach (var addon in _addons)
+        {
+            if (addon.FindPlace(brain, name) is { } place)
+            {
+                return place;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>True if an installed add-on turns spoken requests into deeds (<see cref="IBotAddon.TakesRequests"/>).</summary>
+    public static bool RequestsTaken
+    {
+        get
+        {
+            foreach (var addon in _addons)
+            {
+                if (addon.TakesRequests)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 

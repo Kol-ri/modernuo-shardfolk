@@ -84,8 +84,9 @@ to `BotEvents` there.
 ## IBotAddon reference
 
 Every member except `Name` has a default, so an add-on implements only what it uses. All are
-called on the game loop. The core keeps add-ons in registration order (the order ModernUO
-runs their `Configure()` in, so do not rely on it) and walks that list at each call site.
+called on the game loop. The core keeps add-ons by `Order`, lowest first, and within one number in
+registration order (the order ModernUO runs their `Configure()` in, so do not rely on it), and
+walks that list at each call site.
 
 | Member | When the core calls it | Return value | Default | Several add-ons |
 |---|---|---|---|---|
@@ -113,6 +114,10 @@ runs their `Configure()` in, so do not rely on it) and walks that list at each c
 | `RejectReply(brain, speaker, reply)` | Through `BotAddons.RejectReply`, on the game loop, before an LLM chat reply is said (after the core's filter). | Why the reply must not be said (a claim the add-on knows is false), or null. A rejected reply is replaced by a polite no and logged at Debug. Market rejects claims of goods the bot cannot sell. | `null` | first non-null wins |
 | `HoldsItem(brain, item)` | Through `BotAddons.HoldsItem`, on the game loop, when the core plans an NPC sell trip and sells. | True: the bot keeps this item for now; sell trips leave it in the backpack, and a trip with nothing else to sell is not made. Market holds goods it has offered to a player. | `false` | any true wins |
 | `SavingFor(brain)` | Through `BotAddons.SavingFor`, on the game loop, when the bot is about to buy something it can do without: outfit pieces, player-vendor goods, materials only to practise with. | The gold (pack and bank) it must have left afterwards, or 0. While it is above 0 no practice materials are bought. Materials and tools for paying work ignore it. Market: a bot saving for its shop house. | `0` | the highest wins |
+| `TryRequest(brain, player, request)` | Through `BotRequests.Ask`: a player asked this bot to do something (`BotRequest.Kind`: Follow, Guide, Wait, GoAway, Buy, Sell, PartyUp, WhatAreYouDoing; Buy is the player buying). Take it, start the deed or refuse, and say so with `BotRequests.Reply` and a canned line: a yes only once the deed has started. With `request.Probe`, only answer whether you would. | `Started`, `Refused(why)`, `Asked` (the bot asked something back) or `NotHandled`. If nobody handles it, the core says a polite no. | `NotHandled` | first that handles it wins |
+| `FindPlace(brain, name)` | Through `BotPlaces.TryFind`, when a bot is asked the way to a place. `name` is lower case, without "the" and the like. | The place, if it is one of the add-on's (Market: "briar's shop"), or null. | `null` | first non-null wins |
+| `TakesRequests` | Read through `BotAddons.RequestsTaken`. | True: the add-on turns what players say into `BotRequests.Ask` (Mind). Market then leaves "Bob, sell me boards" to it. | `false` | any true wins |
+| `Order` | When the add-on registers. | Its place among the add-ons. One that reads ordinary speech goes after those with commands of their own (Mind: 100). | `0` | lowest first |
 
 Because `Describe`, `Greeting` and `CannedLine` take the first answer, return null whenever the
 add-on has nothing to say about that bot, so another add-on's text can show.
@@ -186,6 +191,9 @@ BotEvents.Died += OnDied;
 | `BotLlm.RequestReply(..., PromiseCheck promises, onReply)` / `BotLlm.IsPromise(line, check)` | The reply filter drops a line that promises a deed ("I'll follow you", "meet you at the bank", "I'll sell you", "on my way", "let's go"). `PromiseCheck.All` is the default (chat replies, Social chatter through `CleanLine`); `AllowFollow` lets following, coming, leading and waiting through (a companion and its master); `Off` skips the check. A reply dropped this way reaches the callback as null with `BotLlm.LastOutcome` = `BotLlm.PromiseOutcome`; the core then says a decline line, never a yes. |
 | `BotLlm.ForegroundFull` | True when a player's request now would find every LLM slot taken (a background request does not count: it is cancelled for it). For an add-on that would rather not wait. |
 | `BotBrain.StartErrand(description, map, place, range, atArrival)` | Sends an idle, unplanned bot to a place by its normal walking, then runs `atArrival`; the job planner goes on afterwards. False if the bot is busy. |
+| `BotBrain.StartWait` / `StartFollow` / `StartGuide` / `StartMoveOn` | What a bot does for a player who asked; each returns false if it cannot start (`BusyWith` says why). One request at a time (`BotBrain.Request`); `EndRequest(why)` ends it, and `onEnd` is told how it ended. Every step is checked with `BotPlaces.MayWalk`: inside the guards, except to a bot's shop just outside or a dungeon's entrance. An attack, death, `TakeControl` or a dropped plan ends it. |
+| `BotIntent.Parse(text, botName)` / `IsRelease` | What a spoken line asks of a bot, by rules, or null. Pass the bot's name if the line names it. |
+| `BotPlaces.TryFind` / `CheckWay` / `Directions` | The place a player named, whether this bot may lead there and how long it may take, and real directions (compass, paces, a landmark). `CheckWay` searches the road graph: call it for a player's request, never per tick. |
 | `BotEconomy.PlayerVendorPriceCap` | A `Func<Item, long?>` an add-on sets to lower what bots pay at player vendors (null = no opinion). It can only lower the core cap, never raise it. |
 | `BotPrices.TryGetNpcBuyPrice(type)` / `NpcBuyPriceFor(item)` / `NpcSoldTypes` | What NPC shops pay for a type or for an item as it is (quality included), and every type an NPC shop sells, next to `TryGetNpcPrice` (what they charge). |
 

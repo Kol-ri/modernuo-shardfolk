@@ -57,6 +57,45 @@ generous bot and selling to another bot still loses money.
 With `shardfolk.mind.personality` off, or without this add-on, every bot acts neutral and Market
 prices are unchanged, even if `bots.json` still holds traits.
 
+## Requests: words become deeds
+
+A player can ask a bot for something in plain words, by its name ("Bob, wait here please") or while
+talking with it. Rules read the line, not the LLM: whole phrases at the start of the line, once the
+name and polite words are off, so "I will wait here for Ann" or "don't follow me" ask nothing. The
+bot does it, or says no and why. It says yes only once it has started, and every such line is
+canned, in its own manner (warm, neutral or gruff). Any other line goes on to chat as before.
+
+| Ask | What the bot does |
+|---|---|
+| "wait here", "stay here", "wait for me" | Stands there for `waitMinutes`, counted again while the player is within `hearingRange`, 30 minutes at most. Then it goes on with its work where it stopped. |
+| "follow me", "come with me" (also "follow me to the bank") | Follows the player for `followMinutes`, inside guarded regions only. |
+| "take me to the bank", "show me the way to Minoc", "lead me to Briar's shop" | Leads the way on foot and waits whenever the player is more than 10 tiles behind. Places: the bank, a healer, an NPC trade ("a tailor", "the blacksmith", "the inn"), a bot's shop by its owner's name (with `Shardfolk.Market`), a town, a dungeon's entrance, or any named waypoint. The time limit is the length of the road plus some slack, 10 minutes at most. |
+| "go away", "leave me alone" | Walks 10 to 20 tiles off. For 30 minutes it does not greet that player or offer them goods, and answers them only when named. Never refused by mood. |
+| "what are you doing?" | Says what it is really doing. |
+| "sell me 50 boards", "buy my hides" | With `Shardfolk.Market`: a real offer (see its README). |
+| "join my party", "come hunting" | With `Shardfolk.Parties`: joins as a companion, if it would accept an invitation. |
+| "stop following me", "you can go", "never mind" | Ends what it is doing for that player. |
+
+**Where it will go.** Every step is checked. The bot never leaves the guards on request, with two
+exceptions: a bot's shop up to 25 tiles outside them, and a dungeon's entrance, if the dungeon is
+rated, below what the bot would hunt in itself, and not marked dangerous. It never goes inside a
+dungeon. Another town is only led to if the whole road there is guarded. When it refuses for
+distance or danger it gives real directions: "that's too far for me to walk. Despise? East, about
+650 paces, past Yew bank."
+
+**When it says no.** While it fights, flees, trades, is a companion or is doing something for
+someone else; when the player already has `requestsPerPlayer` bots busy; and by nature: a grumpy
+bot (Warmth 35 or less) may refuse to wait, follow, guide or party up, a cautious one (Nerve 35 or
+less) anything outside the guards. The chance is 25 to 75 percent, scaled by `traitSpread`, and the
+answer stands for 10 minutes, so asking again does not help.
+
+**When it ends.** At once and without a word when the bot is hurt or attacked. Also when the player
+is 30 or more tiles away (following and guiding), logs out or dies, or when something else takes the
+bot (a trade, a party). Nothing about requests is saved.
+
+`[BotWatch` shows the request a bot is on, and `[BotStats` counts requests by kind, what became of
+them and how they ended.
+
 ## Commands
 
 | Command | Access | What it does |
@@ -76,3 +115,7 @@ and cautious, greedy and generous bots.
 | `personality` | `true` | Off = no traits are rolled or used: every bot acts neutral. |
 | `traitSpread` | `100` | How far traits move behaviour, in percent: 0 = not at all, 200 = twice as far. |
 | `nerveFleeRange` | `15` | Points of `fleeHealthPercent` the bravest or most cautious bot moves (0-50). |
+| `requests` | `true` | Bots do what players ask in plain words. Off = such lines are chat. |
+| `waitMinutes` | `5` | How long a bot asked to wait stays once the player has gone (1-10). |
+| `followMinutes` | `3` | How long a bot follows a player who asked (1-10). Leading the way has its own limit. |
+| `requestsPerPlayer` | `2` | How many bots may be waiting, following or leading for one player at a time (1-10). |

@@ -6,12 +6,14 @@
 //  shape what a bot says (canned lines, emotes, a line in the stable part of its LLM prompt)
 //  and what it chooses (when it flees, what it dares hunt, how often it greets, how long it
 //  lingers, how freely it spends; Market reads Greed through the core for its prices).
+//  It also turns what players ask for in plain words into deeds (MindRequests).
 //  Registers only with shardfolk.mind.enabled; with shardfolk.mind.personality off it stays
 //  registered but provides no traits, so every bot acts exactly as without it.
 // =====================================================================================
 
 using System.Collections.Generic;
 using Server.Logging;
+using Server.Mobiles;
 
 namespace Server.Shardfolk;
 
@@ -40,6 +42,20 @@ public sealed class BotMind : IBotAddon
     public string Name => "Shardfolk.Mind";
 
     public bool ProvidesTraits => MindConfig.Personality;
+
+    // It reads ordinary speech, so orders to companions and wts/wtb lines go first.
+    public int Order => 100;
+
+    public bool TakesRequests => MindConfig.Requests;
+
+    public bool OnSpeech(Mobile speaker, string text) => MindRequests.OnSpeech(speaker, text);
+
+    public BotRequestResult TryRequest(BotBrain brain, PlayerMobile player, BotRequest request) =>
+        MindConfig.Requests ? MindRequests.TryRequest(brain, player, request) : BotRequestResult.NotHandled;
+
+    // While it follows or leads this player, it may say so.
+    public bool FollowsPlayer(BotBrain brain, Mobile player) =>
+        brain.Request is { Kind: BotRequestKind.Follow or BotRequestKind.Guide } request && request.Player == player;
 
     // Bots without traits (from before this add-on, or created while it was off) get theirs now,
     // against the average persona of every bot.

@@ -55,6 +55,13 @@ Near bots, a player says what they want:
 | `50 a board` / `50 each` / `400 for the lot` / `how about 45?` | A counter-offer, in the same 2 minutes. The bot's price does not move: it answers with a canned line saying how the two compare ("Can't go that low.", "No need to pay that much.", "Can't pay that much.", "I'll pay more than that.", "That works.") and offers again at its own price. "each", "per", "apiece" or "a board" mean per item; "total", "for the lot" or "for them" mean the whole lot; a bare number is read whichever way is nearer the bot's price. |
 | `who has anything for sale` / `what are you selling` / `anything for sale?` / `who sells iron ingots` | Up to 3 bots within 8 tiles that can sell to the player now answer, nearest first. The nearest opens a real offer for its first goods at once, so "deal" takes it: "40 iron ingots for 199 gold. (say deal)". The others say what they carry and their ask: "I've got 40 iron ingots for 199 gold (about 5 each). Say wtb 40 iron ingots." (a second kind of goods is added with "and"). A bot whose own unasked offer to that player is still open says nothing more, and after the answer no bot offers to that player unasked for 5 minutes (the same wait as after an unasked offer). With an item named, only that item. If none can, one bot says "Nobody nearby has anything to sell right now." A line that starts with "I", "I'm" or "we" (the player's own goods) is not taken. |
 
+With `Shardfolk.Mind` installed, a player may also ask one bot in plain words, by name or while
+talking with it: "Bob, sell me 50 boards" is a wtb to Bob and "Bob, buy my hides" a wts, with the
+same prices, limits and trade window. Without an amount the bot asks "How many boards?" and takes
+the number as the answer (for 60 seconds). A bot with none of the goods names the nearest bot shop
+that stocks them; it offers to lead the player there if it may walk that way, else it gives
+directions. These lines are always canned.
+
 With trading on, every line starting with wts or wtb is the market's: it never goes on to the
 core's chat or the LLM. A bot answers it with an offer, or the real reason there is none ("Nobody
 here is buying black pearls right now.", "1 iron ingot is too small a lot to price between NPC
