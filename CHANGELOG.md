@@ -12,6 +12,7 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 - New (`Shardfolk.Mind`): questions about a place lead there too: "I'm looking for the bank, can you take me?", "where's the bank?", "how do I get to Minoc?", "which way to the inn?", "show me the healer". A bot that cannot come says where it is. `[BotMind <bot> dungeons` shows how dangerous the nearest dungeons are for a bot and whether it would lead there.
 - New (`Shardfolk.Market`): a bot shop can also be asked for by its sign ("Needle and Thread") or trade ("the tailor's shop"), and `[BotMarket shops` shows both.
 - Fixed: LLM replies that agree to lead, follow, wait or fetch in other words than the listed ones ("Yes, yes, I can show you the way") are dropped when the bot is not doing it.
+- Fixed: a bot leading a player went round a building from door to door, or stopped outside its back wall and called that there. The last 20 tiles or so of such a walk now go straight to a tile beside the goal and in sight of it, or to the door of its building, which the bot opens. On the way it passes over road nodes it cannot reach, and goes round a corner the pathfinder cuts though no player may (a lamp post by the road near Vesper stopped every walk to Covetous).
 - Add-ons: `IBotAddon.TryRequest`, `FindPlace`, `TakesRequests` and `Order`; core `BotRequests`, `BotIntent` and `BotPlaces` (see `docs/writing-addons.md`).
 
 ## v2.13.0 (2026-12-22)

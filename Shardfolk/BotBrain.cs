@@ -1704,7 +1704,7 @@ public sealed partial class BotBrain
 
         var dist = BotEconomy.Distance(bot.Location, step.Target);
 
-        if (dist <= step.Range && NearGoalZ(bot, step.Target))
+        if (dist <= step.Range && NearGoalZ(bot, step.Target) && (!step.OnFoot || SeesGoal(bot, step.Target)))
         {
             return FinishWalk(bot, step, "arrived");
         }
@@ -2168,6 +2168,7 @@ public sealed partial class BotBrain
         _routeRetries = 0;
         _direct = false;
         _directTried = false;
+        ResetLastStretch();
     }
 
     private void ClearRoute()
@@ -2523,6 +2524,11 @@ public sealed partial class BotBrain
     /// </summary>
     private WalkResult WalkToward(PlayerMobile bot, Point3D goal, int range)
     {
+        if (WalkLastStretch(bot, goal) is { } lastStretch)
+        {
+            return lastStretch;
+        }
+
         if (_path == null)
         {
             if (!PrepareRoute(bot, goal))
@@ -2596,6 +2602,12 @@ public sealed partial class BotBrain
         if (++_ticksSinceBest >= stuckTicks)
         {
             return GiveUp(bot, goal, range);
+        }
+
+        if (_ticksSinceBest == FootCheckTicks && LostWay(bot))
+        {
+            _path = null; // The next think chooses the leg anew.
+            return WalkResult.Walking;
         }
 
         if (_ticksSinceBest % DoorCheckTicks == 0 && _doorReplans < MaxDoorReplans)
@@ -2993,8 +3005,14 @@ public sealed partial class BotBrain
         // On a route, legs head for its next node instead of the goal, by the same rules.
         if (_route != null)
         {
-            goal = _routeGraph.Point(_route[_routeNext]);
             _legOnRoute = true;
+
+            if (TryPassRouteObstacle(bot, out var round))
+            {
+                return round;
+            }
+
+            goal = _routeGraph.Point(_route[_routeNext]);
         }
 
         var from = bot.Location;
