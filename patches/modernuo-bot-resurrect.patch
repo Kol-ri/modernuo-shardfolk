@@ -1,0 +1,66 @@
+diff --git a/Projects/UOContent/Gumps/Base/GumpSystem.cs b/Projects/UOContent/Gumps/Base/GumpSystem.cs
+index f5252b1ad..5682fd3e6 100644
+--- a/Projects/UOContent/Gumps/Base/GumpSystem.cs
++++ b/Projects/UOContent/Gumps/Base/GumpSystem.cs
+@@ -14,6 +14,7 @@
+  *************************************************************************/
+ 
+ using Server.Network;
++using Server.Shardfolk;
+ using Server.Systems.FeatureFlags;
+ using System;
+ using System.Collections.Generic;
+@@ -120,6 +121,11 @@ public static void SendGump([DisallowNull] this Mobile m, BaseGump g, bool singl
+         {
+             Get(state).Send(g, singleton);
+         }
++        // Shardfolk: a bot ghost has no client; the bot module accepts a resurrection offered to it.
++        else if (g is ResurrectGump resurrect)
++        {
++            BotManager.OfferResurrection(m, resurrect);
++        }
+     }
+ 
+     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+diff --git a/Projects/UOContent/Gumps/ResurrectGump.cs b/Projects/UOContent/Gumps/ResurrectGump.cs
+index 44af971d0..5908b5955 100644
+--- a/Projects/UOContent/Gumps/ResurrectGump.cs
++++ b/Projects/UOContent/Gumps/ResurrectGump.cs
+@@ -188,8 +188,15 @@ public override void OnResponse(NetState state, in RelayInfo info)
+             return;
+         }
+ 
+-        var from = state.Mobile;
++        Accept(state.Mobile);
++    }
+ 
++    /// <summary>
++    /// What CONTINUE (or paying the fee) does: resurrects <paramref name="from"/>. Shardfolk: a bot
++    /// ghost has no client to click it, so the bot module calls this for it.
++    /// </summary>
++    public void Accept(Mobile from)
++    {
+         if (from.Map?.CanFit(from.Location, 16, false, false) != true)
+         {
+             from.SendLocalizedMessage(502391); // Thou can not be resurrected there!
+diff --git a/Projects/UOContent/Spells/Eighth/Resurrection.cs b/Projects/UOContent/Spells/Eighth/Resurrection.cs
+index 689ddc3d5..29f1931f1 100644
+--- a/Projects/UOContent/Spells/Eighth/Resurrection.cs
++++ b/Projects/UOContent/Spells/Eighth/Resurrection.cs
+@@ -1,5 +1,6 @@
+ using Server.Engines.ConPVP;
+ using Server.Gumps;
++using Server.Shardfolk;
+ using Server.Targeting;
+ using Server.Mobiles;
+ 
+@@ -35,7 +36,8 @@ public void Target(Mobile m)
+             {
+                 Caster.SendMessage("Target can not be revived this way.");
+             }
+-            else if (!m.Player)
++            // Player bots lack the Player flag; Shardfolk bots accept a resurrection (BotManager).
++            else if (!m.Player && !BotManager.IsBot(m))
+             {
+                 Caster.SendLocalizedMessage(501043); // Target is not a being.
+             }

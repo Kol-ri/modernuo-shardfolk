@@ -402,7 +402,12 @@ public sealed partial class BotCompanion
                 return;
             }
 
-            _dead = false;
+            // Back on its feet by someone else's hand: a player's resurrection (BotManager.OfferResurrection) or staff.
+            if (_dead)
+            {
+                _dead = false;
+                Reply("Thank you! I owe you one.");
+            }
 
             if (bot.Mana < bot.ManaMax * PartyConfig.ManaReservePercent / 100)
             {

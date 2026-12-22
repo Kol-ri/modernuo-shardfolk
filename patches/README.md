@@ -1,7 +1,7 @@
 # ModernUO patches
 
 Apply each from the ModernUO root with `git apply <patch>`, reverse it with `git apply -R <patch>`,
-and rebuild (see [Install](../docs/install.md)). Both call into the module, so reverse them before
+and rebuild (see [Install](../docs/install.md)). All of them call into the module, so reverse them before
 removing it (see [Uninstall](../docs/install.md#uninstall)).
 
 ## Bot death patch
@@ -26,3 +26,18 @@ for which `BotManager.AcceptsPartyInvites` is true. That is false unless an add-
 answers invites is loaded (and for a ghost bot), so a core-only shard behaves exactly like
 stock ModernUO even with the patch applied. Without the patch the add-on loads but bots
 cannot be invited.
+
+## Bot resurrection patch
+
+A resurrection is offered as a gump the ghost clicks (`ResurrectGump`), and a bot has no client
+to click it; the Resurrection spell also refuses any mobile without the `Mobile.Player` flag
+("Target is not a being."). `patches/modernuo-bot-resurrect.patch` changes three files:
+`Gumps/ResurrectGump.cs` moves what CONTINUE does from `OnResponse` into a public
+`Accept(Mobile)` (no change in behaviour); `Gumps/Base/GumpSystem.cs` hands a `ResurrectGump`
+sent to a mobile with no client to `BotManager.OfferResurrection`, which accepts it a second
+later for a bot ghost and ignores it for anything else, as the gump would have been dropped;
+and `Spells/Eighth/Resurrection.cs` admits bots as targets (`BotManager.IsBot`). Resurrection
+from the spell, a bandage, a healer NPC or Noble Sacrifice then works on bots as on players
+(a healer's fee comes out of the bot's bank). The patch adds nothing to the world save. It
+needs the bot death patch (a bot that is deleted on death has no ghost to resurrect). Without
+it, players cannot resurrect bots, which come back on their own as before.

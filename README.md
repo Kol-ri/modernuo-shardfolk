@@ -9,7 +9,7 @@ resurrected, and chat with nearby players, optionally through a local LLM (Kobol
 
 | Folder | What it does | Depends on |
 |---|---|---|
-| `Shardfolk/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, mage, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus a one-file patch so dying bots become ghosts (recommended) |
+| `Shardfolk/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, mage, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus two small patches so dying bots become ghosts and players can resurrect them (recommended) |
 | `Shardfolk.Parties/` (add-on) | Players invite bots into their party; a bot with combat skill joins as a companion that follows, fights, heals and takes orders. | the core, plus a two-file ModernUO patch |
 | `Shardfolk.Social/` (add-on) | Bots remember the players they meet (talks, trades, parties, fights) and use it in LLM replies and greetings; idle bots chat with each other where players can see them. Memory in `social.json`, or optionally SQLite. | the core (SQLite storage: one package in the shard, see [Storage](Shardfolk.Social/README.md#storage)) |
 | `Shardfolk.Market/` (add-on) | Market prices that follow trades with players, always strictly between NPC buy and sell prices; players buy from and sell to bots with "wts"/"wtb" and a real secure trade; crafter and merchant bots save up for a shop house and keep a player vendor in it. Trade history in `market.json`. | the core |
@@ -47,6 +47,7 @@ From the root of a ModernUO checkout, with the server stopped:
 ```sh
 git submodule add -b main https://github.com/Kol-ri/modernuo-shardfolk Projects/UOContent/Custom/Shardfolk
 git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-death.patch
+git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-resurrect.patch
 git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-party-invite.patch
 dotnet build Projects/Application/Application.csproj -c Release
 cd Distribution && dotnet ModernUO.dll
@@ -97,7 +98,7 @@ covers each step in more detail.
 | [Staff panel](docs/staff-panel.md) | The `[Bots` panel, page by page |
 | [Upgrading from 1.x](docs/upgrading-from-1.x.md) | Moving a shard from PlayerBots (before 2.0.0) to Shardfolk |
 | [Writing add-ons](docs/writing-addons.md) | Rules for an add-on, the `IBotAddon` and `BotEvents` reference, a minimal example |
-| [ModernUO patches](patches/README.md) | The bot death patch and the party invite patch |
+| [ModernUO patches](patches/README.md) | The bot death patch, the bot resurrection patch and the party invite patch |
 | [Shardfolk.Parties](Shardfolk.Parties/README.md) | Bot companions in player parties, orders, danger, growth, settings |
 | [Shardfolk.Social](Shardfolk.Social/README.md) | Bot memory of players, bot chatter, storage, settings |
 | [Shardfolk.Market](Shardfolk.Market/README.md) | Market prices, wts/wtb trades with bots, bot shops and shop houses, settings, commands |

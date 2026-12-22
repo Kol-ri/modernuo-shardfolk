@@ -9,8 +9,11 @@ chat (LLM or canned), refuses party invites and takes no party orders. After
 `reviveDelaySeconds` it is resurrected at the healer nearest its home (or at home if there
 is none), with `reviveGoldLossPercent` of its pack gold taken (usually none: the gold is on the
 corpse), and given bandages to have `reviveBandages`. Its bank is untouched, so its job carries
-on. Resurrected any other way (staff `[res`, a player healer, an ankh, a spell), it gets the
-same at its next think.
+on. Resurrected any other way (staff `[res`, a player's spell or bandage, a healer NPC), it gets the
+same at its next think. With the [bot resurrection patch](../patches/README.md#bot-resurrection-patch),
+a bot ghost accepts a resurrection offered to it (the Resurrection spell, a bandage, a healer NPC it
+passes, Noble Sacrifice) a second later, as a player clicking CONTINUE would, paying a healer's fee
+from its bank; without the patch nobody can resurrect a bot and it waits for its own revive.
 
 It comes back in its death robe, as a player does (`deathRobe`). Its outfit (clothes, armour,
 weapon, tools) is put away in a fixed bag in its bank box, out of everyone's reach and saved
@@ -23,7 +26,8 @@ robe is removed at once (never dropped) and missing outfit pieces given back; a 
 bot already owned is kept either way.
 
 Then it goes back for its corpse and takes its belongings, as a player would: what it wore goes
-back on where the layer is free, the rest into its pack; what does not fit stays. It leaves the
+back on where the layer is free, the rest (gold, gems, loose items) into its pack, and what a full
+pack refuses into its bank box; only what the bank refuses too stays. It leaves the
 corpse to decay when the corpse is gone or empty, on another facet, or more than
 `maxWorkDistance` away; when it lies in or by a
 dungeon rated at or above `huntMaxDanger` for the bot, or at a waypoint marked dangerous (see
@@ -32,8 +36,9 @@ or above `huntMaxDanger`, is still within 15 tiles of it. Its own avoidance of t
 died at does not keep it away: every death sets that. A corpse that decayed or was emptied
 before it got there is given up, and so is a corpse it cannot get out to (shut in where it
 stands; doors it may open count as open). The walk back is an ordinary walk (legs, road graph,
-doors, stuck checks): if it gives up on the way, so does the trip, once, and the bot goes back
-to its job. `[BotStats` counts the trips and how they ended; `[BotWatch` shows why a bot left
+doors, stuck checks). Until it gets there the trip comes first: the daily rhythm does not log it
+out, and a trip dropped on the way (the walk gave up, a fight or a rescue took over) is planned
+again, at most 3 times in all, before it gives up and goes back to its job. `[BotStats` counts the trips and how they ended; `[BotWatch` shows why a bot left
 its corpse or gave up on the way.
 
 A bot remembers who killed it and where ("Was killed by an orc at Covetous"): a creature by its
