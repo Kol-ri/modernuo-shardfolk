@@ -201,11 +201,12 @@ public static class MarketPrices
         LessSpread(quote, AskFor(brain, quote), BotAddons.SpreadOff(brain, player), MarketConfig.SpreadPercent);
 
     /// <summary>
-    /// <paramref name="ask"/> less <paramref name="off"/> percent of the plain spread: spreadPercent of the lot's
-    /// middle price, not the wider gap between bid and ask that a big lot has.
+    /// <paramref name="ask"/> less <paramref name="off"/> percent of the plain gap between bid and ask: twice
+    /// spreadPercent (once below the reference, once above) of the lot's middle price, not the wider gap that a
+    /// big lot has.
     /// </summary>
     internal static long LessSpread(MarketQuote quote, long ask, int off, int spreadPercent) =>
-        off <= 0 ? ask : Math.Max(Math.Min(ask, LowestAsk(quote)), ask - (long)(quote.Middle * (spreadPercent / 100.0) * (off / 100.0)));
+        off <= 0 ? ask : Math.Max(Math.Min(ask, LowestAsk(quote)), ask - quote.Middle * 2 * spreadPercent * off / 10_000);
 
     /// <inheritdoc cref="AskFor(BotBrain, MarketQuote)"/>
     internal static long AskFor(MarketQuote quote, int greed)

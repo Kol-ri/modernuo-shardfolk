@@ -193,6 +193,6 @@ background, then renames `social.json` to `social.json.migrated`. It refuses unl
 | `standingHalfLifeDays` | `14` | A deed counts half as much after this many days. |
 | `standingGainPerDay` | `25` | The most a player's standing with one bot rises in a day. |
 | `giftStandingPerDay` | `10` | The most of that a day's gifts of gold bring. |
-| `friendSpreadPercent` | `25` | How much of the plain price spread (`shardfolk.market.spreadPercent`) a friend at standing 100 gets off; less in proportion below. 0 = no discount. |
-| `grudgeRefuseBelow` | `-50` | At or below this standing a bot does not trade with the player. 0 = never refuse. |
+| `friendSpreadPercent` | `25` | How much of the plain gap between bid and ask (twice `shardfolk.market.spreadPercent` of the middle price) any friend gets off: about 4.5% off the ask with both defaults. 0 = no discount. |
+| `grudgeRefuseBelow` | `-50` | At or below this standing a bot does not trade with the player (-100 to 0; 0 = refuses anyone below neutral). |
 | `insultWords` | *(empty)* | More words or phrases taken as insults, separated by commas. |

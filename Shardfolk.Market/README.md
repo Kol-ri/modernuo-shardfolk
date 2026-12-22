@@ -156,9 +156,10 @@ also with this add-on off).
 
 With `Shardfolk.Social` and its `standing` on, a bot's prices and manners depend on the player:
 
-- **A friend** (standing 40 and up) gets part of the spread off when the bot sells: `friendSpreadPercent`
-  (25) percent of `spreadPercent` of the lot's middle price at standing 100, less in proportion below. It
-  comes on top of a generous bot's own discount (Greed), and never takes the price below the lowest ask
+- **A friend** (standing 40 and up) pays less when the bot sells: `friendSpreadPercent` (25) percent of the
+  plain gap between what bots pay and ask, which is twice `spreadPercent` of the lot's middle price. That is
+  about 4.5% off the normal ask, the same for every friend, and in proportion a little less on big lots, whose
+  own gap is wider. It comes on top of a generous bot's own discount (Greed), and never takes the price below the lowest ask
   (see the golden rule). The offer, the answers to counter-offers, "who has anything for sale" and the
   trade all use that price. What the bot pays is the same for everyone, and so are bot shops' prices.
 - **A grudge** at `grudgeRefuseBelow` (-50) or below ends trade: "I don't trade with you.", no unasked

@@ -326,11 +326,9 @@ public sealed class BotSocial : IBotAddon
         return StandingOf(pair) < NotAWordBelow ? BotWelcome.Silent : BotWelcome.Greet;
     }
 
-    /// <summary>A friend gets part of the spread off: friendSpreadPercent at standing 100, less in proportion below.</summary>
+    /// <summary>Any friend gets friendSpreadPercent of the gap between bid and ask off, the best friend no more than the newest.</summary>
     public int SpreadOff(BotBrain brain, Mobile player) =>
-        Standing(brain, player) is { } standing && BotStanding.IsFriend(standing)
-            ? SocialConfig.FriendSpreadPercent * standing / BotStanding.Max
-            : 0;
+        BotStanding.IsFriend(Standing(brain, player)) ? SocialConfig.FriendSpreadPercent : 0;
 
     public bool RefusesTrade(BotBrain brain, Mobile player) =>
         Standing(brain, player) is { } standing && standing < 0 && standing <= SocialConfig.GrudgeRefuseBelow;

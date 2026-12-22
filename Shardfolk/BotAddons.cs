@@ -70,7 +70,7 @@ public interface IBotAddon
     int? Standing(BotBrain brain, Mobile player) => null;
 
     /// <summary>
-    /// Game loop: how much of the plain price spread the bot lets this player off when it sells to them, in
+    /// Game loop: how much of the plain gap between bid and ask the bot lets this player off when it sells to them, in
     /// percent (0 to 100). The add-on that prices keeps its own floor under it.
     /// </summary>
     int SpreadOff(BotBrain brain, Mobile player) => 0;

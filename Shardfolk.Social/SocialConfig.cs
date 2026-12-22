@@ -66,7 +66,7 @@ public static class SocialConfig
     /// <summary>shardfolk.social.giftStandingPerDay: the most of that a day's gifts of gold can bring.</summary>
     public static readonly int GiftStandingPerDay = Math.Clamp(Int("giftStandingPerDay", 10), 0, 1000);
 
-    /// <summary>shardfolk.social.friendSpreadPercent: how much of the plain price spread a bot takes off for a friend at standing 100.</summary>
+    /// <summary>shardfolk.social.friendSpreadPercent: how much of the plain gap between bid and ask a bot takes off for any friend.</summary>
     public static readonly int FriendSpreadPercent = Math.Clamp(Int("friendSpreadPercent", 25), 0, 100);
 
     /// <summary>shardfolk.social.grudgeRefuseBelow: at or below this standing a bot will not trade.</summary>
