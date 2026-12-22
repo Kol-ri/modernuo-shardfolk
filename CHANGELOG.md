@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fixed: bots no longer describe their own actions in the first person in chat ("I turn toward the sound of my name. Oh, it's you."): the reply filter cuts such a stage direction at the start or end of a reply and keeps the speech, and the prompt asks for no "I nod" or "I turn toward". Real speech with those verbs stays ("I turn 30 next week", "I walk to Minoc every week", "I look forward to it").
+
 - Docs: the READMEs are checked against the code and brought up to date (`Shardfolk.Mind`, shop houses, every wording of the companion orders, reversing the patches), and Known issues lists six more: house doors before AOS, blacksmiths with no forge, tailors losing gold, banked goods that are never used, islands with no plot for a shop, and first-person narration in LLM replies.
 
 ## v2.12.0 (2026-12-21)

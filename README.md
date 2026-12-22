@@ -135,8 +135,6 @@ covers each step in more detail.
   either is deleted (`[BotStats` counts these). Gold in the bank is used as normal.
 - **Bots on small islands may never get a shop** (`Shardfolk.Market`). A bot looks for a plot within
   120 tiles of its home, by road; with none there it gives up and tries again every 6 hours.
-- **An LLM reply can still describe an action in the first person** ("I turn toward the sound of my
-  name"). The reply filter drops only narration in the third person ("Kaelen nods and ...").
 
 ## Security
 
