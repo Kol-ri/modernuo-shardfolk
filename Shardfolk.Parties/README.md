@@ -5,7 +5,9 @@ target cursor). After 1–3 seconds the bot answers on its own:
 
 - It **joins** if a weapon skill or Magery is at least `minCombatSkill`, the inviter is a
   real player within `inviteRange`, the player has fewer than `maxPerPlayer` bot
-  companions, and the player is not a murderer.
+  companions, and the player is not a murderer. With `Shardfolk.Social`, a bot whose
+  [standing](../Shardfolk.Social/README.md#standing) for the player is below -20 refuses ("With you?
+  After what you did? No."). A player attacked by a companion loses no standing with it by hitting back.
 - Otherwise it **declines** with a line of speech (most crafters, miners and merchants
   are not fighters).
 

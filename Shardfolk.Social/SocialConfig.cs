@@ -53,4 +53,25 @@ public static class SocialConfig
 
     /// <summary>shardfolk.social.sqliteMaxMB: social.db (with its -wal) above this is pruned harder, with a warning.</summary>
     public static readonly int SqliteMaxMB = Math.Clamp(Int("sqliteMaxMB", 200), 5, 100_000);
+
+    /// <summary>shardfolk.social.standing: bots like or dislike players by what they did. Off = every player is neutral. (Set only by tests.)</summary>
+    public static bool Standing { get; internal set; } = Bool("standing", true);
+
+    /// <summary>shardfolk.social.standingHalfLifeDays: a deed counts half as much after this many days.</summary>
+    public static readonly int StandingHalfLifeDays = Math.Clamp(Int("standingHalfLifeDays", 14), 1, 3650);
+
+    /// <summary>shardfolk.social.standingGainPerDay: the most one player's standing with one bot can rise in a day.</summary>
+    public static readonly int StandingGainPerDay = Math.Clamp(Int("standingGainPerDay", 25), 0, 1000);
+
+    /// <summary>shardfolk.social.giftStandingPerDay: the most of that a day's gifts of gold can bring.</summary>
+    public static readonly int GiftStandingPerDay = Math.Clamp(Int("giftStandingPerDay", 10), 0, 1000);
+
+    /// <summary>shardfolk.social.friendSpreadPercent: how much of the plain price spread a bot takes off for a friend at standing 100.</summary>
+    public static readonly int FriendSpreadPercent = Math.Clamp(Int("friendSpreadPercent", 25), 0, 100);
+
+    /// <summary>shardfolk.social.grudgeRefuseBelow: at or below this standing a bot will not trade.</summary>
+    public static readonly int GrudgeRefuseBelow = Math.Clamp(Int("grudgeRefuseBelow", -50), -100, 0);
+
+    /// <summary>shardfolk.social.insultWords: more words or phrases taken as insults, separated by commas.</summary>
+    public static readonly string InsultWords = Text("insultWords", "") ?? "";
 }

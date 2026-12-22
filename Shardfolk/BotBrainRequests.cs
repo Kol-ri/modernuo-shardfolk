@@ -185,9 +185,9 @@ public sealed partial class BotBrain
     /// <summary>
     /// Walks off 10-20 tiles away from the player and leaves them alone for <paramref name="avoidMs"/>: no
     /// greeting, no offers, and an answer only when named. False (nothing changed) if there is no way to
-    /// walk off; a bot inside the guards stays inside.
+    /// walk off; a bot inside the guards stays inside. <paramref name="why"/> words it for [BotWatch.
     /// </summary>
-    public bool StartMoveOn(PlayerMobile player, int avoidMs)
+    public bool StartMoveOn(PlayerMobile player, int avoidMs, string why = "sent away by")
     {
         if (!ReadyFor(player, out var bot) || !TryFindMoveOnSpot(bot, player, out var spot))
         {
@@ -205,7 +205,7 @@ public sealed partial class BotBrain
         Activity = "moving on";
         Avoid(player.Serial, avoidMs);
         BotManager.EndTalk(player, bot);
-        Watch?.Add($"sent away by {player.Name}: moving on to {spot}");
+        Watch?.Add($"{why} {player.Name}: moving on to {spot}");
         return true;
     }
 

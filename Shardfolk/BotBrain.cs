@@ -370,6 +370,7 @@ public sealed partial class BotBrain
         Profile = profile;
         _serial = (Serial)profile.Serial;
         _nextGreetCheck = Core.TickCount;
+        _nextStepAway = Core.TickCount;
         _resumeAt = Core.TickCount;
     }
 
@@ -405,6 +406,7 @@ public sealed partial class BotBrain
         _huntSkip = null;
         EndFight(Body);
         BotStats.OnBrainStopped(this);
+        BotDeeds.Forget(Profile.Serial);
         BotSpots.Release(Profile.Serial);
         BotWaypoints.ReleaseBuildSite(Profile.Serial);
         IsControlled = false;
@@ -3861,7 +3863,8 @@ public sealed partial class BotBrain
     /// <summary>
     /// A standing or working bot greets the first player within greetRange it hasn't greeted
     /// within greetRepeatMinutes, if no bot greeted that player within greetCooldownSeconds and
-    /// its Chattiness roll passes. Checks every GreetCheckMs; one bool check for a bot no player is near.
+    /// its Chattiness roll passes. An add-on may have it keep silent, or step away from the player instead
+    /// (<see cref="IBotAddon.Welcome"/>). Checks every GreetCheckMs; one bool check for a bot no player is near.
     /// </summary>
     private void TryGreet(PlayerMobile bot)
     {
@@ -3888,9 +3891,39 @@ public sealed partial class BotBrain
 
         foreach (var m in BotManager.OnlinePlayers)
         {
-            if (!InRangeOnline(m, map, bot.Location, BotConfig.GreetRange) || !m.Alive || m.Hidden ||
-                WasGreeted(m.Serial, now) || IsAvoiding(m) || !bot.CanSee(m) || !bot.InLOS(m))
+            if (!InRangeOnline(m, map, bot.Location, BotConfig.GreetRange) || !m.Alive || m.Hidden || IsAvoiding(m))
             {
+                continue;
+            }
+
+            // Greeted before or not, it steps away from a player it fears; the rest is for a new face.
+            var greeted = WasGreeted(m.Serial, now);
+
+            if (greeted && now - _nextStepAway < 0)
+            {
+                continue;
+            }
+
+            var welcome = BotAddons.Welcome(this, m);
+
+            if (greeted && welcome != BotWelcome.StepAway || !bot.CanSee(m) || !bot.InLOS(m))
+            {
+                continue;
+            }
+
+            if (welcome == BotWelcome.StepAway && TryStepAway(m, now))
+            {
+                return;
+            }
+
+            if (greeted)
+            {
+                continue;
+            }
+
+            if (welcome != BotWelcome.Greet)
+            {
+                MarkGreeted(m.Serial, now);
                 continue;
             }
 
@@ -3909,6 +3942,30 @@ public sealed partial class BotBrain
 
             return;
         }
+    }
+
+    // A bot steps away from someone at most this often, and leaves them alone for as long.
+    private const int StepAwayGapMs = 30 * 60 * 1000;
+
+    // Looking for a way off is a path search: not again at every greet check when there is none.
+    private const int StepAwayRetryMs = 60 * 1000;
+
+    private long _nextStepAway;
+
+    /// <summary>
+    /// Walks off from <paramref name="player"/>, once in StepAwayGapMs. Never from a fight, a trade or an
+    /// add-on's control (<see cref="BusyWith"/>), nor from what it is doing for, or saying to, another player.
+    /// </summary>
+    internal bool TryStepAway(PlayerMobile player, long now)
+    {
+        if (now - _nextStepAway < 0 || BusyWith != null || _request != null || IsHolding)
+        {
+            return false;
+        }
+
+        var left = StartMoveOn(player, StepAwayGapMs, "steps away from");
+        _nextStepAway = now + (left ? StepAwayGapMs : StepAwayRetryMs);
+        return left;
     }
 
     private void Greet(PlayerMobile bot, PlayerMobile player)

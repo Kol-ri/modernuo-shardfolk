@@ -10,10 +10,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace Server.Shardfolk;
 
-/// <summary>What a note is about. The number is its importance rank when notes compete for room.</summary>
+/// <summary>What a note is about. The number is stored: add new kinds at the end only.</summary>
 public enum SocialNoteKind
 {
     Met,
@@ -22,6 +23,11 @@ public enum SocialNoteKind
     FoughtBeside,
     Helped,
     AttackedBy,
+    Insulted,
+    GaveGold,
+    Resurrected,
+    Healed,
+    Killed,
 }
 
 public sealed class SocialNote
@@ -42,15 +48,32 @@ public sealed class SocialNote
 
     public SocialNote Copy() => new() { At = At, Kind = Kind, Text = Text, Place = Place, Count = Count };
 
-    /// <summary>1 met/talked, 2 traded, 3 partied or fought beside, 4 helped or attacked by.</summary>
+    /// <summary>
+    /// 1 met/talked, 2 traded or gave gold, 3 partied, fought beside, healed or insulted, 4 helped, resurrected,
+    /// attacked by or killed. Stored with each note in social.db.
+    /// </summary>
     public static int Importance(SocialNoteKind kind) =>
         kind switch
         {
             SocialNoteKind.Met                                     => 1,
-            SocialNoteKind.Traded                                  => 2,
-            SocialNoteKind.Partied or SocialNoteKind.FoughtBeside  => 3,
+            SocialNoteKind.Traded or SocialNoteKind.GaveGold       => 2,
+            SocialNoteKind.Partied or SocialNoteKind.FoughtBeside or
+                SocialNoteKind.Healed or SocialNoteKind.Insulted   => 3,
+            SocialNoteKind.Helped or SocialNoteKind.Resurrected or
+                SocialNoteKind.AttackedBy or SocialNoteKind.Killed => 4,
+
+            // Written by a newer version: kept like the others that matter.
             _                                                      => 4
         };
+
+    /// <summary>
+    /// The rank when notes compete for room: the importance, but attacks and kills outrank everything
+    /// else, so that no amount of help pushes them out.
+    /// </summary>
+    public static int KeepRank(SocialNoteKind kind) =>
+        SocialConfig.Standing && IsHostile(kind) ? 5 : Importance(kind);
+
+    public static bool IsHostile(SocialNoteKind kind) => kind is SocialNoteKind.AttackedBy or SocialNoteKind.Killed;
 }
 
 /// <summary>Counts of notes folded into a pair's summary line (SQLite storage).</summary>
@@ -62,9 +85,15 @@ public sealed class SocialFolded
     public int FoughtBeside { get; set; }
     public int Helped { get; set; }
     public int AttackedBy { get; set; }
+    public int Insulted { get; set; }
+    public int GaveGold { get; set; }
+    public int Resurrected { get; set; }
+    public int Healed { get; set; }
+    public int Killed { get; set; }
     public DateTime? Since { get; set; }
 
-    public bool IsEmpty => Met + Traded + Partied + FoughtBeside + Helped + AttackedBy == 0;
+    public bool IsEmpty =>
+        Met + Traded + Partied + FoughtBeside + Helped + AttackedBy + Insulted + GaveGold + Resurrected + Healed + Killed == 0;
 
     public void Add(SocialNoteKind kind, int count, DateTime at)
     {
@@ -95,10 +124,40 @@ public sealed class SocialFolded
                     Helped += count;
                     break;
                 }
-            default:
+            case SocialNoteKind.AttackedBy:
                 {
                     AttackedBy += count;
                     break;
+                }
+            case SocialNoteKind.Insulted:
+                {
+                    Insulted += count;
+                    break;
+                }
+            case SocialNoteKind.GaveGold:
+                {
+                    GaveGold += count;
+                    break;
+                }
+            case SocialNoteKind.Resurrected:
+                {
+                    Resurrected += count;
+                    break;
+                }
+            case SocialNoteKind.Healed:
+                {
+                    Healed += count;
+                    break;
+                }
+            case SocialNoteKind.Killed:
+                {
+                    Killed += count;
+                    break;
+                }
+            default:
+                {
+                    // A kind from a newer version: not blamed on the player.
+                    return;
                 }
         }
 
@@ -112,7 +171,8 @@ public sealed class SocialFolded
         new()
         {
             Met = Met, Traded = Traded, Partied = Partied, FoughtBeside = FoughtBeside, Helped = Helped,
-            AttackedBy = AttackedBy, Since = Since
+            AttackedBy = AttackedBy, Insulted = Insulted, GaveGold = GaveGold, Resurrected = Resurrected, Healed = Healed,
+            Killed = Killed, Since = Since
         };
 }
 
@@ -135,12 +195,24 @@ public sealed class SocialPair
     /// <summary>Newest last.</summary>
     public List<SocialNote> Notes { get; set; } = new();
 
+    /// <summary>The standing record; null until it is first estimated (or with standing off).</summary>
+    [JsonIgnore]
+    public SocialStanding Score { get; set; }
+
+    /// <summary><see cref="Score"/> as stored in social.json.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string Standing
+    {
+        get => Score?.ToText();
+        set => Score = SocialStanding.Parse(value);
+    }
+
     public SocialPair Copy()
     {
         var copy = new SocialPair
         {
             Bot = Bot, Player = Player, BotName = BotName, PlayerName = PlayerName, FirstMet = FirstMet,
-            FirstPlace = FirstPlace, LastSeen = LastSeen, Talks = Talks, Folded = Folded?.Copy(),
+            FirstPlace = FirstPlace, LastSeen = LastSeen, Talks = Talks, Folded = Folded?.Copy(), Score = Score?.Copy(),
             Notes = new List<SocialNote>(Notes.Count)
         };
 
@@ -190,8 +262,14 @@ public interface ISocialStore
     /// </summary>
     void Touch(uint bot, string botName, uint player, string playerName, string place, bool talked);
 
-    /// <summary>Adds a note (creates the pair if new). The text is cut to 80 characters.</summary>
-    void AddNote(uint bot, string botName, uint player, string playerName, SocialNoteKind kind, string text, string place);
+    /// <summary>
+    /// Adds a note (creates the pair if new) and, with standing on, counts the deed it stands for
+    /// (<paramref name="gold"/> = the size of a gift). The text is cut to 80 characters.
+    /// </summary>
+    void AddNote(uint bot, string botName, uint player, string playerName, SocialNoteKind kind, string text, string place, int gold = 0);
+
+    /// <summary>The bot is neutral towards this player from now on; its notes stay. False if it does not know them.</summary>
+    bool ResetStanding(uint bot, uint player);
 
     /// <summary>Forgets one player (or every player when null) for this bot. Returns how many pairs went.</summary>
     int Forget(uint bot, uint? player);

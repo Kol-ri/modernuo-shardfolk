@@ -23,7 +23,7 @@ index f5252b1ad..5682fd3e6 100644
  
      [MethodImpl(MethodImplOptions.AggressiveInlining)]
 diff --git a/Projects/UOContent/Gumps/ResurrectGump.cs b/Projects/UOContent/Gumps/ResurrectGump.cs
-index 44af971d0..5908b5955 100644
+index 44af971d0..22cfab8df 100644
 --- a/Projects/UOContent/Gumps/ResurrectGump.cs
 +++ b/Projects/UOContent/Gumps/ResurrectGump.cs
 @@ -188,8 +188,15 @@ public override void OnResponse(NetState state, in RelayInfo info)
@@ -43,6 +43,19 @@ index 44af971d0..5908b5955 100644
          if (from.Map?.CanFit(from.Location, 16, false, false) != true)
          {
              from.SendLocalizedMessage(502391); // Thou can not be resurrected there!
+@@ -219,6 +226,12 @@ public override void OnResponse(NetState state, in RelayInfo info)
+ 
+         from.Resurrect();
+ 
++        // Shardfolk: a bot remembers the player who brought it back.
++        if (_healer is PlayerMobile)
++        {
++            Shardfolk.BotManager.OnResurrected(from, _healer);
++        }
++
+         if (_healer != null && from != _healer)
+         {
+             var level = VirtueSystem.GetLevel(_healer, VirtueName.Compassion);
 diff --git a/Projects/UOContent/Spells/Eighth/Resurrection.cs b/Projects/UOContent/Spells/Eighth/Resurrection.cs
 index 689ddc3d5..29f1931f1 100644
 --- a/Projects/UOContent/Spells/Eighth/Resurrection.cs

@@ -137,7 +137,7 @@ such offer per bot every 15 minutes, and per player every 5).
 
 In the trade window the bot puts in exactly its side (the goods, or the gold) and accepts
 only once the player has accepted with exactly theirs: gold coins for the price (no account
-gold, nothing else), or the goods of the offered type, amount, hue and quality (several
+gold, nothing else; more than the price only as a [tip](#friends-and-grudges)), or the goods of the offered type, amount, hue and quality (several
 stacks are fine). It buys only plain goods: hue 0, regular quality, no magic levels, full
 hit points, not blessed, insured, a quest item or a container. Everything is checked again in
 the same moment the trade completes. A bot's pack must have room for what it gets.
@@ -151,6 +151,22 @@ each player, moves at most `tradeGoldPerHour` gold in trades an hour. A player w
 type from a bot cannot sell that type to a bot for 24 hours. A crash or restart mid-trade
 returns both sides: the player's at their next login, the bot's at start-up (by the core, so
 also with this add-on off).
+
+### Friends and grudges
+
+With `Shardfolk.Social` and its `standing` on, a bot's prices and manners depend on the player:
+
+- **A friend** (standing 40 and up) gets part of the spread off when the bot sells: `friendSpreadPercent`
+  (25) percent of `spreadPercent` of the lot's middle price at standing 100, less in proportion below. It
+  comes on top of a generous bot's own discount (Greed), and never takes the price below the lowest ask
+  (see the golden rule). The offer, the answers to counter-offers, "who has anything for sale" and the
+  trade all use that price. What the bot pays is the same for everyone, and so are bot shops' prices.
+- **A grudge** at `grudgeRefuseBelow` (-50) or below ends trade: "I don't trade with you.", no unasked
+  offers, and an open offer or trade is called off.
+- **Tips.** When a player accepts with more gold than the price, the bot asks "That's 200 over. Is the rest
+  for me?" and takes the player's accept back. Accepting again makes it a gift; cancelling returns
+  everything. The tip goes to the bot's bank, counts toward both sides' `tradeGoldPerHour`, and does not
+  touch the market price. Without a standing, only the exact price is accepted.
 
 ### LLM timing
 

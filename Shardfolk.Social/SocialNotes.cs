@@ -59,7 +59,7 @@ public static class SocialNotes
 
         for (var i = 1; i < notes.Count; i++)
         {
-            if (SocialNote.Importance(notes[i].Kind) < SocialNote.Importance(notes[weakest].Kind))
+            if (SocialNote.KeepRank(notes[i].Kind) < SocialNote.KeepRank(notes[weakest].Kind))
             {
                 weakest = i;
             }
@@ -125,13 +125,18 @@ public static class SocialNotes
             return null;
         }
 
-        var parts = new List<string>(7);
+        var parts = new List<string>(11);
         Part(parts, f.Met, "met");
         Part(parts, f.Traded, "traded");
         Part(parts, f.Partied, "partied");
         Part(parts, f.FoughtBeside, "fought side by side");
         Part(parts, f.Helped, "helped you");
+        Part(parts, f.GaveGold, "gave you gold");
+        Part(parts, f.Healed, "healed you");
+        Part(parts, f.Resurrected, "brought you back to life");
+        Part(parts, f.Insulted, "insulted you");
         Part(parts, f.AttackedBy, "attacked you");
+        Part(parts, f.Killed, "killed you");
 
         var since = f.Since is { } s ? $" since {s:MMM yyyy}" : "";
         return $"earlier: {string.Join(", ", parts)}{since}";
@@ -148,12 +153,15 @@ public static class SocialNotes
     /// <summary>
     /// The prompt line about <paramref name="pair"/>'s player: "About Kolri (talked 9 times,
     /// earlier: ...): note; note; note." Notes are separated by "; " so BotPrompt can drop them
-    /// one at a time from the end (the least important come last).
+    /// one at a time from the end (the least important come last). With a <paramref name="standing"/> it says
+    /// whom the bot counts a friend or holds a grudge against.
     /// </summary>
-    public static string PromptLine(SocialPair pair, int maxNotes, DateTime now)
+    public static string PromptLine(SocialPair pair, int maxNotes, DateTime now, int? standing = null)
     {
         using var sb = ValueStringBuilder.Create(512);
-        sb.Append($"About {pair.PlayerName}, whom you know");
+        var known = BotStanding.IsFriend(standing) ? "whom you count a friend" :
+            BotStanding.IsGrudge(standing) ? "against whom you hold a grudge" : "whom you know";
+        sb.Append($"About {pair.PlayerName}, {known}");
 
         var head = new List<string>(2);
 
@@ -196,8 +204,11 @@ public static class SocialNotes
         return sb.ToString();
     }
 
-    /// <summary>A greeting that remembers the player, from the most important note; null to leave it to the core.</summary>
-    public static string Greeting(SocialPair pair)
+    /// <summary>
+    /// A greeting that remembers the player: warm for a friend, cold for one it holds a grudge against, else
+    /// from the most important note. Null to leave it to the core.
+    /// </summary>
+    public static string Greeting(SocialPair pair, int? standing = null)
     {
         if (pair == null || string.IsNullOrEmpty(pair.PlayerName))
         {
@@ -205,13 +216,30 @@ public static class SocialNotes
         }
 
         var first = FirstName(pair.PlayerName);
-        var best = Best(pair.Notes, 1);
+
+        if (BotStanding.IsFriend(standing))
+        {
+            string[] warm = [$"{first}, my friend! Good to see you.", $"Hail {first}! Always a pleasure.", $"{first}! Come here, friend, how are you?"];
+            return warm[Utility.Random(warm.Length)];
+        }
+
+        if (BotStanding.IsGrudge(standing))
+        {
+            string[] cold = [$"You again, {first}. Keep your distance.", $"{first}. I remember you.", $"Oh. It's {first}."];
+            return cold[Utility.Random(cold.Length)];
+        }
+
+        // With a standing, an old blow it has got over is not thrown in the player's face.
+        var notes = standing == null ? pair.Notes : pair.Notes.FindAll(n => !SocialNote.IsHostile(n.Kind) && n.Kind != SocialNoteKind.Insulted);
+        var best = Best(notes, 1);
         var kind = best.Count > 0 ? best[0].Kind : SocialNoteKind.Met;
 
         string[] lines = kind switch
         {
-            SocialNoteKind.AttackedBy   => [$"You again, {first}. Keep your distance.", $"{first}. I remember you."],
-            SocialNoteKind.Helped       => [$"{first}! Thanks again for the help.", $"Hail {first}, I owe you one."],
+            SocialNoteKind.AttackedBy or SocialNoteKind.Killed or SocialNoteKind.Insulted =>
+                [$"You again, {first}. Keep your distance.", $"{first}. I remember you."],
+            SocialNoteKind.Helped or SocialNoteKind.Resurrected or SocialNoteKind.Healed or SocialNoteKind.GaveGold =>
+                [$"{first}! Thanks again for the help.", $"Hail {first}, I owe you one."],
             SocialNoteKind.Partied or SocialNoteKind.FoughtBeside =>
                 [$"Hail {first}! Good to see you again.", $"{first}! Up for another trip?"],
             SocialNoteKind.Traded       => [$"Hail {first}! Still selling at your vendor?", $"Hey {first}, good trading with you."],

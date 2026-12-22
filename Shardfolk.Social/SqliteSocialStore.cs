@@ -59,6 +59,16 @@ public sealed class SqliteSocialStore : ISocialStore
     private readonly HashSet<(uint Bot, uint Player)> _provisional = new();
     private int _cachedPairs;
 
+    // Standing: the writer keeps the true record of each pair. Deeds are numbered; those made while a
+    // player's login query is out are kept, and the ones the query did not see yet are counted again on
+    // the record it brings back.
+    private long _deedNumber;
+    private readonly Dictionary<uint, int> _loading = new();
+    private readonly List<LateDeed> _lateDeeds = new();
+
+    // A null deed is a staff reset.
+    private readonly record struct LateDeed(long Number, uint Bot, uint Player, StandingDeed? Deed, DateTime At, int Gold);
+
     // ---- Thread boundary -------------------------------------------------------------
 
     private readonly ConcurrentQueue<Op> _queue = new();
@@ -83,11 +93,19 @@ public sealed class SqliteSocialStore : ISocialStore
     private long _lastMaintenanceAt;
     private DateTime _lastSizeWarning = DateTime.MinValue;
 
+    // The number of the last deed counted in the database.
+    private long _lastDeed;
+
     private abstract record Op;
 
-    private sealed record TouchOp(uint Bot, string BotName, uint Player, string PlayerName, string Place, DateTime At, bool Talked) : Op;
+    // Deed: its number, 0 when there is none to count.
+    private sealed record TouchOp(uint Bot, string BotName, uint Player, string PlayerName, string Place, DateTime At, bool Talked, long Deed) : Op;
 
-    private sealed record NoteOp(uint Bot, string BotName, uint Player, string PlayerName, SocialNoteKind Kind, string Text, string Place, DateTime At) : Op;
+    private sealed record NoteOp(
+        uint Bot, string BotName, uint Player, string PlayerName, SocialNoteKind Kind, string Text, string Place, DateTime At, long Deed, int Gold
+    ) : Op;
+
+    private sealed record ResetOp(uint Bot, uint Player, long Deed) : Op;
 
     private sealed record ForgetOp(uint Bot, uint? Player) : Op;
 
@@ -195,16 +213,57 @@ public sealed class SqliteSocialStore : ISocialStore
             pair.Talks++;
         }
 
-        Enqueue(new TouchOp(bot, botName, player, playerName, place, now, talked));
+        var deed = talked ? CountDeed(pair, StandingDeed.Talked, now, 0) : 0;
+        Enqueue(new TouchOp(bot, botName, player, playerName, place, now, talked, deed));
     }
 
-    public void AddNote(uint bot, string botName, uint player, string playerName, SocialNoteKind kind, string text, string place)
+    public void AddNote(uint bot, string botName, uint player, string playerName, SocialNoteKind kind, string text, string place, int gold = 0)
     {
         var now = DateTime.UtcNow;
         text = SocialNotes.Clip(text);
         var pair = CacheGetOrAdd(bot, botName, player, playerName, place, now);
         SocialNotes.AddTo(pair, kind, text, place, now, _cacheNotes);
-        Enqueue(new NoteOp(bot, botName, player, playerName, kind, text, place, now));
+        var deed = SocialStanding.DeedOf(kind) is { } d ? CountDeed(pair, d, now, gold) : 0;
+        Enqueue(new NoteOp(bot, botName, player, playerName, kind, text, place, now, deed, gold));
+    }
+
+    /// <summary>Counts a deed on the cached record and gives it a number for the writer; 0 with standing off.</summary>
+    private long CountDeed(SocialPair pair, StandingDeed deed, DateTime now, int gold)
+    {
+        if (!SocialConfig.Standing)
+        {
+            return 0;
+        }
+
+        (pair.Score ??= new SocialStanding()).Add(deed, now, gold);
+        return NumberDeed(pair.Bot, pair.Player, deed, now, gold);
+    }
+
+    private long NumberDeed(uint bot, uint player, StandingDeed? deed, DateTime now, int gold)
+    {
+        var number = ++_deedNumber;
+
+        if (_loading.ContainsKey(player))
+        {
+            _lateDeeds.Add(new LateDeed(number, bot, player, deed, now, gold));
+        }
+
+        return number;
+    }
+
+    /// <summary>True if the pair is in the cache; the stored one is reset either way.</summary>
+    public bool ResetStanding(uint bot, uint player)
+    {
+        var pair = Get(bot, player);
+
+        if (pair != null)
+        {
+            pair.Score = new SocialStanding();
+        }
+
+        Enqueue(new ResetOp(bot, player, NumberDeed(bot, player, null, DateTime.UtcNow, 0)));
+        _wake.Set();
+        return pair != null;
     }
 
     public int Forget(uint bot, uint? player)
@@ -265,6 +324,7 @@ public sealed class SqliteSocialStore : ISocialStore
 
     public void OnPlayerLogin(uint player)
     {
+        _loading[player] = _loading.GetValueOrDefault(player) + 1;
         Enqueue(new LoadOp(player));
         _wake.Set();
     }
@@ -321,7 +381,44 @@ public sealed class SqliteSocialStore : ISocialStore
         }
     }
 
-    /// <summary>Game loop: merges pairs the login query loaded. The cache's own changes since are kept.</summary>
+    /// <summary>Game loop: a login query is back, with every deed up to number <paramref name="lastDeed"/> counted in it.</summary>
+    private void OnLoaded(uint player, List<SocialPair> loaded, long lastDeed)
+    {
+        foreach (var db in loaded)
+        {
+            foreach (var late in _lateDeeds)
+            {
+                if (late.Player != player || late.Bot != db.Bot || late.Number <= lastDeed)
+                {
+                    continue;
+                }
+
+                if (late.Deed is { } deed)
+                {
+                    db.Score?.Add(deed, late.At, late.Gold);
+                }
+                else
+                {
+                    db.Score = new SocialStanding();
+                }
+            }
+        }
+
+        MergeLoaded(player, loaded);
+
+        var left = _loading.GetValueOrDefault(player) - 1;
+
+        if (left > 0)
+        {
+            _loading[player] = left;
+            return;
+        }
+
+        _loading.Remove(player);
+        _lateDeeds.RemoveAll(d => d.Player == player);
+    }
+
+    /// <summary>Merges pairs the login query loaded. The cache's own changes since are kept.</summary>
     private void MergeLoaded(uint player, List<SocialPair> loaded)
     {
         var current = World.FindMobile((Serial)player);
@@ -359,6 +456,7 @@ public sealed class SqliteSocialStore : ISocialStore
 
             mine.Talks = Math.Max(mine.Talks, db.Talks);
             mine.Folded = db.Folded;
+            mine.Score = db.Score ?? mine.Score;
 
             foreach (var n in db.Notes)
             {
@@ -670,7 +768,41 @@ public sealed class SqliteSocialStore : ISocialStore
             """
         );
 
+        AddColumns();
         Count();
+    }
+
+    // Columns newer than the first social.db. An older module names its columns, so it runs with these there.
+    // standing is null until the pair's record is first estimated.
+    private static readonly (string Name, string Type)[] NewerColumns =
+    {
+        ("f_insulted", "INTEGER NOT NULL DEFAULT 0"), ("f_gave", "INTEGER NOT NULL DEFAULT 0"),
+        ("f_resurrected", "INTEGER NOT NULL DEFAULT 0"), ("f_healed", "INTEGER NOT NULL DEFAULT 0"),
+        ("f_killed", "INTEGER NOT NULL DEFAULT 0"), ("standing", "TEXT")
+    };
+
+    private void AddColumns()
+    {
+        var there = new HashSet<string>();
+
+        using (var cmd = _db.CreateCommand())
+        {
+            cmd.CommandText = "SELECT name FROM pragma_table_info('pairs');";
+            using var r = cmd.ExecuteReader();
+
+            while (r.Read())
+            {
+                there.Add(r.GetString(0));
+            }
+        }
+
+        foreach (var (name, type) in NewerColumns)
+        {
+            if (!there.Contains(name))
+            {
+                Exec($"ALTER TABLE pairs ADD COLUMN {name} {type};");
+            }
+        }
     }
 
     private void Exec(string sql)
@@ -706,7 +838,9 @@ public sealed class SqliteSocialStore : ISocialStore
                 {
                     case TouchOp t:
                         {
+                            var score = ScoreBefore(tx, t.Bot, t.Player, t.Deed);
                             Upsert(tx, t.Bot, t.BotName, t.Player, t.PlayerName, t.Place, t.At, t.Talked ? 1 : 0);
+                            SaveDeed(tx, t.Bot, t.Player, score, StandingDeed.Talked, t.At, 0, t.Deed);
                             touched.Add((t.Bot, t.Player));
                             bots.Add(t.Bot);
                             writes++;
@@ -714,10 +848,19 @@ public sealed class SqliteSocialStore : ISocialStore
                         }
                     case NoteOp n:
                         {
+                            var score = ScoreBefore(tx, n.Bot, n.Player, n.Deed);
                             Upsert(tx, n.Bot, n.BotName, n.Player, n.PlayerName, n.Place, n.At, 0);
                             AddNote(tx, n);
+                            SaveDeed(tx, n.Bot, n.Player, score, SocialStanding.DeedOf(n.Kind), n.At, n.Gold, n.Deed);
                             touched.Add((n.Bot, n.Player));
                             bots.Add(n.Bot);
+                            writes++;
+                            break;
+                        }
+                    case ResetOp z:
+                        {
+                            SaveScore(tx, z.Bot, z.Player, new SocialStanding());
+                            _lastDeed = z.Deed;
                             writes++;
                             break;
                         }
@@ -777,7 +920,8 @@ public sealed class SqliteSocialStore : ISocialStore
             case LoadOp l:
                 {
                     var loaded = Load(l.Player);
-                    Core.LoopContext.Post(() => MergeLoaded(l.Player, loaded));
+                    var lastDeed = _lastDeed;
+                    Core.LoopContext.Post(() => OnLoaded(l.Player, loaded, lastDeed));
                     break;
                 }
             case VacuumOp v:
@@ -830,6 +974,104 @@ public sealed class SqliteSocialStore : ISocialStore
             InsertNote(tx, bot, player, at, SocialNoteKind.Met, MetText(place), null, 1);
         }
     }
+
+    // ---- Standing ----------------------------------------------------------------------
+
+    /// <summary>
+    /// The pair's record before a numbered deed is written, estimated from what is stored if it has none
+    /// yet; null if there is no deed to count. Read first, so the deed's own note is not in the estimate.
+    /// </summary>
+    private SocialStanding ScoreBefore(SqliteTransaction tx, uint bot, uint player, long deed)
+    {
+        if (deed == 0)
+        {
+            return null;
+        }
+
+        using var cmd = _db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT standing FROM pairs WHERE bot = $b AND player = $p;";
+        cmd.Parameters.AddWithValue("$b", (long)bot);
+        cmd.Parameters.AddWithValue("$p", (long)player);
+
+        return SocialStanding.Parse(cmd.ExecuteScalar() as string) ?? Estimate(tx, bot, player);
+    }
+
+    private void SaveDeed(
+        SqliteTransaction tx, uint bot, uint player, SocialStanding score, StandingDeed? deed, DateTime at, int gold, long number
+    )
+    {
+        if (score != null && deed is { } d)
+        {
+            score.Add(d, at, gold);
+            SaveScore(tx, bot, player, score);
+            _lastDeed = number;
+        }
+    }
+
+    private void SaveScore(SqliteTransaction tx, uint bot, uint player, SocialStanding score)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "UPDATE pairs SET standing = $s WHERE bot = $b AND player = $p;";
+        cmd.Parameters.AddWithValue("$b", (long)bot);
+        cmd.Parameters.AddWithValue("$p", (long)player);
+        cmd.Parameters.AddWithValue("$s", score.ToText());
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>A first record from every stored note of the pair and its folded counts.</summary>
+    private SocialStanding Estimate(SqliteTransaction tx, uint bot, uint player)
+    {
+        var notes = new List<SocialNote>();
+        SocialFolded folded = null;
+        var talks = 0;
+        var lastSeen = DateTime.UtcNow;
+
+        using (var cmd = _db.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "SELECT at, kind, text, count FROM notes WHERE player = $p AND bot = $b;";
+            cmd.Parameters.AddWithValue("$b", (long)bot);
+            cmd.Parameters.AddWithValue("$p", (long)player);
+            using var r = cmd.ExecuteReader();
+
+            while (r.Read())
+            {
+                notes.Add(new SocialNote { At = FromUnix(r.GetInt64(0)), Kind = (SocialNoteKind)r.GetInt32(1), Text = r.GetString(2), Count = r.GetInt32(3) });
+            }
+        }
+
+        using (var cmd = _db.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = $"SELECT talks, last_seen, {FoldedColumns} FROM pairs WHERE bot = $b AND player = $p;";
+            cmd.Parameters.AddWithValue("$b", (long)bot);
+            cmd.Parameters.AddWithValue("$p", (long)player);
+            using var r = cmd.ExecuteReader();
+
+            if (r.Read())
+            {
+                talks = r.GetInt32(0);
+                lastSeen = FromUnix(r.GetInt64(1));
+                folded = ReadFolded(r, 2);
+            }
+        }
+
+        return SocialStanding.Estimate(notes, folded, talks, lastSeen);
+    }
+
+    private const string FoldedColumns =
+        "f_met, f_traded, f_partied, f_fought, f_helped, f_attacked, f_insulted, f_gave, f_resurrected, f_healed, f_killed, f_since";
+
+    private static SocialFolded ReadFolded(SqliteDataReader r, int at) =>
+        new()
+        {
+            Met = r.GetInt32(at), Traded = r.GetInt32(at + 1), Partied = r.GetInt32(at + 2), FoughtBeside = r.GetInt32(at + 3),
+            Helped = r.GetInt32(at + 4), AttackedBy = r.GetInt32(at + 5), Insulted = r.GetInt32(at + 6), GaveGold = r.GetInt32(at + 7),
+            Resurrected = r.GetInt32(at + 8), Healed = r.GetInt32(at + 9), Killed = r.GetInt32(at + 10),
+            Since = r.IsDBNull(at + 11) ? null : FromUnix(r.GetInt64(at + 11))
+        };
 
     private bool HasNotes(SqliteTransaction tx, uint bot, uint player)
     {
@@ -985,8 +1227,7 @@ public sealed class SqliteSocialStore : ISocialStore
         using (var cmd = _db.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText =
-                "SELECT f_met, f_traded, f_partied, f_fought, f_helped, f_attacked, f_since FROM pairs WHERE bot = $b AND player = $p;";
+            cmd.CommandText = $"SELECT {FoldedColumns} FROM pairs WHERE bot = $b AND player = $p;";
             cmd.Parameters.AddWithValue("$b", (long)bot);
             cmd.Parameters.AddWithValue("$p", (long)player);
 
@@ -994,14 +1235,20 @@ public sealed class SqliteSocialStore : ISocialStore
 
             if (r.Read())
             {
-                folded.Met += r.GetInt32(0);
-                folded.Traded += r.GetInt32(1);
-                folded.Partied += r.GetInt32(2);
-                folded.FoughtBeside += r.GetInt32(3);
-                folded.Helped += r.GetInt32(4);
-                folded.AttackedBy += r.GetInt32(5);
+                var before = ReadFolded(r, 0);
+                folded.Met += before.Met;
+                folded.Traded += before.Traded;
+                folded.Partied += before.Partied;
+                folded.FoughtBeside += before.FoughtBeside;
+                folded.Helped += before.Helped;
+                folded.AttackedBy += before.AttackedBy;
+                folded.Insulted += before.Insulted;
+                folded.GaveGold += before.GaveGold;
+                folded.Resurrected += before.Resurrected;
+                folded.Healed += before.Healed;
+                folded.Killed += before.Killed;
 
-                if (!r.IsDBNull(6) && FromUnix(r.GetInt64(6)) is var since && (folded.Since == null || since < folded.Since))
+                if (before.Since is { } since && (folded.Since == null || since < folded.Since))
                 {
                     folded.Since = since;
                 }
@@ -1014,7 +1261,8 @@ public sealed class SqliteSocialStore : ISocialStore
             cmd.CommandText =
                 """
                 UPDATE pairs SET f_met = $m, f_traded = $t, f_partied = $pa, f_fought = $f, f_helped = $h,
-                    f_attacked = $a, f_since = $s, summary = $sum
+                    f_attacked = $a, f_insulted = $i, f_gave = $g, f_resurrected = $r, f_healed = $he, f_killed = $k,
+                    f_since = $s, summary = $sum
                 WHERE bot = $b AND player = $p;
                 """;
             cmd.Parameters.AddWithValue("$b", (long)bot);
@@ -1025,6 +1273,11 @@ public sealed class SqliteSocialStore : ISocialStore
             cmd.Parameters.AddWithValue("$f", folded.FoughtBeside);
             cmd.Parameters.AddWithValue("$h", folded.Helped);
             cmd.Parameters.AddWithValue("$a", folded.AttackedBy);
+            cmd.Parameters.AddWithValue("$i", folded.Insulted);
+            cmd.Parameters.AddWithValue("$g", folded.GaveGold);
+            cmd.Parameters.AddWithValue("$r", folded.Resurrected);
+            cmd.Parameters.AddWithValue("$he", folded.Healed);
+            cmd.Parameters.AddWithValue("$k", folded.Killed);
             cmd.Parameters.AddWithValue("$s", folded.Since is { } s ? Unix(s) : DBNull.Value);
             cmd.Parameters.AddWithValue("$sum", (object)SocialNotes.Summary(folded) ?? DBNull.Value);
             cmd.ExecuteNonQuery();
@@ -1082,11 +1335,7 @@ public sealed class SqliteSocialStore : ISocialStore
         using (var cmd = _db.CreateCommand())
         {
             cmd.CommandText =
-                """
-                SELECT bot, bot_name, player_name, first_met, first_place, last_seen, talks,
-                       f_met, f_traded, f_partied, f_fought, f_helped, f_attacked, f_since
-                FROM pairs WHERE player = $p;
-                """;
+                $"SELECT bot, bot_name, player_name, first_met, first_place, last_seen, talks, standing, {FoldedColumns} FROM pairs WHERE player = $p;";
             cmd.Parameters.AddWithValue("$p", (long)player);
 
             using var r = cmd.ExecuteReader();
@@ -1102,15 +1351,11 @@ public sealed class SqliteSocialStore : ISocialStore
                     FirstMet = FromUnix(r.GetInt64(3)),
                     FirstPlace = r.IsDBNull(4) ? null : r.GetString(4),
                     LastSeen = FromUnix(r.GetInt64(5)),
-                    Talks = r.GetInt32(6)
+                    Talks = r.GetInt32(6),
+                    Score = r.IsDBNull(7) ? null : SocialStanding.Parse(r.GetString(7))
                 };
 
-                var f = new SocialFolded
-                {
-                    Met = r.GetInt32(7), Traded = r.GetInt32(8), Partied = r.GetInt32(9), FoughtBeside = r.GetInt32(10),
-                    Helped = r.GetInt32(11), AttackedBy = r.GetInt32(12), Since = r.IsDBNull(13) ? null : FromUnix(r.GetInt64(13))
-                };
-
+                var f = ReadFolded(r, 8);
                 pair.Folded = f.IsEmpty ? null : f;
                 pairs[pair.Bot] = pair;
             }
@@ -1119,6 +1364,22 @@ public sealed class SqliteSocialStore : ISocialStore
         if (pairs.Count == 0)
         {
             return new List<SocialPair>();
+        }
+
+        if (SocialConfig.Standing)
+        {
+            using var tx = _db.BeginTransaction();
+
+            foreach (var pair in pairs.Values)
+            {
+                if (pair.Score == null)
+                {
+                    pair.Score = Estimate(tx, pair.Bot, player);
+                    SaveScore(tx, pair.Bot, player, pair.Score);
+                }
+            }
+
+            tx.Commit();
         }
 
         using (var cmd = _db.CreateCommand())
@@ -1397,9 +1658,10 @@ public sealed class SqliteSocialStore : ISocialStore
                         cmd.Transaction = tx;
                         cmd.CommandText =
                             """
-                            INSERT OR REPLACE INTO pairs (bot, player, bot_name, player_name, first_met, first_place, last_seen, talks)
-                            VALUES ($b, $p, $bn, $pn, $fm, $fp, $ls, $t);
+                            INSERT OR REPLACE INTO pairs (bot, player, bot_name, player_name, first_met, first_place, last_seen, talks, standing)
+                            VALUES ($b, $p, $bn, $pn, $fm, $fp, $ls, $t, $st);
                             """;
+                        cmd.Parameters.AddWithValue("$st", (object)pair.Standing ?? DBNull.Value);
                         cmd.Parameters.AddWithValue("$b", (long)pair.Bot);
                         cmd.Parameters.AddWithValue("$p", (long)pair.Player);
                         cmd.Parameters.AddWithValue("$bn", (object)pair.BotName ?? DBNull.Value);

@@ -113,8 +113,10 @@ public static class MarketChat
             }
 
             var plural = MarketGoods.Plural(MarketGoods.NameOf(type), 2);
+            var anyone = AnyBot(player, text);
             Reply(
-                AnyBot(player, text), player, text,
+                anyone, player, text,
+                BotAddons.RefusesTrade(anyone, player) ? MarketTrade.NotWithYou :
                 side == MarketSide.BotBuys ? $"Nobody here is buying {plural} right now." : $"Nobody here has {plural} to sell right now."
             );
             return true;
@@ -203,10 +205,12 @@ public static class MarketChat
 
         if (sellers.Count == 0)
         {
-            var none = wanted == null
+            var anyone = AnyBot(player, text);
+            var none = BotAddons.RefusesTrade(anyone, player) ? MarketTrade.NotWithYou :
+                wanted == null
                 ? NobodySelling
                 : $"Nobody nearby has {MarketGoods.Plural(MarketGoods.NameOf(wanted), 2)} to sell right now.";
-            Reply(AnyBot(player, text), player, null, none);
+            Reply(anyone, player, null, none);
             return;
         }
 
@@ -278,12 +282,13 @@ public static class MarketChat
         {
             if (m == player || BotManager.GetBrain(m) is not { } brain || !m.Alive ||
                 brain.IsControlled && !MarketTrade.IsHeld(m) || MarketTrade.IsBusyFor(m, player) || MarketTrade.Declines(m, player) ||
-                m.Combatant != null || brain.Request is { } request && request.Player != player || brain.IsAvoiding(player))
+                m.Combatant != null || brain.Request is { } request && request.Player != player || brain.IsAvoiding(player) ||
+                BotAddons.RefusesTrade(brain, player))
             {
                 continue;
             }
 
-            var sales = MarketTrade.ForSale(brain);
+            var sales = MarketTrade.ForSale(brain, player);
 
             if (wanted != null)
             {
@@ -733,6 +738,11 @@ public static class MarketChat
             return "declines: restarts used up with this player";
         }
 
+        if (BotAddons.RefusesTrade(brain, player))
+        {
+            return "will not trade with this player";
+        }
+
         if (side == MarketSide.BotBuys)
         {
             return MarketGoods.WantedAmount(brain, bot, type) > 0 ? null : MarketGoods.WhyNotWanted(brain, bot, type);
@@ -978,7 +988,7 @@ public static class MarketChat
         foreach (var m in bot.Map.GetMobilesInRange<PlayerMobile>(bot.Location, OfferRange))
         {
             if (m != bot && MarketTrade.CanDeal(bot, m, true) && !MarketTrade.PlayerBusy(m) && brain.CanReply(m) &&
-                !MarketTrade.TryGetOffer(m, out _) && !brain.IsAvoiding(m) &&
+                !MarketTrade.TryGetOffer(m, out _) && !brain.IsAvoiding(m) && !BotAddons.RefusesTrade(brain, m) &&
                 (!_playerOfferedAt.TryGetValue(m.Serial, out var at) || now - at >= PlayerOfferCooldownMs))
             {
                 target = m;

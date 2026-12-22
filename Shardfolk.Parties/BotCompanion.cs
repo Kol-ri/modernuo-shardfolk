@@ -274,6 +274,11 @@ public sealed partial class BotCompanion
             return "I don't run with murderers.";
         }
 
+        if (BotAddons.StandingOf(brain, inviter) < BotStanding.Grudge)
+        {
+            return "With you? After what you did? No.";
+        }
+
         return null;
     }
 
@@ -582,6 +587,9 @@ public sealed partial class BotCompanion
             _caster.Clear();
             CancelShopping(null);
             StopFighting(bot);
+
+            // The core's death handling, which tells this for other bots, does not run for a companion.
+            BotDeeds.NoteDeath(_brain, bot.LastKiller);
         }
 
         // Ghosts follow along so they can be revived where the party is.

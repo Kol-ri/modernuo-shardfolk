@@ -138,6 +138,11 @@ public static class MarketRequests
             return No(brain, player, request, "too far off", "Come closer if you want to trade.");
         }
 
+        if (BotAddons.RefusesTrade(brain, player))
+        {
+            return No(brain, player, request, "will not trade with this player", MarketTrade.NotWithYou);
+        }
+
         if (MarketChat.WhyNot(brain, player, side, type) is { } why)
         {
             if (side == MarketSide.BotBuys)

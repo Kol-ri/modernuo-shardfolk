@@ -100,6 +100,10 @@ walks that list at each call site.
 | `OnAnswered(brain, speaker, heard, said)` | The bot answered `speaker` (LLM, canned or where-answer) and the line is about to be typed; skipped if the speaker no longer exists. | none | does nothing | all called |
 | `KeepsPlayerNotes` | Read through `BotAddons.PlayerNotesTaken` after each answer (Parties also reads it when a bot joins or leaves). | True: the core stops writing "Talked with X." into `BotProfile.Memory`. | `false` | any true wins |
 | `Greeting(brain, player)` | The bot greets a player. | A greeting in place of the core's canned one, or null. | `null` | first non-empty wins |
+| `Welcome(brain, player)` | A bot notices a player it could greet, every few seconds near one: keep it cheap. | `Greet`, `Silent` (say nothing) or `StepAway` (walk off if it is free to, at most once in 30 minutes). | `Greet` | first other than `Greet` wins |
+| `Standing(brain, player)` | Through `BotAddons.StandingOf`, whenever something depends on what the bot thinks of the player. | -100 to 100 (`BotStanding`: friend from 40, grudge from -20), or null if the add-on keeps no score. | `null` | first non-null wins |
+| `SpreadOff(brain, player)` | Through `BotAddons.SpreadOff`, when a bot names a selling price to a player (Market). | How much of the plain price spread this player gets off, in percent. | `0` | the highest wins |
+| `RefusesTrade(brain, player)` | Through `BotAddons.RefusesTrade`, before an offer, at "deal" and while the trade is open (Market). | True: the bot does not trade with this player. | `false` | any true wins |
 | `AddStatsLines(lines)` | Building `[BotStats`, after the core's own lines. | Add lines to `lines`, each short enough for one client line. | does nothing | all called |
 | `Tune(brain, knob, value)` | Through `BotAddons.Tune`, at a decision point, never per tick: a fight starting (`FleeHealthPercent`, `FleeDanger`), a hunt scan, dungeon choice or corpse trip (`HuntMaxDanger`), a greeting roll (`GreetChance`, the bot's Chattiness), a hangout or stroll (`HangoutSeconds`), a player-vendor visit (`VendorSpendPerHour`; not asked when that setting is 0). | The value to use; return `value` to leave it. A result that is not a number is ignored. | returns `value` | each in turn, fed the previous result |
 | `PromptStable(brain)` | Before an LLM request. | Text for the stable part of the system prompt, right after the persona and trade (kept in the LLM server's cache), or null. Keep it the same from one request to the next. Trimmed only after the memory notes and the context line's extras. | `null` | all called; every non-empty text is added |
@@ -171,8 +175,9 @@ bot's think.
 | `PartyChanged` | `(BotBrain brain, Mobile player, bool joined)` | an add-on, with `BotEvents.RaisePartyChanged` | A bot joined (`true`) or left (`false`) a player's party. Parties raises it. |
 | `FightEnded` | `(BotBrain brain, Mobile foe, BotFightOutcome outcome, bool killed)` | core, and add-ons with `BotEvents.RaiseFightEnded` | A fight is over. The core raises `Defended`, `Hunted` or `Fled`; Parties raises `Controlled` for its companions. |
 | `Died` | `(BotBrain brain, Mobile killer, string place)` | core | A bot died. `killer` may be null; `place` is text such as "at Britain Mine". Not raised for a controlled bot. |
+| `PlayerDeed` | `(BotBrain brain, PlayerMobile player, BotPlayerDeed deed)` | core, and add-ons with `BotEvents.RaisePlayerDeed` | A real player did something to or for the bot. `deed.Kind`: `Attacked` (struck first, once per fight), `Killed` (after an attack; both by the player's pet too: `ByPet`), `Healed`, `Resurrected` (these two need the ModernUO patches), `Traded` (`What` in words) or `GaveGold` (`Gold`). Market raises the last two. An add-on that handles its bots' deaths itself calls `BotDeeds.NoteDeath`, as Parties does. |
 
-Only those two `Raise` methods are public; the core raises the other events. Social
+Only those three `Raise` methods are public; the core raises the other events. Social
 subscribes in its `Initialize()`:
 
 ```csharp
@@ -180,7 +185,12 @@ BotEvents.VendorBought += OnVendorBought;
 BotEvents.PartyChanged += OnPartyChanged;
 BotEvents.FightEnded += OnFightEnded;
 BotEvents.Died += OnDied;
+BotEvents.PlayerDeed += OnPlayerDeed;
 ```
+
+`BotAddons.StandingOf(brain, player)` is how an add-on asks what a bot thinks of a player without naming
+the one that keeps the score. It returns null when nobody does: treat that as neutral. Ask when it matters
+and do not store the answer.
 
 ## Other core hooks
 

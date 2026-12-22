@@ -106,6 +106,9 @@ public static class MarketTrade
         public readonly List<(Item Item, int Amount, int Hue)> BotSide = new();
 
         public string LastComplaint;
+
+        /// <summary>Gold over the price the bot has asked about: the player's next accept makes it a tip.</summary>
+        public long TipAsked;
     }
 
     private sealed class HourBudget
@@ -452,6 +455,12 @@ public static class MarketTrade
         var bot = brain?.Body;
         var now = Core.TickCount;
 
+        if (BotAddons.RefusesTrade(brain, player))
+        {
+            refusal = NotWithYou;
+            return null;
+        }
+
         if (!MarketConfig.TradeWithPlayers || bot == null || player == null || type == null ||
             !CanDeal(bot, player, MarketConfig.TradeWithPlayers) || !bot.InRange(player.Location, KeepRange) || IsBusyFor(bot, player) ||
             PlayerBusy(player) || Declines(bot, player) || brain.IsControlled && !IsHeld(bot) || bot.Combatant != null)
@@ -589,7 +598,7 @@ public static class MarketTrade
             return null;
         }
 
-        var price = MarketPrices.AskFor(brain, quote);
+        var price = MarketPrices.AskFor(brain, quote, player);
 
         if (price > int.MaxValue || price > BudgetLeft(bot, true, now) || price > BudgetLeft(player, false, now))
         {
@@ -610,9 +619,10 @@ public static class MarketTrade
     /// <summary>
     /// What the bot could sell right now, one entry per item type of its own goods: the amount and
     /// ask (after Greed) a player's wtb for all of it would be offered, by the same rules as a real
-    /// offer. Lots too small or too large to price are left out. Biggest ask first.
+    /// offer to <paramref name="player"/> (null = to anyone). Lots too small or too large to price are left
+    /// out. Biggest ask first.
     /// </summary>
-    public static List<Sale> ForSale(BotBrain brain)
+    public static List<Sale> ForSale(BotBrain brain, Mobile player = null)
     {
         var list = new List<Sale>();
 
@@ -627,7 +637,7 @@ public static class MarketTrade
         {
             var type = item.GetType();
 
-            if (seen.Add(type) && TryQuoteSale(brain, bot, type, out var amount, out var price))
+            if (seen.Add(type) && TryQuoteSale(brain, bot, type, out var amount, out var price, player))
             {
                 list.Add(new Sale(type, amount, price));
             }
@@ -642,7 +652,7 @@ public static class MarketTrade
     /// SellOffer's amount, goods and price, without making the offer. False if it has none, or the
     /// lot cannot be priced.
     /// </summary>
-    public static bool TryQuoteSale(BotBrain brain, PlayerMobile bot, Type type, out int amount, out long price)
+    public static bool TryQuoteSale(BotBrain brain, PlayerMobile bot, Type type, out int amount, out long price, Mobile player = null)
     {
         price = 0;
         amount = Available(brain, bot, type);
@@ -653,7 +663,7 @@ public static class MarketTrade
             return false;
         }
 
-        price = MarketPrices.AskFor(brain, quote);
+        price = MarketPrices.AskFor(brain, quote, player);
         return price <= int.MaxValue;
     }
 
@@ -818,6 +828,12 @@ public static class MarketTrade
         {
             Unhold(brain);
             MarketVoice.Say(brain, player, null, line);
+        }
+
+        if (BotAddons.RefusesTrade(brain, player))
+        {
+            Fail(NotWithYou);
+            return;
         }
 
         if (!CanDeal(bot, player, true) || PlayerBusy(player) || _dealsByBot.ContainsKey(bot.Serial))
@@ -1050,6 +1066,9 @@ public static class MarketTrade
         }
     }
 
+    /// <summary>Said to a player the bot will not trade with (<see cref="BotAddons.RefusesTrade"/>).</summary>
+    public const string NotWithYou = "I don't trade with you.";
+
     public const string TooSlow = "Too slow, friend. The offer's off.";
     public const string ChangedMind = "Changed your mind? Another time, then.";
 
@@ -1124,7 +1143,8 @@ public static class MarketTrade
             return;
         }
 
-        var complaint = PlayerSideProblem(deal, out var itemFloor);
+        var complaint = PlayerSideProblem(deal, out var itemFloor, out var tip);
+        var gold = deal.Offer.Price + tip;
 
         if (complaint == null && !MarketPrices.IsInsideBounds(deal.Offer.Type, deal.Offer.Amount, deal.Offer.Price, itemFloor))
         {
@@ -1142,7 +1162,7 @@ public static class MarketTrade
 
         var now = Core.TickCount;
 
-        if (complaint == null && (deal.Offer.Price > BudgetLeft(bot, true, now) || deal.Offer.Price > BudgetLeft(player, false, now)))
+        if (complaint == null && (gold > BudgetLeft(bot, true, now) || gold > BudgetLeft(player, false, now)))
         {
             complaint = "That's more trading than I can do this hour.";
         }
@@ -1155,6 +1175,16 @@ public static class MarketTrade
                 MarketVoice.Tell(bot, player, complaint);
             }
 
+            return;
+        }
+
+        // Too much gold may be a slip: the player's accept is taken back, and only a new one makes it a tip.
+        if (tip > 0 && deal.TipAsked != tip)
+        {
+            deal.TipAsked = tip;
+            trade.From.Accepted = false;
+            trade.Update();
+            MarketVoice.Tell(bot, player, TipQuestion(tip));
             return;
         }
 
@@ -1171,11 +1201,14 @@ public static class MarketTrade
 
         Completed++;
         CompletedGold += deal.Offer.Price;
-        Spend(bot, true, now, deal.Offer.Price);
-        Spend(player, false, now, deal.Offer.Price);
-        OnCompleted(deal, now);
+        Spend(bot, true, now, gold);
+        Spend(player, false, now, gold);
+        OnCompleted(deal, now, (int)tip);
         End(deal, true);
     }
+
+    /// <summary>What the bot says to gold over the price.</summary>
+    public static string TipQuestion(long over) => $"That's {over} over. Is the rest for me?";
 
     // ---- Restarting after the player cancels ---------------------------------------
 
@@ -1228,7 +1261,7 @@ public static class MarketTrade
         exhausted = RecentRestarts(player.Serial, bot.Serial, now) >= RestartsAllowed;
 
         // A player who closed the window by walking off is not asked again.
-        if (exhausted || !CanDeal(bot, player, MarketConfig.TradeWithPlayers) || !bot.InRange(player.Location, KeepRange) ||
+        if (exhausted || BotAddons.RefusesTrade(brain, player) || !CanDeal(bot, player, MarketConfig.TradeWithPlayers) || !bot.InRange(player.Location, KeepRange) ||
             old.Price > BudgetLeft(bot, true, now) || old.Price > BudgetLeft(player, false, now))
         {
             return null;
@@ -1301,6 +1334,11 @@ public static class MarketTrade
         if (deal.Trade.To.Gold != 0 || deal.Trade.To.Plat != 0)
         {
             return "";
+        }
+
+        if (BotAddons.RefusesTrade(deal.Offer.Brain, player))
+        {
+            return NotWithYou;
         }
 
         return null;
@@ -1439,10 +1477,15 @@ public static class MarketTrade
         return false;
     }
 
-    /// <summary>What is wrong with the player's side, or null if it is exactly the deal.</summary>
-    private static string PlayerSideProblem(Deal deal, out long itemFloor)
+    /// <summary>
+    /// What is wrong with the player's side, or null if it is exactly the deal, or the price and more:
+    /// <paramref name="tip"/> is the gold over it. Without an add-on that keeps standings nobody would
+    /// remember a gift, so only the exact price will do.
+    /// </summary>
+    private static string PlayerSideProblem(Deal deal, out long itemFloor, out long tip)
     {
         itemFloor = 0;
+        tip = 0;
         var offer = deal.Offer;
         var info = deal.Trade.From;
 
@@ -1484,13 +1527,19 @@ public static class MarketTrade
 
         if (offer.Side == MarketSide.BotSells)
         {
+            if (gold > offer.Price && gold <= int.MaxValue && BotAddons.StandingOf(offer.Brain, deal.Player) != null)
+            {
+                tip = gold - offer.Price;
+                return null;
+            }
+
             return gold == offer.Price ? null : $"That's not {offer.Price} gold.";
         }
 
         return goods == offer.Amount ? null : $"That's not {offer.Amount} {MarketGoods.NameOf(offer.Type)}.";
     }
 
-    private static void OnCompleted(Deal deal, long now)
+    private static void OnCompleted(Deal deal, long now, int tip)
     {
         var offer = deal.Offer;
         var name = MarketGoods.NameOf(offer.Type);
@@ -1519,11 +1568,25 @@ public static class MarketTrade
             offer.Brain.Profile.Remember($"Sold {offer.Amount} {name} to {deal.Player.Name} for {offer.Price}gp.");
         }
 
+        var lot = $"{offer.Amount} {MarketGoods.Plural(name, offer.Amount)}";
+        BotEvents.RaisePlayerDeed(
+            offer.Brain, deal.Player,
+            new BotPlayerDeed(BotDeed.Traded, What: botBought ? $"you bought {lot} from them for {offer.Price} gold" : $"you sold them {lot} for {offer.Price} gold")
+        );
+
+        if (tip > 0)
+        {
+            // The tip came in with the price, in the pack: it goes to the bank, the price stays.
+            BotEconomy.DepositExtraGold(deal.Bot, BotEconomy.PackGold(deal.Bot) - tip);
+            BotEvents.RaisePlayerDeed(offer.Brain, deal.Player, new BotPlayerDeed(BotDeed.GaveGold, tip));
+            logger.Information("Shardfolk.Market: {Player} tipped {Bot} {Gold}gp", deal.Player.Name, deal.Bot.Name, tip);
+        }
+
         BotManager.SaveProfiles();
         MarketVoice.Say(
             offer.Brain, deal.Player,
-            $"You just traded {offer.Amount} {MarketGoods.Plural(name, offer.Amount)} with {deal.Player.Name} for {offer.Price} gold.",
-            "Pleasure doing business."
+            $"You just traded {lot} with {deal.Player.Name} for {offer.Price} gold{(tip > 0 ? ", and they left you a tip" : "")}.",
+            tip > 0 ? "Most kind of you. Pleasure doing business." : "Pleasure doing business."
         );
 
         logger.Information(
