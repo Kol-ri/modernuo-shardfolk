@@ -100,6 +100,14 @@ public class BotProfile
     /// change) were sold or banked once (BotJobs.PlanLeftovers); a trade change clears it.</summary>
     public bool LeftoversCleared { get; set; }
 
+    /// <summary>Gold a crafter spent on materials it loses on (practise, a material that does not pay)
+    /// since <see cref="PractiseSince"/>: at most crafterPractiseGold a day (BotCrafting.PractiseGoldLeft),
+    /// kept across restarts.</summary>
+    public int PractiseSpent { get; set; }
+
+    /// <summary>When the day <see cref="PractiseSpent"/> counts for began (UTC); default = not yet.</summary>
+    public DateTime PractiseSince { get; set; }
+
     /// <summary>The level the bot is dressed (or being re-geared) for; -1 = job clothes.</summary>
     public int OutfitTier { get; set; } = -1;
 
@@ -240,6 +248,8 @@ public class BotProfile
         copy.Speciality = Speciality;
         copy.SpecialityChecked = SpecialityChecked;
         copy.LeftoversCleared = LeftoversCleared;
+        copy.PractiseSpent = PractiseSpent;
+        copy.PractiseSince = PractiseSince;
         copy.OutfitTier = OutfitTier;
         copy.OutfitStr = OutfitStr;
         Refill(copy.OutfitWanted ??= new List<string>(), OutfitWanted);

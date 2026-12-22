@@ -439,14 +439,15 @@ public static class BotWaypoints
     /// as a forge with no anvil for a smith) count as missing. Unlike excluded ones they do not
     /// hold the town's place, so a usable waypoint a little further away is still chosen.
     /// <paramref name="exact"/>: the waypoint itself, not a free tile near it (the walk picks a
-    /// spot around it, BotSpots).
+    /// spot around it, BotSpots). <paramref name="maxDistance"/>: how far from
+    /// <paramref name="near"/> it may be; 0 = maxWorkDistance.
     /// </summary>
     public static bool TryFind(
         string kind, Map map, Point3D near, Predicate<Point3D> exclude, Predicate<Point3D> unusable, out Point3D point,
-        bool exact = false
+        bool exact = false, int maxDistance = 0
     )
     {
-        var candidates = Candidates(kind, map, near, exclude, unusable, out var pickFromAll);
+        var candidates = Candidates(kind, map, near, exclude, unusable, out var pickFromAll, maxDistance);
 
         if (candidates == null)
         {
@@ -522,10 +523,12 @@ public static class BotWaypoints
 
     // The waypoints TryFind picks from, nearest first counting crowds; null if there are none.
     private static List<(int Dist, int Raw, Waypoint Wp)> Candidates(
-        string kind, Map map, Point3D near, Predicate<Point3D> exclude, Predicate<Point3D> unusable, out bool pickFromAll
+        string kind, Map map, Point3D near, Predicate<Point3D> exclude, Predicate<Point3D> unusable, out bool pickFromAll,
+        int maxDistance = 0
     )
     {
         var candidates = new List<(int Dist, int Raw, Waypoint Wp)>();
+        var range = maxDistance > 0 ? maxDistance : BotConfig.MaxWorkDistance;
 
         // The nearest usable waypoint of this kind, excluded ones included: when the town's own
         // are excluded (blocked for this bot), the next town's must not take their place.
@@ -547,7 +550,7 @@ public static class BotWaypoints
                 continue;
             }
 
-            if (dist <= BotConfig.MaxWorkDistance)
+            if (dist <= range)
             {
                 // Busy spots count as farther away, so bots spread over several.
                 candidates.Add((dist + BotEconomy.CrowdAt(map, wp.Location) * BotEconomy.CrowdPenaltyTiles, dist, wp));

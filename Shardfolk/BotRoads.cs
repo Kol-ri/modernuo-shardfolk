@@ -562,6 +562,60 @@ public static class BotRoads
         return graph.Nearest(b, NodeSearchTiles, piece, one, 1) == 0 || graph.Piece[one[0]] == piece;
     }
 
+    // Joined: what Plan said for a walker at a point and the road piece of a goal, per graph.
+    private static readonly Dictionary<(RoadGraph Graph, Point3D From, int Piece), bool> _joined = new();
+
+    // Entries of replaced graphs linger until the next clear; homes and pieces are few.
+    private const int JoinedMax = 20_000;
+
+    /// <summary>
+    /// As <see cref="Connected"/>, but where that says no and <paramref name="walker"/> is given, asks
+    /// <see cref="Plan"/> itself, once per point and road piece of the goal (cached): a's very nearest
+    /// node can be a stray piece (a yard, a walled garden) next to a home the road reaches all the
+    /// same, and Plan, which walks to the nodes it picks, finds that route. <paramref name="verify"/>:
+    /// ask Plan even where Connected says yes, as its nearest node can also lie across a narrow
+    /// water from a home the road never reaches (for long trips, where a wrong yes costs most).
+    /// Without a walker the cheap answer stands.
+    /// </summary>
+    public static bool Joined(Mobile walker, Map map, Point3D a, Point3D b, bool verify = false)
+    {
+        var graph = For(map);
+
+        if (graph == null)
+        {
+            return true;
+        }
+
+        var connected = Connected(map, a, b);
+
+        if (connected && !verify || walker == null)
+        {
+            return connected;
+        }
+
+        Span<int> one = stackalloc int[1];
+
+        if (graph.Nearest(b, NodeSearchTiles, -1, one, 1) == 0)
+        {
+            return true;
+        }
+
+        var key = (graph, a, graph.Piece[one[0]]);
+
+        if (_joined.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        if (_joined.Count >= JoinedMax)
+        {
+            _joined.Clear();
+        }
+
+        // Only a route between two pieces is ruled out: a search cut short by roadMaxExpand is not.
+        return _joined[key] = Plan(walker, map, a, b).Outcome != RouteOutcome.DifferentPieces;
+    }
+
     public static string FilePath(Map map) => Path.Combine(ShardfolkPaths.DataDir, $"roads-{map.Name}.bin");
 
     /// <summary>Takes one of this tick's roadSearchesPerTick route searches, if any are left.</summary>

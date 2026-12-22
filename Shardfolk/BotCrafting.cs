@@ -109,10 +109,9 @@ public sealed class BotCrafterState
 
     public long PaysCheckedAt = Core.TickCount;
 
-    /// <summary>Gold spent practising since <see cref="PractiseDayStart"/> (crafterPractiseGold a day).</summary>
-    public int PractiseSpent;
-
-    public long PractiseDayStart = Core.TickCount;
+    /// <summary>Bit g set: material group g goes into an item that pays at its skill and has not gone
+    /// unsold (<see cref="BotCrafting.GroupPays"/>); worked out with <see cref="NothingPays"/>.</summary>
+    public int PaysGroups;
 }
 
 public static class BotCrafting
@@ -338,10 +337,10 @@ public static class BotCrafting
         Specs[BotLevels.PickWeighted(Mix, BotOutfitBuilder.Roll(BotOutfitBuilder.SeedOf(serial), 9101))];
 
     /// <summary>
-    /// crafterMix with a weight of 0 for every trade whose tool no NPC within maxWorkDistance of
-    /// <paramref name="home"/> sells: a crafter could never work at it. Blacksmith is always open
-    /// (the trade every crafter from before specialities already has), and takes the whole weight
-    /// when nothing else is.
+    /// crafterMix with a weight of 0 for every trade a crafter living at <paramref name="home"/>
+    /// could never work at (<see cref="TradeOpen"/>). Blacksmith takes the whole weight when nothing
+    /// is open: the trade every crafter from before specialities has, and the one a forge placed
+    /// later brings to work.
     /// </summary>
     public static int[] MixFor(Map map, Point3D home)
     {
@@ -350,7 +349,7 @@ public static class BotCrafting
 
         foreach (var spec in Specs)
         {
-            if (mix[(int)spec.Id] > 0 && !ToolSellerInReach(spec, map, home))
+            if (mix[(int)spec.Id] > 0 && !TradeOpen(spec, map, home))
             {
                 weights ??= (int[])mix.Clone();
                 weights[(int)spec.Id] = 0;
@@ -375,6 +374,32 @@ public static class BotCrafting
         }
 
         return weights;
+    }
+
+    /// <summary>
+    /// Could a crafter of <paramref name="spec"/> living at <paramref name="home"/> work? A smith
+    /// needs a smith forge it can reach (<see cref="BotForges.ReachFrom"/>), the others an NPC
+    /// selling their tool (<see cref="ToolSellerInReach"/>). True where the facet is unknown.
+    /// </summary>
+    public static bool TradeOpen(CraftSpec spec, Map map, Point3D home) =>
+        spec.Id != CrafterSpeciality.Blacksmith || map == null || map == Map.Internal
+            ? ToolSellerInReach(spec, map, home)
+            : BotForges.ReachFrom(map, home) != ForgeReach.None;
+
+    /// <summary>Whether any trade of crafterMix is open at <paramref name="home"/> (<see cref="TradeOpen"/>).</summary>
+    public static bool AnyTradeOpen(Map map, Point3D home)
+    {
+        var mix = Mix;
+
+        foreach (var spec in Specs)
+        {
+            if (mix[(int)spec.Id] > 0 && TradeOpen(spec, map, home))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The facet a profile lives on (BotConfig.DefaultFacet when its name is unknown).</summary>
@@ -554,6 +579,129 @@ public static class BotCrafting
         );
 
         return true;
+    }
+
+    // ---- Smiths with no forge in reach ---------------------------------------------------
+
+    public enum SmithCheck
+    {
+        /// <summary>Not a smith, or a smith forge is in reach (BotForges.ReachFrom).</summary>
+        Works,
+
+        /// <summary>Its facet has no Forge waypoint a smith can use at all: the waypoints are missing, not the forge.</summary>
+        FacetHasNoForge,
+
+        /// <summary>No forge in reach and no other trade open at home: stays a smith until a forge is placed.</summary>
+        NoOtherTrade,
+
+        /// <summary>No forge in reach; <see cref="SmithTradeChange"/> gives the trade it changes to.</summary>
+        Changes
+    }
+
+    /// <summary>
+    /// Whether the smith <paramref name="p"/> can work and, if not, what [BotOutfit smiths apply
+    /// would do: <paramref name="to"/> is the trade it rolls (fixed per serial, by crafterMix among the
+    /// trades open at home, <see cref="RollFor(BotProfile)"/>), set only for <see cref="SmithCheck.Changes"/>.
+    /// </summary>
+    public static SmithCheck SmithTradeChange(BotProfile p, out CraftSpec to)
+    {
+        to = null;
+
+        if (!IsCrafter(p) || Find(p.Speciality)?.Id != CrafterSpeciality.Blacksmith)
+        {
+            return SmithCheck.Works;
+        }
+
+        var map = HomeMapOf(p);
+
+        if (BotForges.ReachFrom(map, HomeOf(p), World.FindMobile((Serial)p.Serial)) != ForgeReach.None)
+        {
+            return SmithCheck.Works;
+        }
+
+        if (BotForges.SmithForges(map).Count == 0)
+        {
+            return SmithCheck.FacetHasNoForge;
+        }
+
+        var spec = RollFor(p);
+
+        if (spec.Id == CrafterSpeciality.Blacksmith)
+        {
+            return SmithCheck.NoOtherTrade;
+        }
+
+        to = spec;
+        return SmithCheck.Changes;
+    }
+
+    /// <summary>
+    /// Moves a smith with no forge in reach to <paramref name="spec"/>, once, by staff command
+    /// ([BotOutfit smiths apply): its Blacksmith value becomes the new main skill (level kept, as
+    /// <see cref="CheckToolSeller"/>), and the smith's goods, ingots, ore and tools go from its pack to
+    /// its bank box, so nothing it owned is sold or lost; its gold stays where it is. Returns how many
+    /// items were banked.
+    /// </summary>
+    public static int ChangeSmithTrade(BotProfile p, PlayerMobile body, CraftSpec spec)
+    {
+        var old = Get(CrafterSpeciality.Blacksmith);
+        var value = body.Skills[old.Main].Base;
+
+        p.Speciality = spec.Name;
+        p.SpecialityChecked = true;
+        BotPopulator.ApplyLevel(MoveRoll(p, body, spec, old.Main), p, body);
+        TakeUpTrade(p, spec);
+
+        var banked = BankOldTrade(body, old, spec);
+
+        // What did not fit in the bank stays in the pack; the leftovers trip would sell it.
+        p.LeftoversCleared = true;
+
+        logger.Information(
+            "Shardfolk: {Name} was a blacksmith with no forge in reach; now a {New} ({OldSkill} {Value:F1} -> {NewSkill}), {Banked} items banked",
+            body.Name, spec.Name, old.Main, value, spec.Main, banked
+        );
+
+        return banked;
+    }
+
+    // The old trade's leftovers (IsLeftover against the new trade) and its tools, from the top
+    // level of the pack into the bank box; what the bank refuses stays in the pack.
+    private static int BankOldTrade(PlayerMobile body, CraftSpec old, CraftSpec spec)
+    {
+        var pack = body.Backpack;
+        var bank = body.BankBox;
+
+        if (pack == null || bank == null)
+        {
+            return 0;
+        }
+
+        var tool = FindTool(body, spec);
+        var name = body.RawName;
+        var oldSystem = old.System();
+        var moving = new List<Item>();
+
+        foreach (var item in pack.Items)
+        {
+            if (IsLeftover(item, spec, tool, name) ||
+                item is BaseTool t && t.CraftSystem == oldSystem && !BotOutfits.IsOutfitItem(t))
+            {
+                moving.Add(item);
+            }
+        }
+
+        var banked = 0;
+
+        foreach (var item in moving)
+        {
+            if (bank.TryDropItem(body, item, false))
+            {
+                banked++;
+            }
+        }
+
+        return banked;
     }
 
     // The persona of the trade (fixed per serial), with the quirk of the old one, and its wants.
@@ -1135,6 +1283,9 @@ public static class BotCrafting
                 state.Unsold.Remove(t);
             }
         }
+
+        // Which material groups pay depends on what went unsold (GroupPays).
+        state.PaysKnown = false;
     }
 
     // ---- Choosing and crafting ---------------------------------------------------------
@@ -1300,7 +1451,7 @@ public static class BotCrafting
     {
         if (!state.PaysKnown || Core.TickCount - state.PaysCheckedAt >= PaysCheckMs)
         {
-            state.NothingPays = !AnyPays(bot, spec);
+            state.NothingPays = !AnyPays(bot, spec, state, out state.PaysGroups);
             state.PaysKnown = true;
             state.PaysCheckedAt = Core.TickCount;
         }
@@ -1308,34 +1459,80 @@ public static class BotCrafting
         return state.NothingPays;
     }
 
-    private static bool AnyPays(PlayerMobile bot, CraftSpec spec)
+    /// <summary>
+    /// Does material group <paramref name="group"/> go into an item that pays at the bot's skill and
+    /// has not gone unsold on a sell trip? A group that does not (cloth, for a tailor at NPC prices) is
+    /// bought only from the daily practise allowance (<see cref="PractiseGoldLeft"/>). Worked out with
+    /// <see cref="Practising"/>.
+    /// </summary>
+    public static bool GroupPays(PlayerMobile bot, CraftSpec spec, BotCrafterState state, int group)
+    {
+        Practising(bot, spec, state);
+        return (state.PaysGroups & (1 << group)) != 0;
+    }
+
+    // Whether anything pays at its skill (unsold or not); paysGroups: the groups of items that pay
+    // and have not gone unsold.
+    private static bool AnyPays(PlayerMobile bot, CraftSpec spec, BotCrafterState state, out int paysGroups)
     {
         var system = spec.System();
+        var any = false;
+        paysGroups = 0;
 
         foreach (var e in Catalogue(spec))
         {
             var chance = e.Item.GetSuccessChance(bot, TypeRes(system, e.Item), system, false, out var allSkills);
 
-            if (allSkills && chance > 0 &&
-                Value(e, Math.Min(chance, 1.0), e.Item.GetExceptionalChance(system, chance, bot)) > 0)
+            if (!allSkills || !(chance > 0) ||
+                !(Value(e, Math.Min(chance, 1.0), e.Item.GetExceptionalChance(system, chance, bot)) > 0))
             {
-                return true;
+                continue;
+            }
+
+            any = true;
+
+            if (state.Unsold.Contains(e.Type))
+            {
+                continue;
+            }
+
+            foreach (var (g, _) in e.Needs)
+            {
+                paysGroups |= 1 << g;
             }
         }
 
-        return false;
+        return any;
     }
 
-    /// <summary>Gold it may still spend practising today (crafterPractiseGold a day).</summary>
-    public static int PractiseGoldLeft(BotCrafterState state)
+    /// <summary>
+    /// Gold it may still spend today on materials it loses on: practise, or a group that does not pay
+    /// (crafterPractiseGold a day, counted in the profile so a restart does not refill it).
+    /// </summary>
+    public static int PractiseGoldLeft(BotProfile profile)
     {
-        if (Core.TickCount - state.PractiseDayStart >= DayMs)
+        var now = DateTime.UtcNow;
+
+        if (now - profile.PractiseSince >= TimeSpan.FromMilliseconds(DayMs) || profile.PractiseSince > now)
         {
-            state.PractiseDayStart = Core.TickCount;
-            state.PractiseSpent = 0;
+            profile.PractiseSince = now;
+            profile.PractiseSpent = 0;
         }
 
-        return Math.Max(0, BotConfig.CrafterPractiseGold - state.PractiseSpent);
+        return Math.Max(0, BotConfig.CrafterPractiseGold - profile.PractiseSpent);
+    }
+
+    /// <summary>Counts <paramref name="gold"/> spent on materials it loses on against today's allowance.</summary>
+    public static void SpendPractiseGold(BotProfile profile, int gold)
+    {
+        if (gold <= 0)
+        {
+            return;
+        }
+
+        PractiseGoldLeft(profile);
+        profile.PractiseSpent += gold;
+        BotManager.SaveProfiles();
     }
 
     /// <summary>True if the bot could make anything now (skills and materials).</summary>

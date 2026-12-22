@@ -124,13 +124,14 @@ covers each step in more detail.
   backpack, as a player's would: houses have no moving crate there for the bot to take them from.
 - **Before AOS, bots do not open the doors of houses that are not their own**, not even a shop's:
   houses have no public setting there. They cannot reach a vendor behind a closed house door.
-- **A blacksmith with no usable forge in range never makes anything.** Every other crafter trade is rolled only
-  where its tool is sold; blacksmith is always possible, also in a town with no Forge waypoint that has
-  an anvil in reach. The log warns once per bot. Run `[BotAutoWaypoints`, add one with
-  `[BotAddWaypoint Forge` next to a forge and anvil, or lower `blacksmith` in `shardfolk.crafterMix`
-  (for new crafters).
-- **Tailors tend to lose gold.** On a 1,000-bot test shard they spent more on cloth, leather and tools
-  than NPCs paid for what they made, until they reached their gold reserve and stopped buying.
+- **A blacksmith with no usable forge in reach never makes anything.** New crafters are blacksmiths only
+  where a smith forge is in reach, but smiths made before (or whose forge went) stay idle until a Forge
+  waypoint with an anvil is in reach, or until `[BotOutfit smiths apply` changes their trade. `[BotStats`
+  counts them per facet and `[BotOutfit smiths` lists them. A smith with no other trade open at home
+  keeps waiting: place a forge and an anvil and `[BotAddWaypoint Forge` there.
+- **Cloth tailors still lose some gold.** No cloth item pays at NPC prices. Tailors buy hides and
+  leather where those pay and no cloth, but a tailor with nothing that pays yet, or with no leather
+  seller in reach, spends its daily practise allowance (`crafterPractiseGold`) on cloth.
 - **Bots do not use what they bank.** Goods and materials a bot with a full pack puts in its bank box
   stay there, so bank boxes slowly fill. Once one is full, an item that no longer fits in the pack
   either is deleted (`[BotStats` counts these). Gold in the bank is used as normal.

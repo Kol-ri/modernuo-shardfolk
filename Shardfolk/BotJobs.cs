@@ -599,8 +599,11 @@ public static class BotJobs
     /// <summary>
     /// Buys every material group that is low, from the nearest NPC with one of its kinds in stock
     /// (cheapest kind first; as far as <see cref="FindSupplier"/> goes). Only with more gold than
-    /// its reserve, pack and bank: below that it gathers its own or waits. With nothing that pays at
-    /// its skill it buys only within crafterPractiseGold a day. An empty shop or an empty purse backs off ten minutes. False if nothing planned.
+    /// its reserve, pack and bank: below that it gathers its own or waits. While something pays it
+    /// buys only the groups that go into what pays (not unsold): what it would make of the others is
+    /// a loss, and it would choose the paying items anyway. While nothing pays (it practises) it buys
+    /// only within crafterPractiseGold a day, and not while it saves for a house.
+    /// An empty shop or an empty purse backs off ten minutes. False if nothing planned.
     /// </summary>
     private static bool PlanBuyMaterials(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, CraftSpec spec, BotCrafterState state)
     {
@@ -610,71 +613,102 @@ public static class BotJobs
             return false;
         }
 
-        // Nothing pays at its skill: it buys only to practise, from a small daily budget.
+        var profile = brain.Profile;
         var practising = BotCrafting.Practising(bot, spec, state);
-
-        if (practising && (BotCrafting.PractiseGoldLeft(state) <= 0 || BotAddons.SavingFor(brain) > 0))
-        {
-            return false;
-        }
+        var mayLose = BotCrafting.PractiseGoldLeft(profile) > 0 && BotAddons.SavingFor(brain) <= 0;
 
         var wanted = BotConfig.CrafterIngotsWanted;
         var low = wanted * BotCrafting.RebuyPercent / 100;
         var planned = false;
+        var tried = false;
 
         // Twice maxWorkDistance only for one that cannot gather its own: bots cross the wild with no
         // thought of monsters, so a long trip is a last resort when a Tree waypoint by town would do.
         var farther = !CanGatherOwn(brain, bot, spec);
 
-        for (var g = 0; g < spec.Materials.Length; g++)
+        // Pass 0: what pays (everything, at the allowance, while it practises). Pass 1, only for an
+        // earning crafter that found no shop for what pays: the rest at the allowance, as in practise,
+        // so a tailor with no leather seller in reach still works on cloth.
+        for (var pass = 0; pass < 2; pass++)
         {
-            if (BotCrafting.Have(bot, spec, g) >= low)
+            if (pass == 1 && (practising || planned || !tried || !mayLose))
             {
-                continue;
+                break;
             }
 
-            var types = spec.Materials[g];
-            var index = FindSupplier(brain, bot, types, out var vendor, farther);
+            tried = false;
 
-            if (index < 0)
+            for (var g = 0; g < spec.Materials.Length; g++)
             {
-                continue;
+                if (BotCrafting.Have(bot, spec, g) >= low)
+                {
+                    continue;
+                }
+
+                // The allowance is for practise only: an earning crafter spending it on a group that
+                // does not pay (cloth, beside leather) only piles up stock at a loss.
+                var pays = !practising && BotCrafting.GroupPays(bot, spec, state, g);
+                var losing = !pays;
+
+                var skip = pass switch
+                {
+                    0 when practising => !mayLose,
+                    0                 => !pays,
+                    _                 => pays
+                };
+
+                if (skip)
+                {
+                    continue;
+                }
+
+                tried = true;
+                var types = spec.Materials[g];
+                var index = FindSupplier(brain, bot, types, out var vendor, farther);
+
+                if (index < 0)
+                {
+                    continue;
+                }
+
+                var type = types[index];
+                var group = g;
+                var keep = profile.GoldReserve / 4;
+                var losingGroup = losing;
+
+                plan.Enqueue(BotStep.WalkTo($"heading to buy {type.Name.ToLowerInvariant()}", bot.Map, vendor, BotConfig.ShopRange).Spread(SpotKind.Npc));
+                plan.Enqueue(BotStep.Do($"buying {type.Name.ToLowerInvariant()}", b =>
+                {
+                    var gold = BotEconomy.PackGold(b);
+                    var amount = wanted - BotCrafting.Have(b, spec, group);
+
+                    if (losingGroup)
+                    {
+                        var price = BotEconomy.NpcPriceAt(vendor, type);
+                        amount = price > 0 ? Math.Min(amount, BotCrafting.PractiseGoldLeft(profile) / price) : 0;
+                    }
+
+                    var bought = amount > 0 ? BotEconomy.BuyFromNpcVendor(b, vendor, type, amount, keep) : 0;
+                    var spent = gold - BotEconomy.PackGold(b);
+                    BotStats.AddCrafter(spec.Id, BotStats.CrafterStat.GoldOut, spent);
+
+                    if (losingGroup)
+                    {
+                        BotCrafting.SpendPractiseGold(profile, spent);
+                    }
+
+                    if (bought == 0)
+                    {
+                        state.MaterialShortageUntil = Core.TickCount + 10 * 60 * 1000L;
+                    }
+                }));
+                planned = true;
             }
-
-            var type = types[index];
-            var group = g;
-            var keep = brain.Profile.GoldReserve / 4;
-
-            plan.Enqueue(BotStep.WalkTo($"heading to buy {type.Name.ToLowerInvariant()}", bot.Map, vendor, BotConfig.ShopRange).Spread(SpotKind.Npc));
-            plan.Enqueue(BotStep.Do($"buying {type.Name.ToLowerInvariant()}", b =>
-            {
-                var gold = BotEconomy.PackGold(b);
-                var amount = wanted - BotCrafting.Have(b, spec, group);
-
-                if (practising)
-                {
-                    var price = BotEconomy.NpcPriceAt(vendor, type);
-                    amount = price > 0 ? Math.Min(amount, BotCrafting.PractiseGoldLeft(state) / price) : 0;
-                }
-
-                var bought = amount > 0 ? BotEconomy.BuyFromNpcVendor(b, vendor, type, amount, keep) : 0;
-                var spent = gold - BotEconomy.PackGold(b);
-                BotStats.AddCrafter(spec.Id, BotStats.CrafterStat.GoldOut, spent);
-
-                if (practising)
-                {
-                    state.PractiseSpent += spent;
-                }
-
-                if (bought == 0)
-                {
-                    state.MaterialShortageUntil = Core.TickCount + 10 * 60 * 1000L;
-                }
-            }));
-            planned = true;
         }
 
-        if (!planned)
+        // Only a group it would buy and could not find counts as a shortage: one it skipped because it
+        // only loses on it must not hold back the group that pays when that runs low.
+        if (!planned && tried)
         {
             state.MaterialShortageUntil = Core.TickCount + 10 * 60 * 1000L;
         }
@@ -789,9 +823,10 @@ public static class BotJobs
 
     /// <summary>
     /// Where a crafter works: a smith at a forge with an anvil, as a player must (Forge waypoints
-    /// need only a forge, so it passes over those without an anvil in reach); the others next to
-    /// the nearest NPC of their trade, else at a Hangout waypoint, else at their own house. Plans
-    /// the walk there. False (nothing planned) if a smith has no forge.
+    /// need only a forge, so it passes over those without an anvil in reach), joined to its home by
+    /// road, within maxWorkDistance, else up to <see cref="BotForges.FarForgeFactor"/> times that; the
+    /// others next to the nearest NPC of their trade, else at a Hangout waypoint, else at their own
+    /// house. Plans the walk there. False (nothing planned) if a smith has no forge.
     /// </summary>
     private static bool PlanWorkplace(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan, CraftSpec spec, out Point3D site)
     {
@@ -799,14 +834,23 @@ public static class BotJobs
 
         if (spec.Id == CrafterSpeciality.Blacksmith)
         {
-            if (!FindWaypoint(
-                    brain, bot, "Forge", p => !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange),
-                    out site, out var allBlocked
-                ))
+            // Across the sea the walk would never get there (Skara Brae to Britain): such a forge counts as
+            // missing. A far one only if the route planner confirms it (BotRoads.Joined, verify).
+            var home = brain.Home;
+            Predicate<Point3D> unsuitable = p =>
+                !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange) || !BotRoads.Joined(bot, map, home, p);
+            Predicate<Point3D> unsuitableFar = p =>
+                BotEconomy.Distance(home, p) <= BotConfig.MaxWorkDistance ||
+                !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange) || !BotRoads.Joined(bot, map, home, p, true);
+
+            if (!FindWaypoint(brain, bot, "Forge", unsuitable, out site, out var allBlocked) &&
+                (allBlocked || !FindWaypoint(
+                    brain, bot, "Forge", unsuitableFar, out site, out allBlocked, BotConfig.MaxWorkDistance * BotForges.FarForgeFactor
+                )))
             {
                 if (!allBlocked)
                 {
-                    WarnOnce(brain, "no Forge waypoint with an anvil in range - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge and anvil");
+                    WarnOnce(brain, $"no Forge waypoint with an anvil in reach on {map?.Name} (none joined to home by road within {BotConfig.MaxWorkDistance * BotForges.FarForgeFactor} tiles) - run [BotAutoWaypoints, or [BotAddWaypoint Forge next to a forge and anvil; [BotOutfit smiths lists such smiths");
                 }
 
                 return false;
@@ -1636,9 +1680,11 @@ public static class BotJobs
     /// A waypoint of <paramref name="kind"/> this bot has not recently given up on. Waypoints
     /// <paramref name="unsuitable"/> rejects (this bot can never use them) count as missing, so
     /// <paramref name="allBlocked"/> is true only when suitable ones exist but all are blocked.
+    /// <paramref name="maxDistance"/>: how far from home; 0 = maxWorkDistance.
     /// </summary>
     private static bool FindWaypoint(
-        BotBrain brain, PlayerMobile bot, string kind, Predicate<Point3D> unsuitable, out Point3D point, out bool allBlocked
+        BotBrain brain, PlayerMobile bot, string kind, Predicate<Point3D> unsuitable, out Point3D point, out bool allBlocked,
+        int maxDistance = 0
     )
     {
         var map = bot.Map;
@@ -1649,20 +1695,20 @@ public static class BotJobs
         {
             Predicate<Point3D> both = unsuitable == null ? avoid : p => unsuitable(p) || avoid(p);
 
-            if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), both, out point, BotConfig.SpotSpread))
+            if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), both, out point, BotConfig.SpotSpread, maxDistance))
             {
                 allBlocked = false;
                 return true;
             }
         }
 
-        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), unsuitable, out point, BotConfig.SpotSpread))
+        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), unsuitable, out point, BotConfig.SpotSpread, maxDistance))
         {
             allBlocked = false;
             return true;
         }
 
-        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, null, unsuitable, out _);
+        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, null, unsuitable, out _, false, maxDistance);
         return false;
     }
 

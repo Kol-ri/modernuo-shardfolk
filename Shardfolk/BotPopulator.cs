@@ -541,6 +541,12 @@ public static class BotPopulator
             var temperament = BotAddons.Temperament();
             var template = PickJob(temperament);
 
+            // A crafter where no trade can work (no NPC selling its tool, no forge in reach) would only idle.
+            if (template.Job.Equals("crafter", StringComparison.OrdinalIgnoreCase) && !BotCrafting.AnyTradeOpen(map, spot))
+            {
+                template = PickJob(temperament, Utility.Random, template.Job);
+            }
+
             var profile = BotManager.SpawnBot(
                 name,
                 template.Job,
@@ -901,14 +907,19 @@ public static class BotPopulator
 
     internal static JobTemplate PickJob(BotTraits? temperament = null) => PickJob(temperament, Utility.Random);
 
-    /// <summary>A job by weight (each through IBotAddon.JobWeight for <paramref name="temperament"/>), among enabled jobs; <paramref name="random"/>(n) returns 0..n-1.</summary>
-    internal static JobTemplate PickJob(BotTraits? temperament, Func<int, int> random)
+    /// <summary>
+    /// A job by weight (each through IBotAddon.JobWeight for <paramref name="temperament"/>), among
+    /// enabled jobs other than <paramref name="except"/>; <paramref name="random"/>(n) returns 0..n-1.
+    /// </summary>
+    internal static JobTemplate PickJob(BotTraits? temperament, Func<int, int> random, string except = null)
     {
         var total = 0;
 
+        bool Enabled(JobTemplate j) => IsJobEnabled(j.Job) && !j.Job.Equals(except, StringComparison.OrdinalIgnoreCase);
+
         foreach (var j in Jobs)
         {
-            if (IsJobEnabled(j.Job))
+            if (Enabled(j))
             {
                 total += WeightOf(j, temperament);
             }
@@ -930,7 +941,7 @@ public static class BotPopulator
 
         foreach (var j in Jobs)
         {
-            if (!all && !IsJobEnabled(j.Job))
+            if (!all && !Enabled(j))
             {
                 continue;
             }
