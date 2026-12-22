@@ -17,6 +17,12 @@ A walk that gives up within a few tiles of its goal counts as arrived, but only 
 closer on the way; a bot that never moved is stuck. A bot at a goal's X/Y but more than 10 Z
 above or below it (another floor, a roof) has not arrived.
 
+A bot leading a player (`Shardfolk.Mind`) walks the last `walkLegTiles` (at least 15) tiles by
+rules of its own: straight to a tile within 2 of the goal and in sight of it, or, with no way
+there, to the closed door nearest the goal, which it opens; if there is no way on from there, the
+door is the end of the walk. Near the goal but behind its wall is not there. It also checks each
+step of a road leg first, as the pathfinder cuts corners at items (a lamp post) where a player may not.
+
 Walks to an NPC (vendor, banker, player vendor) aim at where the NPC stands. A walk that gives
 up blocks the NPC itself, wherever it wanders, and the bot picks another one; if every
 suitable NPC is blocked, it does something else for now.
@@ -165,3 +171,8 @@ With `walkLog` on, each event is one line, with the step in brackets:
 | `retry: ...` | A new route search after one that found nothing, once the bot has moved 8 tiles (at most twice per walk). |
 | `direct path` | The goal is within 36 tiles and the pathfinder reaches it: the bot walks straight there, with no road graph route. |
 | `direct path failed` | That straight walk stalled (a door shut, someone in the way): the route and legs take over. |
+| `last stretch: to <tile>, beside the goal` / `by the door at <tile>` | A bot leading a player is near: it leaves the road and heads for that tile. |
+| `last stretch: opened the door` / `the door stays shut` | It reached that door. |
+| `last stretch stalled` | No headway on it: the ordinary rules finish the walk. |
+| `no way to <node>, on to <node>` | A bot leading a player skips a road node it cannot reach. |
+| `way to <node> refused, going round by <tile>` | The path there has a step the bot may not take. |

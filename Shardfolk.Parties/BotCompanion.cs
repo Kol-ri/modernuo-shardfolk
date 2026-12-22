@@ -197,6 +197,50 @@ public sealed partial class BotCompanion
         return true;
     }
 
+    /// <summary>
+    /// "Join my party", asked in plain words: the player's own invitation, made for them, if the bot will
+    /// take it. It says so by joining (<see cref="CheckInvite"/>); a no comes at once, with the reason.
+    /// </summary>
+    internal static BotRequestResult TryPartyUp(BotBrain brain, PlayerMobile player, BotRequest request)
+    {
+        var bot = brain.Body;
+        var party = Party.Get(player);
+
+        // The limits of the party menu's "Add" (Engines/Party/AddPartyTarget.cs) apply here too.
+        var refusal =
+            BotParties.GetCompanion(brain)?.Master == player ? "I'm with you already." :
+            bot.Party is Mobile || Party.Get(bot) != null ? "I'm in a party already." :
+            brain.BusyWith != null || brain.Request is { } other && other.Player != player ? "I can't, not just now." :
+            party != null && party.Leader != player ? "Your party's leader has to ask me." :
+            party != null && party.Members.Count + party.Candidates.Count >= Party.Capacity ? "Your party's full." :
+            WhyRefuse(brain, bot, player);
+
+        if (refusal != null)
+        {
+            if (!request.Probe)
+            {
+                BotRequests.Reply(brain, player, request.Text, refusal);
+            }
+
+            return BotRequestResult.Refused(refusal);
+        }
+
+        if (!request.Probe)
+        {
+            Party.Invite(player, bot);
+
+            // A faction clash is refused by the party itself, which has told the player.
+            if (bot.Party is not Mobile)
+            {
+                return BotRequestResult.Refused("the party would not take it");
+            }
+
+            BotManager.NoteAnswer(player, bot);
+        }
+
+        return BotRequestResult.Started;
+    }
+
     private static string WhyRefuse(BotBrain brain, PlayerMobile bot, Mobile inviter)
     {
         if (!PartyConfig.Enabled)

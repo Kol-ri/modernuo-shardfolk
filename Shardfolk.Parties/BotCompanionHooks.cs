@@ -18,6 +18,9 @@
 //    leave | dismiss | go home     leave the party and go back to work
 //    help | orders | commands      list these
 //
+//  Follow, stay and status may also be asked in plain words, with the name anywhere in the
+//  line: "Bob, follow me to the bank", "please wait here, Bob" (the core's BotIntent).
+//
 //  Anything else said in party chat that names a companion is passed to the normal bot
 //  chat (LLM) so companions can be talked to as well as ordered about.
 //
@@ -130,6 +133,7 @@ public static class BotCompanionHooks
 
         // Who is addressed: "all ...", "<name> ...", or (party chat / whisper only) everyone.
         List<BotCompanion> addressed;
+        var byName = true;
 
         if (StartsWithWord(words, "all", out var rest))
         {
@@ -139,10 +143,27 @@ public static class BotCompanionHooks
         {
             addressed = new List<BotCompanion> { named };
         }
+        else if (mine.Find(c => BotChat.IsNamed(words, c.Body?.Name)) is { } inside)
+        {
+            // The name is not first ("please follow me, Bob"): plain words only, since "kill Bob" or
+            // "heal Bob" is not an order to Bob.
+            if (PlainOrder(words, inside.Body.Name, true) is not { } plain)
+            {
+                return false;
+            }
+
+            if (inside.Body.Alive)
+            {
+                inside.Order(plain, viaParty);
+            }
+
+            return true;
+        }
         else if (viaParty)
         {
             addressed = mine;
             rest = words;
+            byName = false;
         }
         else
         {
@@ -179,7 +200,7 @@ public static class BotCompanionHooks
             "status" or "report"                                      => CompanionOrder.Status,
             "leave" or "dismiss" or "go home" or "you're dismissed"   => CompanionOrder.Leave,
             "help" or "orders" or "commands"                          => CompanionOrder.Help,
-            _                                                         => null
+            _                                                         => PlainOrder(rest, null, byName)
         };
 
         if (order == null)
@@ -201,6 +222,31 @@ public static class BotCompanionHooks
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The order in plain words, or null: "could you follow me please", "wait right here", "come here", and,
+    /// said to a companion by name, "what are you doing". <paramref name="name"/> is taken out of the line first.
+    /// </summary>
+    internal static CompanionOrder? PlainOrder(string text, string name, bool byName)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > BotIntent.MaxLength)
+        {
+            return null;
+        }
+
+        if (BotIntent.Strip(text, name) is "come" or "come here" or "come over here" or "come back" or "come to me")
+        {
+            return CompanionOrder.Come;
+        }
+
+        return BotIntent.Parse(text, name)?.Kind switch
+        {
+            BotRequestKind.Follow                    => CompanionOrder.Follow,
+            BotRequestKind.Wait                      => CompanionOrder.Stay,
+            BotRequestKind.WhatAreYouDoing when byName => CompanionOrder.Status,
+            _                                        => null
+        };
     }
 
     private static bool StartsWithWord(string text, string word, out string rest)

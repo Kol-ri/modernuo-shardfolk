@@ -27,4 +27,16 @@ public static class MindConfig
 
     /// <summary>shardfolk.mind.nerveFleeRange: points of fleeHealthPercent the bravest or most cautious bot moves (0-50).</summary>
     public static readonly int NerveFleeRange = Math.Clamp(Int("nerveFleeRange", 15), 0, 50);
+
+    /// <summary>shardfolk.mind.requests: bots do what players ask in plain words ("wait here", "take me to the bank").</summary>
+    public static readonly bool Requests = Bool("requests", true);
+
+    /// <summary>shardfolk.mind.waitMinutes: how long a bot asked to wait stays once the player has gone (1-10).</summary>
+    public static readonly int WaitMinutes = Math.Clamp(Int("waitMinutes", 5), 1, 10);
+
+    /// <summary>shardfolk.mind.followMinutes: how long a bot follows a player who is not its party leader (1-10).</summary>
+    public static readonly int FollowMinutes = Math.Clamp(Int("followMinutes", 3), 1, 10);
+
+    /// <summary>shardfolk.mind.requestsPerPlayer: how many bots may be waiting, following or guiding for one player at a time (1-10).</summary>
+    public static readonly int RequestsPerPlayer = Math.Clamp(Int("requestsPerPlayer", 2), 1, 10);
 }

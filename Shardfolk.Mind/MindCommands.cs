@@ -3,6 +3,8 @@
 //
 //  [BotMind <name>          a bot's traits and the values they give it (GameMaster)
 //  [BotMind <name> reroll   rolls its traits again (saved with the next world save)
+//  [BotMind <name> dungeons the nearest dungeons on its facet, how dangerous each is for it, and
+//                           whether it would lead a player to the entrance
 //  [BotMind find <kind> [range]  the 5 nearest running bots that are friendly, grumpy, bold,
 //                                cautious, greedy or generous (for testing)
 // =====================================================================================
@@ -17,11 +19,12 @@ namespace Server.Shardfolk;
 public static class MindCommands
 {
     private const string Usage =
-        "Usage: [BotMind <bot name> [reroll] or [BotMind find <friendly|grumpy|bold|cautious|greedy|generous> [range]";
+        "Usage: [BotMind <bot name> [reroll|dungeons] or [BotMind find <friendly|grumpy|bold|cautious|greedy|generous> [range]";
 
     private const int FindDefaultRange = 100;
     private const int FindMaxRange = 100;
     private const int FindCount = 5;
+    private const int DungeonCount = 5;
 
     // A sample hangout length for showing how Talk stretches it.
     private const int SampleHangoutSeconds = 60;
@@ -41,6 +44,16 @@ public static class MindCommands
 
         if (TryFind(m, arg))
         {
+            return;
+        }
+
+        if (arg.EndsWith(" dungeons", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var line in Dungeons(arg[..^" dungeons".Length].Trim()))
+            {
+                BotReply.Send(m, line);
+            }
+
             return;
         }
 
@@ -77,6 +90,55 @@ public static class MindCommands
         {
             BotReply.Send(m, line);
         }
+    }
+
+    /// <summary>
+    /// [BotMind &lt;name&gt; dungeons: the nearest dungeon entrances on the bot's facet, how each rates for it
+    /// and whether it would lead a player there from where it stands (its mood aside).
+    /// </summary>
+    internal static List<string> Dungeons(string name)
+    {
+        if (BotManager.FindBrainByName(name) is not { Body: { Deleted: false } bot } brain || bot.Map == null || bot.Map == Map.Internal)
+        {
+            return [$"No running bot named '{name}'."];
+        }
+
+        var near = new List<(int Tiles, Waypoint Entrance)>();
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(bot.Map))
+            {
+                near.Add((BotEconomy.Distance(bot.Location, wp.Location), wp));
+            }
+        }
+
+        near.Sort((a, b) => a.Tiles.CompareTo(b.Tiles));
+
+        var who = brain.Profile.Name;
+        var limit = BotDungeons.HuntLimit(bot);
+        var lines = new List<string> { near.Count == 0 ? $"{who}: no dungeon entrance known on {bot.Map.Name}." : $"{who}: leads to dungeons with a danger below {limit:F2}:" };
+
+        for (var i = 0; i < near.Count && i < DungeonCount; i++)
+        {
+            var (tiles, wp) = near[i];
+            var label = string.IsNullOrWhiteSpace(wp.Label) ? "Dungeon" : wp.Label.Trim();
+            var place = new BotPlace(label, bot.Map, wp.Location, 4, BotPlaceKind.Dungeon);
+            var danger = BotDungeons.IsRated(BotDungeons.Get(bot.Map, wp.Location)) ? $"danger {BotDungeons.RatioFor(bot, bot.Map, wp.Location):F2}" : "not rated";
+
+            var verdict = MindRequests.DungeonDanger(bot, place) ??
+                          BotPlaces.CheckWay(bot, place, out _, out _) switch
+                          {
+                              BotWay.TooFar    => "too far to walk from here",
+                              BotWay.NoRoad    => "no road there from here",
+                              BotWay.Unguarded => "it is inside a dungeon itself",
+                              _                => null
+                          };
+
+            lines.Add($"{who}: {label}, {tiles} tiles off: {danger}, {(verdict == null ? "would lead you there" : $"would not lead you there ({verdict})")}");
+        }
+
+        return lines;
     }
 
     /// <summary>

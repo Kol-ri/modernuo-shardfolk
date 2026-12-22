@@ -74,6 +74,10 @@ public sealed class BotStep
     // The run for safety of a flee (BotBrain.PlanFlee): dropped as soon as the flee ends.
     internal bool Flee;
 
+    // This walk is really walked, watched or not: never a fast travel, never out of a player's sight
+    // on purpose (a request: BotBrainRequests).
+    internal bool OnFoot;
+
     // Runs if the plan is dropped (BotBrain.AbortPlan) before this step is done: the first
     // such step of the dropped plan, current or queued, runs it.
     internal Action<PlayerMobile> OnDropped;

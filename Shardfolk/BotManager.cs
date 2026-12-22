@@ -721,6 +721,12 @@ public static class BotManager
                 continue;
             }
 
+            // Sent away by this player: it answers them only when named.
+            if (!isNamed && brain.IsAvoiding(speaker))
+            {
+                continue;
+            }
+
             if (!brain.CanReply(speaker))
             {
                 // The player's conversation partner is here but still thinking or typing: it answers next.
@@ -862,7 +868,7 @@ public static class BotManager
             namesSomeone |= isNamed;
 
             if (!Brains.TryGetValue(m.Serial.Value, out var brain) || !(brain.CanReply(speaker) || ignoreReplyCooldown && brain.Body is { Deleted: false, Alive: true }) ||
-                !accepts(brain))
+                !isNamed && brain.IsAvoiding(speaker) || !accepts(brain))
             {
                 continue;
             }
@@ -927,6 +933,15 @@ public static class BotManager
         var now = Core.TickCount;
         PruneChatState(now);
         _followUps[speaker.Serial] = (bot.Serial, now + BotConfig.ChatFollowUpSeconds * 1000L);
+    }
+
+    /// <summary>The player's next lines no longer go to <paramref name="bot"/> unless they name it. Game thread.</summary>
+    internal static void EndTalk(Mobile speaker, Mobile bot)
+    {
+        if (_followUps.TryGetValue(speaker.Serial, out var entry) && entry.Bot == bot.Serial)
+        {
+            _followUps.Remove(speaker.Serial);
+        }
     }
 
     /// <summary>

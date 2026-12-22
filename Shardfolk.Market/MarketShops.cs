@@ -703,6 +703,19 @@ public static class MarketShops
         return made;
     }
 
+    /// <summary>The bot shops on <paramref name="map"/> with a vendor in them: the owner bot and its vendor. Game loop.</summary>
+    internal static IEnumerable<(Mobile Owner, PlayerVendor Vendor)> OpenShops(Map map)
+    {
+        foreach (var (botSerial, vendorSerial) in _shops)
+        {
+            if (World.FindMobile((Serial)botSerial) is { Deleted: false } bot &&
+                World.FindMobile((Serial)vendorSerial) is PlayerVendor { Deleted: false } vendor && vendor.Map == map)
+            {
+                yield return (bot, vendor);
+            }
+        }
+    }
+
     /// <summary>One line per bot shop: where, what it holds, and the bot's bank.</summary>
     internal static List<string> Describe()
     {
@@ -719,9 +732,11 @@ public static class MarketShops
             }
 
             var listings = CountListings(vendor);
+            var house = vendor.House ?? BaseHouse.FindHouseAt(vendor);
+            var trade = bot != null && BotManager.GetBrain(bot) is { } brain ? $" ({BotCrafting.ShortJobLabel(brain.Profile)})" : "";
 
             lines.Add(
-                $"{bot?.Name ?? $"bot {botSerial}"}: \"{vendor.ShopName}\" in a {(BaseHouse.FindHouseAt(vendor) is { } house ? ShopHouse.NameOf(house) : "house")} " +
+                $"{bot?.Name ?? $"bot {botSerial}"}{trade}: sign \"{house?.Sign?.Name ?? "none"}\", vendor \"{vendor.ShopName}\", in a {(house != null ? ShopHouse.NameOf(house) : "house")} " +
                 $"at {vendor.Location} on {vendor.Map}, {listings} listed, " +
                 $"vendor holds {vendor.HoldGold} gp, charges {Charge(vendor)} gp a day; bot's bank {(bot != null ? Banker.GetBalance(bot) : 0)} gp"
             );

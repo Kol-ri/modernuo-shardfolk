@@ -211,7 +211,7 @@ public static class BotChat
     private static readonly string[] RequestPhrases =
     {
         "follow me", "come with me", "come here", "wait here", "wait for me", "stay here", "sell me", "give me",
-        "hunt with me", "come hunt", "lead the way", "show me the way", "take me to", "meet me", "dance for me",
+        "hunt with me", "come hunt", "lead the way", "show me the way", "take me to", "take me there", "can you take me", "could you take me", "lead me", "meet me", "dance for me",
         "party up", "join my party", "join me"
     };
 

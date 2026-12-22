@@ -26,7 +26,7 @@ using Server.Regions;
 
 namespace Server.Shardfolk;
 
-public sealed class BotBrain
+public sealed partial class BotBrain
 {
     private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotBrain));
 
@@ -394,6 +394,7 @@ public sealed class BotBrain
     public void Stop()
     {
         _timer.Cancel(); // Always cancel timers when an owner goes away.
+        EndRequest(BotRequestEnd.Interrupted);
 
         foreach (var addon in BotAddons.All)
         {
@@ -412,6 +413,7 @@ public sealed class BotBrain
     /// <summary>An add-on takes over the bot. <paramref name="activity"/> feeds the LLM prompt.</summary>
     public void TakeControl(string activity)
     {
+        EndRequest(BotRequestEnd.Interrupted);
         EndFight(Body);
         AbortPlan();
         IsControlled = true;
@@ -460,7 +462,7 @@ public sealed class BotBrain
     /// </summary>
     public bool StartErrand(string description, Map map, Point3D place, int range, Action<PlayerMobile> atArrival)
     {
-        if (atArrival == null || map == null || map == Map.Internal || IsControlled || _fight != null || LogoutPending ||
+        if (atArrival == null || map == null || map == Map.Internal || IsControlled || _fight != null || LogoutPending || _request != null ||
             _current != null || _plan.Count > 0 || Body is not { Deleted: false, Alive: true } bot || bot.Map != map)
         {
             return false;
@@ -855,6 +857,8 @@ public sealed class BotBrain
         // A rescue teleports, so it waits, with the bot staying where it is, until nobody can see it.
         if (_pendingRescue != null)
         {
+            EndRequest(BotRequestEnd.Blocked);
+
             if (!PlayerSees(bot.Map, bot.Location))
             {
                 Rescue(bot, _pendingRescue);
@@ -867,7 +871,7 @@ public sealed class BotBrain
             return;
         }
 
-        if (TickHold(bot))
+        if (TickRequest(bot) || TickHold(bot))
         {
             return;
         }
@@ -1197,6 +1201,8 @@ public sealed class BotBrain
     /// <summary>Throw away the rest of the plan so the job planner starts fresh next tick.</summary>
     private void AbortPlan()
     {
+        RequestPlanDropped();
+
         if (_current != null)
         {
             Watch?.Add($"dropped: '{_current.Description}'{(_plan.Count > 0 ? $" and {_plan.Count} more steps" : "")}");
@@ -1242,6 +1248,12 @@ public sealed class BotBrain
         var hits = bot.Hits;
         var hurt = _lastHits >= 0 && hits < _lastHits;
         _lastHits = hits;
+
+        // Hurt or attacked, whoever it is: the request is over before the bot fights or flees (also with selfDefence off).
+        if (_request != null && (_fight != null || hurt || bot.Aggressors.Count > 0 && BotFight.CurrentAttacker(bot) != null))
+        {
+            EndRequest(BotRequestEnd.Attacked);
+        }
 
         if (_fight == null)
         {
@@ -1470,6 +1482,7 @@ public sealed class BotBrain
         {
             BotStats.Add(BotStat.Death);
             Watch?.Add("died");
+            EndRequest(BotRequestEnd.Interrupted);
             EndFight(bot);
             _deathNote = BotDanger.RecordDeath(this, bot);
             _kills = null;
@@ -1691,7 +1704,7 @@ public sealed class BotBrain
 
         var dist = BotEconomy.Distance(bot.Location, step.Target);
 
-        if (dist <= step.Range && NearGoalZ(bot, step.Target))
+        if (dist <= step.Range && NearGoalZ(bot, step.Target) && (!step.OnFoot || SeesGoal(bot, step.Target)))
         {
             return FinishWalk(bot, step, "arrived");
         }
@@ -2136,7 +2149,7 @@ public sealed class BotBrain
         _doorLegs = 0;
         _doorReplans = 0;
         _goalGiveUps = 0;
-        _noFastTravel = false;
+        _noFastTravel = _current?.OnFoot == true;
         _waitingForGoal = false;
         _travelApproach = false;
         _walkedSinceSeen = false;
@@ -2155,6 +2168,7 @@ public sealed class BotBrain
         _routeRetries = 0;
         _direct = false;
         _directTried = false;
+        ResetLastStretch();
     }
 
     private void ClearRoute()
@@ -2510,6 +2524,11 @@ public sealed class BotBrain
     /// </summary>
     private WalkResult WalkToward(PlayerMobile bot, Point3D goal, int range)
     {
+        if (WalkLastStretch(bot, goal) is { } lastStretch)
+        {
+            return lastStretch;
+        }
+
         if (_path == null)
         {
             if (!PrepareRoute(bot, goal))
@@ -2583,6 +2602,12 @@ public sealed class BotBrain
         if (++_ticksSinceBest >= stuckTicks)
         {
             return GiveUp(bot, goal, range);
+        }
+
+        if (_ticksSinceBest == FootCheckTicks && LostWay(bot))
+        {
+            _path = null; // The next think chooses the leg anew.
+            return WalkResult.Walking;
         }
 
         if (_ticksSinceBest % DoorCheckTicks == 0 && _doorReplans < MaxDoorReplans)
@@ -2755,6 +2780,11 @@ public sealed class BotBrain
     /// </summary>
     private MoveResult StepOrOpenDoor(PlayerMobile bot, Direction d)
     {
+        if (_request != null && !RequestAllowsStep(bot, d))
+        {
+            return MoveResult.Blocked;
+        }
+
         if (_running)
         {
             d |= Direction.Running;
@@ -2975,8 +3005,14 @@ public sealed class BotBrain
         // On a route, legs head for its next node instead of the goal, by the same rules.
         if (_route != null)
         {
-            goal = _routeGraph.Point(_route[_routeNext]);
             _legOnRoute = true;
+
+            if (TryPassRouteObstacle(bot, out var round))
+            {
+                return round;
+            }
+
+            goal = _routeGraph.Point(_route[_routeNext]);
         }
 
         var from = bot.Location;
@@ -3853,7 +3889,7 @@ public sealed class BotBrain
         foreach (var m in BotManager.OnlinePlayers)
         {
             if (!InRangeOnline(m, map, bot.Location, BotConfig.GreetRange) || !m.Alive || m.Hidden ||
-                WasGreeted(m.Serial, now) || !bot.CanSee(m) || !bot.InLOS(m))
+                WasGreeted(m.Serial, now) || IsAvoiding(m) || !bot.CanSee(m) || !bot.InLOS(m))
             {
                 continue;
             }
@@ -3997,7 +4033,7 @@ public sealed class BotBrain
     /// fleeing, travelling, paused, under an add-on's control, or typing a reply.
     /// </summary>
     public bool IsIdle =>
-        _fight == null && !IsControlled && CurrentActivity == BotActivity.Waiting && Core.TickCount - _nextReplyAt >= 0 &&
+        _fight == null && !IsControlled && _request == null && CurrentActivity == BotActivity.Waiting && Core.TickCount - _nextReplyAt >= 0 &&
         Body is { Deleted: false, Alive: true } body && body.Map != null && body.Map != Map.Internal;
 
     /// <summary>
@@ -4101,10 +4137,11 @@ public sealed class BotBrain
 
     /// <summary>
     /// A conversation hold is allowed: on, a real player (not a bot), and the bot is not fighting,
-    /// fleeing, under an add-on's control, or following that player as its companion.
+    /// fleeing, under an add-on's control, on a request (which decides itself where the bot stands), or
+    /// following that player as its companion.
     /// </summary>
     private bool CanHoldFor(PlayerMobile bot, Mobile speaker) =>
-        BotConfig.ChatHoldSeconds > 0 && speaker is PlayerMobile && !BotManager.IsBot(speaker) && _fight == null &&
+        BotConfig.ChatHoldSeconds > 0 && speaker is PlayerMobile && !BotManager.IsBot(speaker) && _fight == null && _request == null &&
         _current?.Flee != true && !IsControlled && bot.Combatant == null && !BotAddons.FollowsPlayer(this, speaker);
 
     /// <summary>
@@ -4273,8 +4310,7 @@ public sealed class BotBrain
         var system = BuildSystemPrompt(bot, speaker);
         var history = BotChatHistory.Get(botSerial.Value, speakerSerial.Value, Core.TickCount);
 
-        // A companion talking to its own master really is following: it may say so.
-        var promises = BotAddons.FollowsPlayer(this, speaker) ? PromiseCheck.AllowFollow : PromiseCheck.All;
+        var promises = PromisesTo(speaker);
 
         BotLlm.RequestReply(
             system,
@@ -4396,7 +4432,7 @@ public sealed class BotBrain
     }
 
     /// <summary>A neutral line or a polite no (an add-on's, in the bot's manner, else the core's). Never an agreement.</summary>
-    private string DeclineLine() =>
+    internal string DeclineLine() =>
         FillCanned(BotAddons.CannedLine(this, BotLineKind.Decline) ?? DeclineReplies[Utility.Random(DeclineReplies.Length)]);
 
     // {0} = what the bot is doing, {1} = its trade. A line with a stray brace is said as it is.
@@ -4417,6 +4453,12 @@ public sealed class BotBrain
         }
     }
 
+    // What the bot may say it does for this player: only what it is doing (a request, a companion and its master).
+    private PromiseCheck PromisesTo(Mobile speaker) =>
+        _request is { } request && request.Player == speaker
+            ? request.Kind == BotRequestKind.Guide ? PromiseCheck.AllowLead : PromiseCheck.AllowFollow
+            : BotAddons.FollowsPlayer(this, speaker) ? PromiseCheck.AllowFollow : PromiseCheck.All;
+
     /// <summary>Back on the game thread. Re-check everything: the world has moved on.</summary>
     private void DeliverReply(Serial botSerial, Serial speakerSerial, string heard, string reply, bool droppedPromise)
     {
@@ -4436,6 +4478,15 @@ public sealed class BotBrain
         }
 
         var speaker = World.FindMobile(speakerSerial);
+
+        // The walk it was asked about may have ended while the model was thinking.
+        if (reply != null && BotLlm.IsPromise(reply, PromisesTo(speaker)))
+        {
+            BotStats.Add(BotStat.LlmFiltered);
+            Watch?.Add($"reply dropped (an empty promise): {reply}");
+            reply = null;
+            droppedPromise = true;
+        }
 
         if (reply != null && BotAddons.RejectReply(this, speaker, reply) is { } why)
         {
