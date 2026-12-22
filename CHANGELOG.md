@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.12.1 (2026-12-22)
+
 - Fixed: bots no longer describe their own actions in the first person in chat ("I turn toward the sound of my name. Oh, it's you."): the reply filter cuts such a stage direction at the start or end of a reply and keeps the speech, and the prompt asks for no "I nod" or "I turn toward". Real speech with those verbs stays ("I turn 30 next week", "I walk to Minoc every week", "I look forward to it").
 
 - Fixed: players can resurrect bots. A bot ghost, party companion or not, accepts a resurrection offered to it (the Resurrection spell, a bandage, a healer NPC, Noble Sacrifice) a second later, as a player clicking CONTINUE would (a healer's fee comes from its bank); before, the spell said "Target is not a being" and every other offer was lost, as a bot has no client to click the gump. A companion thanks its rescuer and puts its outfit back on as after its own revive. Needs the new `patches/modernuo-bot-resurrect.patch` (three ModernUO files; see `patches/README.md`): apply it with `git apply`, and reverse it before removing the module.
