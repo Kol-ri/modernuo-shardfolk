@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.14.0 (2026-12-22)
+
 - New (`Shardfolk.Mind`): words become deeds. A player can ask a bot, by name or while talking with it, to wait here, follow, lead the way ("take me to the bank", "to Briar's shop", "to Minoc"), go away, or say what it is doing. Rules read the line, not the LLM; the bot says yes only once it has started, and a no comes with the reason, in its own manner. Following stays inside the guards; leading does too, except to a bot's shop up to 25 tiles outside them or to the entrance of a dungeon the bot would dare hunt in, never inside. When it is too far or not safe, the bot gives real directions with a landmark. Grumpy and cautious bots may refuse. An attack ends a request at once. Settings `shardfolk.mind.requests` (true), `.waitMinutes` (5), `.followMinutes` (3) and `.requestsPerPlayer` (2). `[BotWatch` shows a bot's request and `[BotStats` counts them.
 - New (`Shardfolk.Market`): "Bob, sell me 50 boards" and "Bob, buy my hides" are that bot's wtb and wts, with the same prices and trade window (needs `Shardfolk.Mind`). With no amount it asks how many; a bot with none names a bot shop that has some and offers to lead the way.
 - New (`Shardfolk.Parties`): "join my party" in plain words (needs `Shardfolk.Mind`), and looser wording for companion orders: "Bob, follow me to the bank", "please wait here, Bob". The old orders work as before.
