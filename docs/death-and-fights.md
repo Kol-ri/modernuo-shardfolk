@@ -26,7 +26,8 @@ robe is removed at once (never dropped) and missing outfit pieces given back; a 
 bot already owned is kept either way.
 
 Then it goes back for its corpse and takes its belongings, as a player would: what it wore goes
-back on where the layer is free, the rest into its pack; what does not fit stays. It leaves the
+back on where the layer is free, the rest (gold, gems, loose items) into its pack, and what a full
+pack refuses into its bank box; only what the bank refuses too stays. It leaves the
 corpse to decay when the corpse is gone or empty, on another facet, or more than
 `maxWorkDistance` away; when it lies in or by a
 dungeon rated at or above `huntMaxDanger` for the bot, or at a waypoint marked dangerous (see
@@ -35,8 +36,9 @@ or above `huntMaxDanger`, is still within 15 tiles of it. Its own avoidance of t
 died at does not keep it away: every death sets that. A corpse that decayed or was emptied
 before it got there is given up, and so is a corpse it cannot get out to (shut in where it
 stands; doors it may open count as open). The walk back is an ordinary walk (legs, road graph,
-doors, stuck checks): if it gives up on the way, so does the trip, once, and the bot goes back
-to its job. `[BotStats` counts the trips and how they ended; `[BotWatch` shows why a bot left
+doors, stuck checks). Until it gets there the trip comes first: the daily rhythm does not log it
+out, and a trip dropped on the way (the walk gave up, a fight or a rescue took over) is planned
+again, at most 3 times in all, before it gives up and goes back to its job. `[BotStats` counts the trips and how they ended; `[BotWatch` shows why a bot left
 its corpse or gave up on the way.
 
 A bot remembers who killed it and where ("Was killed by an orc at Covetous"): a creature by its

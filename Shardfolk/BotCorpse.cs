@@ -16,6 +16,9 @@
 //  every death sets it, so honouring it would mean never going back at all.
 //
 //  On arrival it checks again: a corpse that decayed or was emptied meanwhile is given up.
+//  It takes everything movable; what a full pack refuses goes to its bank box. Until it gets
+//  there the trip is owed (BotBrain.CorpseTripPending): a logout waits, and a dropped trip is
+//  planned again, at most BotBrain.CorpseTripTries times.
 // =====================================================================================
 
 using System.Collections.Generic;
@@ -127,10 +130,18 @@ public static class BotCorpse
         var p = corpse.Location;
         var walk = BotStep.WalkTo("going back for its corpse", map, p, 1);
 
-        // A walk that gives up (blocked, timed out) drops the trip: the bot goes back to its job.
+        // A walk that gives up (blocked, timed out), or another plan that takes over (a fight, a
+        // rescue), drops the trip: it is planned again while tries are left (BotBrain.TryCorpseTrip).
         walk.OnDropped = _ =>
         {
             BotStats.Add(BotStat.CorpseUnreached);
+
+            if (brain.CorpseTripPending)
+            {
+                brain.Watch?.Add("its trip back to its corpse was dropped; it goes again later");
+                return;
+            }
+
             brain.Watch?.Add("gave up going back for its corpse");
             brain.DressBackIn(BotConfig.DeathRobeSeconds);
         };
@@ -145,7 +156,16 @@ public static class BotCorpse
         }
 
         plan.Enqueue(walk);
-        plan.Enqueue(BotStep.Do("taking its belongings from its corpse", b => Recover(brain, b, corpse)));
+        plan.Enqueue(
+            BotStep.Do(
+                "taking its belongings from its corpse",
+                b =>
+                {
+                    brain.CorpseTripDone();
+                    Recover(brain, b, corpse);
+                }
+            )
+        );
 
         BotStats.Add(BotStat.CorpseTrip);
         brain.Watch?.Add($"going back for its corpse at {map.Name} {p.X},{p.Y}");
@@ -180,11 +200,13 @@ public static class BotCorpse
         }
 
         var before = corpse.Items.Count;
+        var banked = 0;
 
         // By hand, as a player drags things out: Corpse.Open's self-loot needs restore info that
         // ModernUO records only for owners with the Player flag, which a bot lacks when its
         // corpse is made. What it wore (Corpse.EquipItems, kept in every era) goes back on if
-        // the layer is free; the rest into the pack. Taking from one's own corpse is never criminal.
+        // the layer is free; the rest into the pack, and what a full pack refuses into its bank
+        // box, as BotEconomy.GiveItem does. Taking from one's own corpse is never criminal.
         var worn = corpse.EquipItems;
         var items = corpse.Items;
 
@@ -207,22 +229,27 @@ public static class BotCorpse
                 continue;
             }
 
-            pack.TryDropItem(bot, item, false);
+            if (!pack.TryDropItem(bot, item, false) && bot.BankBox?.TryDropItem(bot, item, false) == true)
+            {
+                banked++;
+                BotStats.Add(BotStat.ItemsBankedFromAfar);
+            }
         }
 
         var taken = before - corpse.Items.Count;
 
         if (taken <= 0)
         {
-            brain?.Watch?.Add("took nothing from its corpse (pack full)");
+            brain?.Watch?.Add("took nothing from its corpse (pack and bank full)");
             return false;
         }
 
         BotStats.Add(BotStat.CorpseRecovered);
+        var bankNote = banked > 0 ? $" ({banked} went to its bank: pack full)" : "";
         brain?.Watch?.Add(
             corpse.Items.Count == 0
-                ? $"took all its belongings ({taken}) from its corpse"
-                : $"took {taken} of its belongings from its corpse; {corpse.Items.Count} did not fit"
+                ? $"took all its belongings ({taken}) from its corpse{bankNote}"
+                : $"took {taken} of its belongings from its corpse{bankNote}; {corpse.Items.Count} did not fit"
         );
         return true;
     }

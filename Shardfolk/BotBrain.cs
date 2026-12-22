@@ -527,7 +527,8 @@ public sealed class BotBrain
     /// </summary>
     private bool TryStartLogout(PlayerMobile bot)
     {
-        if (InFight || IsControlled || bot.Map == null || bot.Map == Map.Internal)
+        // Its belongings first: a corpse left behind decays while it is offline.
+        if (InFight || IsControlled || CorpseTripPending || bot.Map == null || bot.Map == Map.Internal)
         {
             return false;
         }
@@ -902,7 +903,11 @@ public sealed class BotBrain
             {
                 // The plan that used the spot is over.
                 BotSpots.Release(Profile.Serial);
-                BotJobs.PlanNext(this, bot, _plan);
+
+                if (!TryCorpseTrip(bot))
+                {
+                    BotJobs.PlanNext(this, bot, _plan);
+                }
 
                 if (_plan.Count == 0)
                 {
@@ -1203,6 +1208,8 @@ public sealed class BotBrain
         {
             onDropped ??= step.OnDropped;
         }
+
+        _corpseTripPlanned = false;
 
         if (Body is { } body)
         {
@@ -1542,12 +1549,8 @@ public sealed class BotBrain
     /// <summary>Back on its feet: its belongings are on its corpse, and it goes back for them if it may (BotCorpse).</summary>
     private void PlanCorpseReturn(PlayerMobile bot)
     {
-        var trip = _current == null && BotCorpse.TryPlan(this, bot, _plan);
-
-        if (trip)
-        {
-            Activity = _plan.Peek().Description;
-        }
+        _corpseTriesLeft = CorpseTripTries;
+        var trip = TryCorpseTrip(bot);
 
         // In its death robe: dressed at the corpse, or soon when it is not going there, and at
         // the latest when the corpse would be gone anyway.
@@ -1555,6 +1558,46 @@ public sealed class BotBrain
         {
             DressBackIn(trip ? BotDeathRobe.MaxRobeMinutes * 60 : BotConfig.DeathRobeSeconds);
         }
+    }
+
+    // A revived bot owes itself a trip back to its corpse until it has taken its belongings: a
+    // logout waits for it, and a trip another plan dropped (a fight, a rescue, a walk that gave
+    // up) is planned again, at most this many times in all. Not saved: a restart forgets it.
+    private const int CorpseTripTries = 3;
+    private int _corpseTriesLeft;
+
+    // A trip is in the plan now (AbortPlan clears it, before the walk's OnDropped runs).
+    private bool _corpseTripPlanned;
+
+    /// <summary>True while the trip back to its corpse is still owed (planned, or to plan again).</summary>
+    internal bool CorpseTripPending => _corpseTriesLeft > 0 || _corpseTripPlanned;
+
+    /// <summary>The bot reached its corpse (BotCorpse.Recover): nothing more is owed.</summary>
+    internal void CorpseTripDone()
+    {
+        _corpseTriesLeft = 0;
+        _corpseTripPlanned = false;
+    }
+
+    /// <summary>Plans the trip if one is owed and nothing else is under way; one try used. Nothing more is owed if it may not go.</summary>
+    private bool TryCorpseTrip(PlayerMobile bot)
+    {
+        if (_corpseTriesLeft <= 0 || _current != null)
+        {
+            return false;
+        }
+
+        _corpseTriesLeft--;
+
+        if (!BotCorpse.TryPlan(this, bot, _plan))
+        {
+            _corpseTriesLeft = 0;
+            return false;
+        }
+
+        _corpseTripPlanned = true;
+        Activity = _plan.Peek().Description;
+        return true;
     }
 
     // ---- Movement -----------------------------------------------------------------

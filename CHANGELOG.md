@@ -8,6 +8,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 - Fixed: players can resurrect bots. A bot ghost, party companion or not, accepts a resurrection offered to it (the Resurrection spell, a bandage, a healer NPC, Noble Sacrifice) a second later, as a player clicking CONTINUE would (a healer's fee comes from its bank); before, the spell said "Target is not a being" and every other offer was lost, as a bot has no client to click the gump. A companion thanks its rescuer and puts its outfit back on as after its own revive. Needs the new `patches/modernuo-bot-resurrect.patch` (three ModernUO files; see `patches/README.md`): apply it with `git apply`, and reverse it before removing the module.
 
+- Fixed: a bot back on its feet no longer leaves gold, gems and loose items on its corpse. The daily rhythm logged it out (or walked it to a bank to log out) before it got there; now the trip back comes first, and a trip dropped on the way (a fight, a rescue, a walk that gave up) is planned again, at most 3 times. What a full pack refuses goes to its bank box instead of staying on the corpse.
+
 - Docs: the READMEs are checked against the code and brought up to date (`Shardfolk.Mind`, shop houses, every wording of the companion orders, reversing the patches), and Known issues lists six more: house doors before AOS, blacksmiths with no forge, tailors losing gold, banked goods that are never used, islands with no plot for a shop, and first-person narration in LLM replies.
 
 ## v2.12.0 (2026-12-21)
