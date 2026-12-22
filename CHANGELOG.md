@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.13.0 (2026-12-22)
+
 - Fixed: blacksmiths who could never work for want of a forge. A new crafter is a blacksmith only where a smith forge (a Forge waypoint with an anvil) is in reach of its home, by road; with no trade at all open there it takes another job. A smith with no forge near goes to one up to twice `maxWorkDistance` away, if the route planner finds a road there. `[BotAutoWaypoints` adds a Forge waypoint by every workable forge with an anvil in a guarded town or near a Hangout waypoint, not only by NPC smiths, and `[BotAutoWaypoints forges` adds those only. `[BotStats` counts smiths with no forge in reach, and with only a far one, and names the facet in its warning. Smiths made before with no forge in reach at all: `[BotOutfit smiths` lists them with the trade each would take, and `[BotOutfit smiths apply` changes it once (level kept, smith goods, ingots, ore and tools banked, gold kept); it never runs on its own, so a shard can place forges first. Smiths with no other trade open at home stay smiths.
 
 - Fixed: tailors losing gold. While something pays at its skill, a crafter restocks only the materials that go into what pays and has not gone unsold, so tailors who can make leather goods that pay buy hides and leather and no cloth (no cloth item pays at NPC prices). Only with no shop in reach for what pays does it buy the rest, out of the daily `crafterPractiseGold`, as while practising, and not while saving for a house. That daily allowance is now kept in `bots.json`, so a restart no longer renews it.
