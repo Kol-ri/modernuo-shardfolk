@@ -7,6 +7,7 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 ## Unreleased
 
 - Fixed (`Shardfolk.Market`): buying goods from bots to sell to other bots, or selling goods to bots to buy them back, could pay, because a lot was priced as if it did not move the price itself. A lot now carries its own effect: big lots cost more each to buy and fetch less each than small ones. And no bot pays more than the middle of the NPC prices or asks less than it, so no such round trip pays at any `swingPercent` and `spreadPercent`. `[BotMarket` shows the bid and ask for a lot of 100 (1 for goods that do not stack) instead of per unit.
+- Changed (`Shardfolk.Market`): prices react less to trades. New setting `shardfolk.market.trendUnits` (200, at least 10): how many units traded one way in 7 days move a price half of `swingPercent`. It was fixed at 50; set 50 for the old reaction.
 
 ## v2.14.0 (2026-12-22)
 

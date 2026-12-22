@@ -55,9 +55,6 @@ public static class MarketPrices
     /// <summary>The largest lot one deal or listing may hold.</summary>
     public const int MaxAmount = 60000;
 
-    // Volume (in units) that counts as a strong trend: a few trades barely move the price.
-    private const double Damping = 50;
-
     private static readonly Dictionary<Type, List<MarketDay>> _history = new();
 
     internal static bool Dirty { get; set; }
@@ -114,7 +111,8 @@ public static class MarketPrices
         }
 
         Totals(type, out var bought, out var sold, out _, out _);
-        return ReferenceAt((sold - bought) / (sold + bought + Damping), floor, ceiling, MarketConfig.SwingPercent);
+        var trend = (sold - bought) / (double)(sold + bought + MarketConfig.TrendUnits);
+        return ReferenceAt(trend, floor, ceiling, MarketConfig.SwingPercent);
     }
 
     // The reference price of one unit at a trend from -1 (bots only bought) to 1 (bots only sold).
@@ -125,10 +123,11 @@ public static class MarketPrices
     /// The average trend over a lot, from its first unit to its last, each unit counted as traded before
     /// the next is priced. <paramref name="same"/> = units already traded in the lot's own direction,
     /// <paramref name="other"/> = in the other. Positive: away from the middle in the lot's direction.
+    /// <paramref name="trendUnits"/>: <see cref="MarketConfig.TrendUnits"/>.
     /// </summary>
-    // The integral of (same + x - other) / (same + x + other + Damping) for x from 0 to amount, over amount.
-    private static double AverageTrend(long same, long other, int amount) =>
-        1 - (2.0 * other + Damping) / amount * Math.Log(1 + amount / (same + other + Damping));
+    // The integral of (same + x - other) / (same + x + other + trendUnits) for x from 0 to amount, over amount.
+    private static double AverageTrend(long same, long other, int amount, double trendUnits) =>
+        1 - (2.0 * other + trendUnits) / amount * Math.Log(1 + amount / (same + other + trendUnits));
 
     /// <summary>
     /// Bid and ask for <paramref name="amount"/> of <paramref name="type"/>. Both are strictly
@@ -138,10 +137,12 @@ public static class MarketPrices
     /// below it. False if no such pair of whole prices exists.
     /// </summary>
     public static bool TryQuote(Type type, int amount, long itemFloor, out MarketQuote quote) =>
-        TryQuote(type, amount, itemFloor, MarketConfig.SwingPercent, MarketConfig.SpreadPercent, out quote);
+        TryQuote(type, amount, itemFloor, MarketConfig.SwingPercent, MarketConfig.SpreadPercent, MarketConfig.TrendUnits, out quote);
 
     /// <inheritdoc cref="TryQuote(Type, int, long, out MarketQuote)"/>
-    internal static bool TryQuote(Type type, int amount, long itemFloor, int swingPercent, int spreadPercent, out MarketQuote quote)
+    internal static bool TryQuote(
+        Type type, int amount, long itemFloor, int swingPercent, int spreadPercent, int trendUnits, out MarketQuote quote
+    )
     {
         quote = default;
 
@@ -172,8 +173,8 @@ public static class MarketPrices
         Totals(type, out var bought, out var sold, out _, out _);
 
         var spread = spreadPercent / 100.0;
-        var bidReference = ReferenceAt(-AverageTrend(bought, sold, amount), floor, ceiling, swingPercent) * amount;
-        var askReference = ReferenceAt(AverageTrend(sold, bought, amount), floor, ceiling, swingPercent) * amount;
+        var bidReference = ReferenceAt(-AverageTrend(bought, sold, amount, trendUnits), floor, ceiling, swingPercent) * amount;
+        var askReference = ReferenceAt(AverageTrend(sold, bought, amount, trendUnits), floor, ceiling, swingPercent) * amount;
 
         // Goods NPCs pay more than the middle for lift lo above it: that quote is only for selling them.
         var highestBid = Math.Max(lo, Math.Min(hi - 1, twiceMiddle / 2));

@@ -26,14 +26,15 @@ buying from a bot to sell to an NPC, never pays.
   whatever the reference does, no bot pays more than the middle of the NPC prices or asks less
   than it. That line does not move with trades, so buying from one bot to sell to another, or
   the other way round, never pays: not in one lot or many, not with several characters, and not
-  by waiting, at any `swingPercent` and `spreadPercent`.
+  by waiting, at any `swingPercent`, `spreadPercent` and `trendUnits`.
 
 ## Market prices
 
 Each traded type's reference price starts in the middle of its NPC floor and ceiling, and
 moves with the last 7 days of trades between bots and players, by up to `swingPercent`: bots
 selling to players pushes it up, bots buying from players pushes it down (so dumping goods on
-bots lowers what they pay). A few trades barely move it; it never leaves the NPC bounds.
+bots lowers what they pay). `trendUnits` units traded one way move it half of `swingPercent`, and
+three times as many three quarters of it, so a few trades barely move it; it never leaves the NPC bounds.
 A lot is priced with its own effect on the reference included: a big lot costs more each to buy,
 and fetches less each, than a small one, and splitting it up changes little.
 Trades between bots (a bot buying at a bot's shop) do not count.
@@ -235,6 +236,7 @@ shows one bot's progress.
 |---|---|---|
 | `enabled` | `true` | Off = the add-on does not register; bots buy at player vendors by the core rules only. |
 | `swingPercent` | `30` | How far (0-90 %) the last 7 days of trades with players move a reference price from the middle of its NPC prices. |
+| `trendUnits` | `200` | How many units traded one way in those 7 days move the price half of `swingPercent` (at least 10). Higher = prices react less, to big lots too; up to 2.14.0 it was fixed at 50. |
 | `spreadPercent` | `10` | Bots buy this much (1-45 %) below the reference price and sell this much above it. Prices stay strictly inside the NPC bounds either way. |
 | `tradeWithPlayers` | `true` | `wts`/`wtb` offers and secure trades with bots, and bots' own offers. |
 | `tradeGoldPerHour` | `5000` | The most gold one bot, and one player, moves in trades between players and bots in an hour. `0` = no limit. |
