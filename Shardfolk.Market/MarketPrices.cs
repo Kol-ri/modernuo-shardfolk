@@ -13,6 +13,12 @@
 //  the reference and sell at spreadPercent above, and a deal's price is checked on its
 //  whole amount: 100 ingots that NPCs buy at 4 and sell at 5 go for 401 to 499 gold, and a
 //  lot too small to fit two whole prices strictly inside is not traded at all.
+//
+//  A lot is priced with its own effect on the reference included, so one big lot costs about
+//  what the same goods cost in many small ones. And whatever the reference does, no bot pays more
+//  than the middle of the NPC prices or asks less than it. That line never moves with trades,
+//  so no round trip between bots pays: not with several characters, not with offers made at
+//  the same moment, not by waiting for trades to leave the 7 days, at any swing and spread.
 // =====================================================================================
 
 using System;
@@ -21,8 +27,11 @@ using Server.Factions;
 
 namespace Server.Shardfolk;
 
-/// <summary>What bots pay (Bid) and ask (Ask) for one lot; Bid is always below Ask.</summary>
-public readonly record struct MarketQuote(long Bid, long Ask);
+/// <summary>
+/// What bots pay (Bid) and ask (Ask) for one lot; Bid is always below Ask. Middle is the middle of the
+/// lot's NPC prices, rounded up: no discount may take an ask below it.
+/// </summary>
+public readonly record struct MarketQuote(long Bid, long Ask, long Middle);
 
 public sealed class MarketDay
 {
@@ -96,7 +105,7 @@ public static class MarketPrices
 
     public static bool IsTraded(Type type) => TryGetBounds(type, out _, out _);
 
-    /// <summary>The reference price of one unit, strictly inside its NPC bounds.</summary>
+    /// <summary>The reference price of one unit now, before any further trade, strictly inside its NPC bounds.</summary>
     public static double ReferenceUnit(Type type)
     {
         if (!TryGetBounds(type, out var floor, out var ceiling))
@@ -104,27 +113,35 @@ public static class MarketPrices
             return 0;
         }
 
-        return ReferenceUnit(type, floor, ceiling);
-    }
-
-    private static double ReferenceUnit(Type type, int floor, int ceiling)
-    {
         Totals(type, out var bought, out var sold, out _, out _);
-
-        var middle = (floor + ceiling) / 2.0;
-        var trend = (sold - bought) / (sold + bought + Damping);
-        var reference = middle * (1 + MarketConfig.SwingPercent / 100.0 * trend);
-
-        return Math.Clamp(reference, floor + 0.01, ceiling - 0.01);
+        return ReferenceAt((sold - bought) / (sold + bought + Damping), floor, ceiling, MarketConfig.SwingPercent);
     }
+
+    // The reference price of one unit at a trend from -1 (bots only bought) to 1 (bots only sold).
+    private static double ReferenceAt(double trend, int floor, int ceiling, int swingPercent) =>
+        Math.Clamp((floor + ceiling) / 2.0 * (1 + swingPercent / 100.0 * trend), floor + 0.01, ceiling - 0.01);
+
+    /// <summary>
+    /// The average trend over a lot, from its first unit to its last, each unit counted as traded before
+    /// the next is priced. <paramref name="same"/> = units already traded in the lot's own direction,
+    /// <paramref name="other"/> = in the other. Positive: away from the middle in the lot's direction.
+    /// </summary>
+    // The integral of (same + x - other) / (same + x + other + Damping) for x from 0 to amount, over amount.
+    private static double AverageTrend(long same, long other, int amount) =>
+        1 - (2.0 * other + Damping) / amount * Math.Log(1 + amount / (same + other + Damping));
 
     /// <summary>
     /// Bid and ask for <paramref name="amount"/> of <paramref name="type"/>. Both are strictly
     /// above amount times the NPC floor and above <paramref name="itemFloor"/> (what NPCs would
     /// pay for the actual goods, quality included), and strictly below amount times the NPC
-    /// ceiling. False if no such pair of whole prices exists.
+    /// ceiling. The bid for plain goods is never above the middle of the NPC prices, the ask never
+    /// below it. False if no such pair of whole prices exists.
     /// </summary>
-    public static bool TryQuote(Type type, int amount, long itemFloor, out MarketQuote quote)
+    public static bool TryQuote(Type type, int amount, long itemFloor, out MarketQuote quote) =>
+        TryQuote(type, amount, itemFloor, MarketConfig.SwingPercent, MarketConfig.SpreadPercent, out quote);
+
+    /// <inheritdoc cref="TryQuote(Type, int, long, out MarketQuote)"/>
+    internal static bool TryQuote(Type type, int amount, long itemFloor, int swingPercent, int spreadPercent, out MarketQuote quote)
     {
         quote = default;
 
@@ -141,21 +158,36 @@ public static class MarketPrices
             return false;
         }
 
-        var reference = ReferenceUnit(type, floor, ceiling) * amount;
-        var spread = MarketConfig.SpreadPercent / 100.0;
-        var bid = Math.Clamp((long)Math.Floor(reference * (1 - spread)), lo, hi - 1);
-        var ask = Math.Clamp((long)Math.Ceiling(reference * (1 + spread)), bid + 1, hi);
+        // The middle of the untaxed NPC prices: a town's tax changes, and this line must not move.
+        BotPrices.TryGetNpcPrice(type, out var untaxed);
+        var twiceMiddle = (long)amount * (floor + untaxed);
+        var middle = (twiceMiddle + 1) / 2;
 
-        quote = new MarketQuote(bid, ask);
+        // Tax cut so deep that NPCs charge no more than the middle: nothing to sell for.
+        if (middle > hi)
+        {
+            return false;
+        }
+
+        Totals(type, out var bought, out var sold, out _, out _);
+
+        var spread = spreadPercent / 100.0;
+        var bidReference = ReferenceAt(-AverageTrend(bought, sold, amount), floor, ceiling, swingPercent) * amount;
+        var askReference = ReferenceAt(AverageTrend(sold, bought, amount), floor, ceiling, swingPercent) * amount;
+
+        // Goods NPCs pay more than the middle for lift lo above it: that quote is only for selling them.
+        var highestBid = Math.Max(lo, Math.Min(hi - 1, twiceMiddle / 2));
+        var bid = Math.Clamp((long)Math.Floor(bidReference * (1 - spread)), lo, highestBid);
+        var ask = Math.Clamp((long)Math.Ceiling(askReference * (1 + spread)), Math.Max(bid + 1, middle), hi);
+
+        quote = new MarketQuote(bid, ask, middle);
         return true;
     }
 
     /// <summary>
     /// What this bot asks when it sells, for a quote: the ask, or with a Greed below 50 (a generous bot,
-    /// BotTraits) up to half of the ask's margin over the middle of bid and ask taken off. Never above the
-    /// ask and never below the middle plus 1 (nor the bid plus 1), so it stays inside the spread: strictly
-    /// above the bid, and so above what NPCs pay, and below the NPC price. Greed 50 or more, or no
-    /// personality add-on, gives the ask unchanged. The bid (what bots pay) is never changed.
+    /// BotTraits) up to half of the ask's margin over <see cref="LowestAsk"/> taken off. Greed 50 or more,
+    /// or no personality add-on, gives the ask unchanged. The bid (what bots pay) is never changed.
     /// </summary>
     public static long AskFor(BotBrain brain, MarketQuote quote) => AskFor(quote, BotTraits.Of(brain?.Profile).Greed);
 
@@ -167,13 +199,20 @@ public static class MarketPrices
             return quote.Ask;
         }
 
-        var mid = quote.Bid + (quote.Ask - quote.Bid) / 2;
-        var lowest = Math.Min(quote.Ask, Math.Max(mid, quote.Bid) + 1);
+        var lowest = LowestAsk(quote);
         var share = 0.5 + Math.Clamp(greed, 0, 100) / 100.0;
-        var price = mid + (long)Math.Ceiling((quote.Ask - mid) * share);
+        var price = lowest - 1 + (long)Math.Ceiling((quote.Ask - lowest + 1) * share);
 
         return Math.Clamp(price, lowest, quote.Ask);
     }
+
+    /// <summary>
+    /// The least any discount may bring the ask down to: one gold above both the middle of bid and ask
+    /// and the middle of the NPC prices, but never above the ask. So it is above the bid, and above what
+    /// NPCs pay, and buying at it to sell to another bot cannot pay.
+    /// </summary>
+    internal static long LowestAsk(MarketQuote quote) =>
+        Math.Min(quote.Ask, Math.Max(quote.Bid + (quote.Ask - quote.Bid) / 2, quote.Middle) + 1);
 
     /// <summary>
     /// The smallest lot of <paramref name="type"/> that has a quote, for goods NPCs would pay

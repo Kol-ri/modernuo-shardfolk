@@ -295,11 +295,14 @@ public static class MarketCommands
         MarketPrices.TryGetBounds(type, out var floor, out var ceiling);
         MarketPrices.Totals(type, out var bought, out var sold, out var gold, out var trades);
         var reference = MarketPrices.ReferenceUnit(type);
-        var spread = MarketConfig.SpreadPercent / 100.0;
+        var lot = MarketGoods.Stacks(type) ? 100 : 1;
+        var prices = MarketPrices.TryQuote(type, lot, 0, out var quote)
+            ? $"lot of {lot}: bid {quote.Bid}, ask {quote.Ask}"
+            : $"no price for a lot of {lot}";
 
         BotReply.Send(
             from,
-            $"{MarketGoods.NameOf(type)}: NPC {floor}-{ceiling}, ref {reference:F2}, bid {reference * (1 - spread):F2}, ask {reference * (1 + spread):F2}; 7d bots bought {bought}, sold {sold}, {trades} trades, {gold}gp"
+            $"{MarketGoods.NameOf(type)}: NPC {floor}-{ceiling}, ref {reference:F2}, {prices}; 7d bots bought {bought}, sold {sold}, {trades} trades, {gold}gp"
         );
     }
 
