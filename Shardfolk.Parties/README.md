@@ -15,7 +15,9 @@ real spells with real reagents, bandages and cures the party, catches up after a
 recall, and shops for better gear while its master waits in town. It leaves when told to, when removed from the party, or when the master logs out.
 Parties are not saved, so companions end at a restart. A companion that dies (with the bot
 death patch, see [Death](../docs/death-and-fights.md#death)) follows its master as a ghost, takes no orders, says nothing,
-and is revived where it stands after `reviveSeconds`.
+and is revived where it stands after `reviveSeconds`. With the bot resurrection patch, a player
+can resurrect it sooner (spell or bandage); it thanks them, and its outfit goes back on as after
+its own revive.
 
 On joining, the bot banks its gold and loose items, and everything it is given (weapon,
 shield, armor, spellbook, supplies) is blessed and immovable, so a dead companion leaves

@@ -24,6 +24,7 @@ using System.Linq;
 using ModernUO.CodeGeneratedEvents;
 using Server.Collections;
 using Server.Commands;
+using Server.Gumps;
 using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
@@ -141,6 +142,50 @@ public static class BotManager
     /// with shardfolk.enabled off, dying bots are deleted and saved ghosts load as living bodies.
     /// </summary>
     public static bool KeepsBodyOnDeath(Mobile m) => IsBot(m) || IsDormant(m);
+
+    // A player clicks CONTINUE a moment after the offer; a bot takes as long.
+    private static readonly TimeSpan ResurrectAcceptDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// A resurrection offered to a mobile with no client (a ResurrectGump: the Resurrection spell, a
+    /// bandage, a healer NPC, Noble Sacrifice). A bot ghost accepts it a moment later, as a player
+    /// clicking CONTINUE (or paying a healer's fee from its bank) would; anything else is ignored, as
+    /// the gump would have been. Called by ModernUO's GumpSystem.SendGump (see patches/README.md,
+    /// "Bot resurrection patch").
+    /// </summary>
+    public static void OfferResurrection(Mobile m, ResurrectGump gump)
+    {
+        if (m is not PlayerMobile bot || bot.Alive || !IsBot(bot))
+        {
+            return;
+        }
+
+        Timer.DelayCall(ResurrectAcceptDelay, () => AcceptResurrection(bot, gump));
+    }
+
+    /// <summary>
+    /// The bot accepts <paramref name="gump"/> if it is still a dead bot. A bot an add-on controls
+    /// (a party companion) is cleaned up here (AfterResurrected), as its own think skips that; any
+    /// other bot is cleaned up, and sets off back to its corpse, at its next think.
+    /// </summary>
+    internal static void AcceptResurrection(PlayerMobile bot, ResurrectGump gump)
+    {
+        var brain = GetBrain(bot);
+
+        if (bot.Deleted || bot.Alive || brain == null)
+        {
+            return;
+        }
+
+        // Accept's death robe is made now: AfterResurrected takes robes made since this.
+        var before = Core.Now;
+        gump.Accept(bot);
+
+        if (bot.Alive && brain.IsControlled)
+        {
+            AfterResurrected(bot, brain.Profile, before);
+        }
+    }
 
     /// <summary>True if this mobile is a dormant bot (over shardfolk.maxActive); IsBot is false for it.</summary>
     internal static bool IsDormant(Mobile m) => m != null && _dormant.Contains(m.Serial.Value);

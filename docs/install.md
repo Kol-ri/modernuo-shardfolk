@@ -16,11 +16,13 @@ An add-on folder that is not there is not compiled. With a copy, leave out the
 the add-ons off instead, on the `[Bots` panel's [Modules](staff-panel.md#modules) page or with
 `[BotModules <name> off` (saved as `shardfolk.<name>.enabled`, used from the next restart):
 deleting files inside a submodule leaves it modified in every `git status`.
-Apply the bot death patch (see [Bot death patch](../patches/README.md#bot-death-patch); without it a bot that dies is deleted),
-then build and start the server. From the ModernUO root:
+Apply the bot death patch (see [Bot death patch](../patches/README.md#bot-death-patch); without it a bot that dies is deleted)
+and the bot resurrection patch (see [Bot resurrection patch](../patches/README.md#bot-resurrection-patch); without it
+players cannot resurrect bots), then build and start the server. From the ModernUO root:
 
 ```sh
 git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-death.patch
+git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-resurrect.patch
 dotnet build Projects/Application/Application.csproj -c Release
 cd Distribution && dotnet ModernUO.dll
 ```
@@ -38,10 +40,11 @@ README (in its folder) asks for, and rebuild. Each add-on can be switched off, w
 its files, on the `[Bots` panel's [Modules](staff-panel.md#modules) page (Administrator; takes
 effect at the next restart).
 
-For core + `Shardfolk.Parties`, from the ModernUO root, apply both patches:
+For core + `Shardfolk.Parties`, from the ModernUO root, apply the core's patches and the party invite patch:
 
 ```sh
 git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-death.patch
+git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-resurrect.patch
 git apply Projects/UOContent/Custom/Shardfolk/patches/modernuo-party-invite.patch
 dotnet build Projects/Application/Application.csproj -c Release
 ```
@@ -118,16 +121,17 @@ forever as characters with no account, so remove them first.
    leaves each of their houses without an owner. A kept bot stays in `bots.json` and, after
    a restart with the module disabled, stands still like any body left behind.
 2. **Stop the server.**
-3. **Reverse both patches** before removing the folder: the patched ModernUO files call
-   into the module and do not build without it. From the ModernUO root:
+3. **Reverse the patches** before removing the folder: the patched ModernUO files call
+   into the module and do not build without it. From the ModernUO root (skip any you never applied):
 
    ```sh
    git apply -R Projects/UOContent/Custom/Shardfolk/patches/modernuo-party-invite.patch
+   git apply -R Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-resurrect.patch
    git apply -R Projects/UOContent/Custom/Shardfolk/patches/modernuo-bot-death.patch
    ```
 
    If a patch no longer reverses cleanly (ModernUO changed those lines since), undo the
-   changes by hand: the [Bot death patch](../patches/README.md#bot-death-patch) and [Party invite patch](../patches/README.md#party-invite-patch) sections list them.
+   changes by hand: the [Bot death patch](../patches/README.md#bot-death-patch), [Bot resurrection patch](../patches/README.md#bot-resurrection-patch) and [Party invite patch](../patches/README.md#party-invite-patch) sections list them.
 4. **Remove the module**: `git submodule deinit -f Projects/UOContent/Custom/Shardfolk`
    and `git rm -f Projects/UOContent/Custom/Shardfolk` (or delete the folder if you
    copied it in).
