@@ -26,7 +26,8 @@ public static class BotPrompt
     public const string Rules =
         "Reply with ONE short in-character chat line (under 15 words). No quotation marks, no actions in asterisks, " +
         "no emojis. Write only the words you say aloud, in first person; never describe what you or anyone else does " +
-        "(no nods, walks or gestures). Never say you are an AI or a bot. Never describe the game from outside.";
+        "(no nods, walks or gestures), not even in first person (no 'I nod' or 'I turn toward'). " +
+        "Never say you are an AI or a bot. Never describe the game from outside.";
 
     private const string TalkedWith = "Talked with ";
 

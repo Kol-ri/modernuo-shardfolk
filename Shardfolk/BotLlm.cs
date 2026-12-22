@@ -734,6 +734,8 @@ public static class BotLlm
     /// Turns a model reply into one short chat line a UO player could have typed, or null
     /// (use a canned line). Keeps the first line; drops a "Name:" / "Name says:" prefix,
     /// *actions*, (asides), quotes, markdown and anything outside printable Latin-1 (emojis);
+    /// drops first-person stage directions it starts or ends with ("I nod.", see
+    /// <see cref="StripFirstPersonActions"/>), keeping only "quoted" speech when nothing else is left;
     /// of a narrated line (see <see cref="IsNarration"/>) keeps only its "quoted" speech, or rejects
     /// it when nothing is quoted; rejects AI talk, meta text about the reply, blocked words, links
     /// and code-like text; cuts long lines at a sentence end or a space. Pure string work: runs
@@ -810,6 +812,26 @@ public static class BotLlm
         }
 
         Span<char> quoted = stackalloc char[MaxRawLength];
+
+        // "I turn toward the sound of my name." before or after the speech is a stage direction.
+        var kept = StripFirstPersonActions(spoken);
+
+        if (kept.IsEmpty && !spoken.Trim().IsEmpty)
+        {
+            var quotedLength = QuotedSpeech(spoken, quoted);
+
+            if (quotedLength == 0)
+            {
+                return Reject("first-person action", text);
+            }
+
+            spoken = quoted[..quotedLength];
+        }
+        else if (kept.Length < spoken.Trim().Length)
+        {
+            logger.Debug("LLM reply: first-person action dropped, kept the speech: {Text}", text);
+            spoken = kept;
+        }
 
         if (IsNarration(spoken, botName, otherName))
         {
@@ -956,6 +978,144 @@ public static class BotLlm
         }
 
         return false;
+    }
+
+    // Body language and movement in the first person, present tense: "I nod", "I turn toward ...".
+    private static readonly string[] FirstPersonVerbs =
+    {
+        "nod", "smile", "grin", "smirk", "shrug", "chuckle", "laugh", "sigh", "wink", "wave", "bow", "frown",
+        "gesture", "motion", "beckon", "glance", "lean", "turn", "walk", "step", "point", "raise", "scratch", "pat",
+        "tap", "look", "tilt", "peer"
+    };
+
+    // One of these may stand between "I" and the verb ("I slowly turn around.").
+    private static readonly string[] FirstPersonAdverbs = { "slowly", "quickly", "just", "softly", "simply", "gently" };
+
+    // What may follow the verb for the sentence to read as a stage direction, so "I walk to Minoc",
+    // "I turn 30", "I turn ore into ingots" and "I look forward to it" stay speech.
+    private static readonly string[] FirstPersonFollowers =
+    {
+        "toward", "towards", "at", "back", "away", "around", "over", "closer", "slightly", "politely", "warmly",
+        "softly", "slowly", "and", "my", "his", "her", "their", "your"
+    };
+
+    // Talk about a habit is speech about one's life, not a stage direction: "I look at prices every day".
+    private static readonly string[] HabitWords = { "every", "always", "usually", "often", "sometimes", "each", "daily", "most", "never" };
+
+    /// <summary>
+    /// True if <paramref name="sentence"/> is a stage direction in the first person: "I", maybe one
+    /// adverb ("slowly"), a present-tense body-language or movement verb ("nod", "turn", "glance"),
+    /// then the sentence's end, a comma or a word such as "toward", "at", "closer" or "and"; and no
+    /// word of habit ("every", "usually"). Past tense ("I nodded off") and a sentence that starts
+    /// with a quote are speech. Any thread.
+    /// </summary>
+    public static bool IsFirstPersonAction(ReadOnlySpan<char> sentence)
+    {
+        sentence = sentence.Trim();
+
+        if (!StartsWithWord(sentence, "i", out var rest))
+        {
+            return false;
+        }
+
+        var verb = NextWord(rest, out rest);
+
+        if (IsOneOf(verb, FirstPersonAdverbs))
+        {
+            verb = NextWord(rest, out rest);
+        }
+
+        if (!IsOneOf(verb, FirstPersonVerbs))
+        {
+            return false;
+        }
+
+        var after = rest.TrimStart(' ');
+
+        if (!after.IsEmpty && after[0] is not ('.' or ',' or '!' or '?') && !IsOneOf(NextWord(after, out _), FirstPersonFollowers))
+        {
+            return false;
+        }
+
+        return !BotChat.ContainsAnyWord(sentence, HabitWords);
+    }
+
+    /// <summary>
+    /// <paramref name="line"/> without the first-person stage directions (see
+    /// <see cref="IsFirstPersonAction"/>) it starts or ends with, as many sentences as there are;
+    /// empty if nothing else is left. One between two spoken sentences stays. Any thread.
+    /// </summary>
+    public static ReadOnlySpan<char> StripFirstPersonActions(ReadOnlySpan<char> line)
+    {
+        line = line.Trim();
+
+        while (!line.IsEmpty)
+        {
+            var end = SentenceEnd(line, 0);
+
+            if (!IsFirstPersonAction(line[..end]))
+            {
+                break;
+            }
+
+            line = line[end..].TrimStart();
+        }
+
+        while (!line.IsEmpty)
+        {
+            var start = 0;
+
+            for (var end = SentenceEnd(line, 0); end < line.Length; end = SentenceEnd(line, end))
+            {
+                start = end;
+            }
+
+            if (!IsFirstPersonAction(line[start..]))
+            {
+                break;
+            }
+
+            line = line[..start].TrimEnd();
+        }
+
+        return line;
+    }
+
+    /// <summary>
+    /// The end (exclusive) of the sentence that starts at <paramref name="from"/>: after a run of
+    /// . ! ? outside "quotes" that a space or the line's end follows; the line's length if none.
+    /// </summary>
+    private static int SentenceEnd(ReadOnlySpan<char> line, int from)
+    {
+        var quoted = false;
+
+        for (var i = from; i < line.Length; i++)
+        {
+            var c = line[i];
+
+            if (c == '"')
+            {
+                quoted = !quoted;
+                continue;
+            }
+
+            if (quoted || c is not ('.' or '!' or '?'))
+            {
+                continue;
+            }
+
+            while (i + 1 < line.Length && line[i + 1] is '.' or '!' or '?')
+            {
+                i++;
+            }
+
+            if (i + 1 == line.Length || line[i + 1] == ' ')
+            {
+                return i + 1;
+            }
+        }
+
+        return line.Length;
     }
 
     /// <summary>
