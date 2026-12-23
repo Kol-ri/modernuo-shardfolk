@@ -60,6 +60,13 @@ public static class BotConfig
     /// <summary>shardfolk.devCommands: registers test-only GM commands ([GoBot).</summary>
     public static readonly bool DevCommands = Bool("devCommands", false);
 
+    /// <summary>shardfolk.statsHighlight: texts separated by '|'. Staff replies in the normal colour that contain
+    /// one are shown in yellow (BotReply). For testing: empty without devCommands.</summary>
+    public static string[] StatsHighlight { get; internal set; } = HighlightTexts(String("statsHighlight", ""), DevCommands);
+
+    internal static string[] HighlightTexts(string setting, bool devCommands) =>
+        devCommands ? (setting ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+
     // ---- Brain tick ---------------------------------------------------------------
     /// <summary>shardfolk.thinkIntervalMs: how often each bot thinks. Bots are staggered so
     /// they don't all think on the same tick. Higher = cheaper, but jerkier movement.</summary>

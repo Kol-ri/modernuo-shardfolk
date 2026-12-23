@@ -11,6 +11,7 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 - New (`Shardfolk.Market`): bots with a shop save up and move it to the next bigger house, for the difference between the two prices. The vendor moves with its stock, prices and gold, then the old house comes down; never while a player could see it or with anything in it that belongs to somebody else. Settings `shardfolk.market.shopUpgrades` (true; false = as before) and `.shopUpgradeDays` (7).
 - New command (dev): `[BotCostTest fast|normal` makes an hour last a minute for living costs, `[BotCostTest gold <bot> <amount>` puts gold in a bot's bank, and `[BotMarket upgrade <bot>` makes a shop owner save for a bigger house now.
 - `[BotStats` shows living costs and shop fees as gold out, and the gold bots hold: the total, and the average and median per job. `[BotWatch` shows a bot's last living costs and when the next are due.
+- New setting for test shards: `shardfolk.statsHighlight` (empty; only with `devCommands`) shows staff replies that contain one of its texts in yellow, and lists those lines first in the `[Bots` panel's STATS box.
 - A bot that owns more than one house is named in the log at start-up; no house is removed.
 
 ## v2.17.0 (2026-12-23)

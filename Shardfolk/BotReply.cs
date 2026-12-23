@@ -7,6 +7,9 @@
 //  the command's result at the top when it reopens. Mobile.SendMessage writes straight to
 //  the client and has no hook, hence this wrapper. Outside a capture nothing is kept and
 //  nothing is allocated beyond what SendMessage does.
+//
+//  On a test shard, lines in the normal colour that contain one of the texts of
+//  shardfolk.statsHighlight are sent in yellow.
 // =====================================================================================
 
 using System;
@@ -24,23 +27,42 @@ public static class BotReply
     private static int _total;
     private static readonly List<(int Hue, string Text)> _lines = new();
 
-    public static void Send(Mobile m, ReadOnlySpan<char> text) => Send(m, 0x3B2, text);
+    /// <summary>Mobile.SendMessage's own colour.</summary>
+    internal const int NormalHue = 0x3B2;
+
+    internal const int HighlightHue = 0x35;
+
+    /// <summary>Does this line contain one of the texts of shardfolk.statsHighlight?</summary>
+    internal static bool IsHighlighted(ReadOnlySpan<char> text)
+    {
+        foreach (var wanted in BotConfig.StatsHighlight)
+        {
+            if (text.Contains(wanted, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A line with a colour of its own (red, green) keeps it.
+    private static int HueOf(int hue, ReadOnlySpan<char> text) => hue == NormalHue && IsHighlighted(text) ? HighlightHue : hue;
+
+    public static void Send(Mobile m, ReadOnlySpan<char> text) => Send(m, NormalHue, text);
 
     public static void Send(Mobile m, int hue, ReadOnlySpan<char> text)
     {
+        hue = HueOf(hue, text);
         m.SendMessage(hue, text);
         Keep(m, hue, text);
     }
 
-    public static void Send(Mobile m, ref RawInterpolatedStringHandler text)
-    {
-        m.SendMessage(0x3B2, text.Text);
-        Keep(m, 0x3B2, text.Text);
-        text.Clear();
-    }
+    public static void Send(Mobile m, ref RawInterpolatedStringHandler text) => Send(m, NormalHue, ref text);
 
     public static void Send(Mobile m, int hue, ref RawInterpolatedStringHandler text)
     {
+        hue = HueOf(hue, text.Text);
         m.SendMessage(hue, text.Text);
         Keep(m, hue, text.Text);
         text.Clear();

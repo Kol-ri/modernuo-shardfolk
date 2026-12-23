@@ -32,6 +32,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `pauseWhenEmpty` | `true` | Bots freeze while no player is online. |
 | `resumeSpreadSeconds` | `10` | At start-up, and when the first player logs in to an empty shard, each bot waits a random 0 to this many seconds before it walks or plans again, so they don't all plan on the same tick. A bot a player can see resumes at once. 0 = no spread. |
 | `statsLogMinutes` | `0` | Logs a one-line `[BotStats` summary every this many minutes. 0 = off. |
+| `statsHighlight` | *(empty)* | For a test shard, ignored unless `devCommands` is on: texts separated by `\|`, e.g. `Living costs\|shop fee`. Staff replies (`[BotStats`, `[BotWatch`, `[BotMarket shops` and the others) that contain one, in any case, are shown in yellow; lines with a colour of their own keep it. The `[Bots` panel's STATS box shows them in yellow too, and first once more under "To check:". |
 | `thinkIntervalMs` | `400` | How often each bot thinks. |
 | `idleThinkMultiplier` | `10` | With no player within `playerNearbyRange`, think this many times less often. 0 = off. |
 | `playerNearbyRange` | `40` | Tiles. A player this near makes bots think at full rate (see `idleThinkMultiplier`). |
