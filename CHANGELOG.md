@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.18.0 (2026-12-23)
+
 - New: living costs, a gold sink. For each hour a bot runs it pays `shardfolk.livingCostPercent` (0 = off, 0-25, decimals allowed) of its gold above a free amount, from its bank only. Free are `shardfolk.livingCostFree` (12000), its own reserve, what it saves for a shop house, and a builder's deed until it has one. Nothing is asked for time the bots are paused, logged out or with a player, and never for more than 4 hours at once. See `docs/jobs.md`, "Living costs".
 - New (`Shardfolk.Market`): a shop fee, `shardfolk.market.shopFeePercent` (0 = off, 0-50): that share of what a bot's own shop sold disappears from its takings when the bot tends it. Buyers pay the same.
 - New (`Shardfolk.Market`): bots with a shop save up and move it to the next bigger house, for the difference between the two prices. The vendor moves with its stock, prices and gold, then the old house comes down; never while a player could see it or with anything in it that belongs to somebody else. Settings `shardfolk.market.shopUpgrades` (true; false = as before) and `.shopUpgradeDays` (7).
