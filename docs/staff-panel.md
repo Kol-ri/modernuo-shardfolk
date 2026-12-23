@@ -1,6 +1,7 @@
 # Staff panel
 
-`[Bots` (GameMaster) opens a panel for all the [GM commands](commands.md), laid out like `[Admin`: pages
+`[Bots` (GameMaster) opens a panel for the core's [GM commands](commands.md) (add-on commands such as
+`[BotMarket`, `[BotMind` and `[BotSocial` are typed), laid out like `[Admin`: pages
 down the left, the replies to the last button at the top, the page below. Every button runs the
 command named in brackets as if you had typed it, so the access check, the command log and the
 reply are the command's own. The reply shows at the top in yellow (red for a refusal), and the
@@ -180,5 +181,5 @@ does. The same list as `[BotModules`.
   Shardfolk is disabled. Bots that own a house are kept (and stay in `bots.json`) unless **Also
   delete bots that own houses** is ticked, which leaves their houses without an owner. The result
   shows at the top of the panel and in your journal. From then until restart the panel shows
-  only that Shardfolk is uninstalled and the next steps: stop the server, reverse both patches,
-  remove the module.
+  only that Shardfolk is uninstalled and the next steps: stop the server, reverse the
+  patches (every one you applied: there are three, though the panel says "both"), remove the module.

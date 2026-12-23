@@ -122,7 +122,8 @@ spell, Healing if it bandaged, and half as much Meditation if it ran low on mana
 do not meditate actively). It also has a
 chance of 10% × rating (at most 50%, times `growthRate`) at +1 to that skill's primary
 stat. Skill and stat locks, 100 per skill, the 700 skill total, 100 per stat and the 225
-stat total all apply, and tamed, summoned and no-award creatures teach nothing. Kills
+stat total all apply. Only wild creatures teach: pets (bonded or not), creatures tamed once and
+released, summoned and no-award creatures teach nothing. Kills
 rated `dangerWarn` or more go into the bot's memory ("Helped Aria bring down a dragon."),
 once per kind of creature and master, and every gain is logged.
 A gain that lifts the bot to a new level makes it note the better gear to buy (see [Outfits and levels](../docs/outfits.md), Upgrades).

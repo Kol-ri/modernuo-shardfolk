@@ -39,6 +39,8 @@ their house, crafter state and danger memory, and are listed as offline by `[Bot
 
 While a player can see it, a bot that is standing around (or waiting for a rescue or for a watched goal to clear) does one small thing every 6-20 s: turns, looks at a player within 6 tiles, shuffles one tile (never more than `idleWanderTiles` from where it started, and never while a rescue waits), bows or salutes, or rarely emotes (`idleEmotePercent`). A bot that is standing or working may greet a player who comes within `greetRange`: one bot per player per `greetCooldownSeconds`, the same bot at most once per `greetRepeatMinutes`, and only if its Chattiness roll passes. A reply to the greeting goes to the bot that greeted. A bot answering or greeting turns to the player; a working bot turns back to its work afterwards. Bots no player is near do none of this. Party companions are not affected.
 
+With `Shardfolk.Mind`, idle bots also remark on what a player near them wears, slays or does, and now and then ask a player something (see [Noticing players](../Shardfolk.Mind/README.md#noticing-players)); with `Shardfolk.Social`, two idle bots may chat with each other (see [Bot chatter](../Shardfolk.Social/README.md#bot-chatter)).
+
 ## Personal spots
 
 With `spotSpread` on, bots stand on their own tiles, as players do, instead of piling onto the

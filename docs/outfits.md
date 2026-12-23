@@ -80,8 +80,10 @@ pack.
   second, each only while no player can see it, and a ghost when it is alive again. That pass
   deletes worn, movable plain clothes (`Shirt`, `LongPants`, `Shoes`) and moves any other worn
   movable item to the pack; the pack and bank are not touched.
-- After any resurrection (its own revive, staff `[res`, a healer, an ankh or a spell), only
-  missing pieces are given, and the death robe that resurrection made is removed.
+- After any resurrection (its own revive, staff `[res`, a healer, an ankh or a spell) a bot wears
+  its death robe, and its outfit goes back on, with any missing pieces, when it reaches its corpse
+  or a little later (`deathRobe`, see [Death](death-and-fights.md#death)). With `deathRobe` off, only
+  missing pieces are given, at once, and the death robe that resurrection made is removed.
 - Staff can re-dress a bot (or all of them) for free with `[BotOutfit` or the `[Bots` panel: it
   gets the outfit for its current skills and Str at once, upgrade pieces included, and never
   re-rolls its level.
