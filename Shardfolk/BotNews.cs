@@ -28,7 +28,11 @@ public enum BotNewsKind
 /// <param name="Tick">Core.TickCount when it happened.</param>
 /// <param name="Text">A clause without a full stop: "Bob Hale was killed by an orc at the old mine".</param>
 /// <param name="Subject">The serial of the bot it is about, or 0.</param>
-public sealed record BotNewsItem(long Id, BotNewsKind Kind, Map Map, Point3D At, long Tick, string Text, uint Subject);
+/// <param name="Creature">For a strong kill, the serial of what fell, so that one kill is one item; else 0.</param>
+public sealed record BotNewsItem(long Id, BotNewsKind Kind, Map Map, Point3D At, long Tick, string Text, uint Subject, uint Creature = 0);
+
+/// <summary>A strong creature's fall, for <see cref="BotNews.AddKill"/>.</summary>
+public sealed record BotKill(uint Creature, Map Map, Point3D At, string Text);
 
 public static class BotNews
 {
@@ -64,7 +68,9 @@ public static class BotNews
     }
 
     /// <summary>Adds an item. The text must not name a player.</summary>
-    public static void Add(BotNewsKind kind, Map map, Point3D at, string text, uint subject = 0)
+    public static void Add(BotNewsKind kind, Map map, Point3D at, string text, uint subject = 0) => Add(kind, map, at, text, subject, 0);
+
+    private static void Add(BotNewsKind kind, Map map, Point3D at, string text, uint subject, uint creature)
     {
         if (map == null || map == Map.Internal || string.IsNullOrWhiteSpace(text))
         {
@@ -78,7 +84,7 @@ public static class BotNews
             _items.RemoveAt(0);
         }
 
-        _items.Add(new BotNewsItem(++_lastId, kind, map, at, Core.TickCount, text, subject));
+        _items.Add(new BotNewsItem(++_lastId, kind, map, at, Core.TickCount, text, subject, creature));
     }
 
     /// <summary>
@@ -162,29 +168,79 @@ public static class BotNews
     }
 
     /// <summary>True for a wild creature strong enough to talk about.</summary>
+    // IsWild and not just Controlled: at its death event a pet is deleted and not Controlled any more, but it had an owner.
     public static bool IsStrong(BaseCreature bc) =>
-        !bc.Controlled && !bc.Summoned && !bc.NoKillAwards && !bc.IsBonded && BotCombat.Threat(bc) >= StrongThreat;
+        bc.IsWild && !bc.Summoned && !bc.NoKillAwards && !bc.IsBonded && BotCombat.Threat(bc) >= StrongThreat;
+
+    // Where a creature fell. A deleted one has no map: its corpse has, and with no corpse, whoever killed it.
+    private static bool TryFell(BaseCreature bc, out Map map, out Point3D at)
+    {
+        at = bc.Location;
+        map = bc.Map;
+
+        if (IsReal(map))
+        {
+            return true;
+        }
+
+        if (bc.Corpse is { Deleted: false } corpse && IsReal(corpse.Map))
+        {
+            at = corpse.GetWorldLocation();
+            map = corpse.Map;
+            return true;
+        }
+
+        map = bc.LastKiller?.Map;
+        return IsReal(map);
+    }
+
+    private static bool IsReal(Map map) => map != null && map != Map.Internal;
 
     // Runs for every creature that dies anywhere: the strength check goes first and ends nearly all of them.
     [OnEvent(nameof(CreatureEvents.CreatureDeathEvent))]
     public static void OnCreatureDeath(BaseCreature bc)
     {
-        if (!BotConfig.Enabled || !IsStrong(bc) || bc.Map == null || bc.Map == Map.Internal)
+        if (!BotConfig.Enabled || !IsStrong(bc) || !TryFell(bc, out var map, out var at))
         {
             return;
         }
 
-        foreach (var m in bc.Map.GetMobilesInRange<PlayerMobile>(bc.Location, NearTiles))
+        foreach (var m in map.GetMobilesInRange<PlayerMobile>(at, NearTiles))
         {
             if (!m.Alive || !BotManager.IsBot(m))
             {
                 continue;
             }
 
-            var by = bc.LastKiller == null ? "" : BotManager.GetBrain(bc.LastKiller) is { } killer ? $" by {killer.Profile.Name}" : $" by {BotCombat.Describe(bc.LastKiller)}";
-            Add(BotNewsKind.StrongKill, bc.Map, bc.Location, $"{BotCombat.Describe(bc)} was brought down{by} {BotDanger.Where(bc.Map, bc.Location)}");
+            AddKill(KillOf(bc));
             return;
         }
+    }
+
+    /// <summary>The kill as news, taken at the death event. Never names a player. Null if nobody can say on which facet it was.</summary>
+    public static BotKill KillOf(BaseCreature bc)
+    {
+        if (!TryFell(bc, out var map, out var at))
+        {
+            return null;
+        }
+
+        var by = bc.LastKiller == null ? "" : BotManager.GetBrain(bc.LastKiller) is { } killer ? $" by {killer.Profile.Name}" : $" by {BotCombat.Describe(bc.LastKiller)}";
+        return new BotKill(bc.Serial.Value, map, at, $"{BotCombat.Describe(bc)} was brought down{by} {BotDanger.Where(map, at)}");
+    }
+
+    /// <summary>Adds a strong kill a bot knows of, unless it is in the news already.</summary>
+    public static void AddKill(BotKill kill)
+    {
+        foreach (var item in _items)
+        {
+            if (item.Creature == kill.Creature)
+            {
+                return;
+            }
+        }
+
+        Add(BotNewsKind.StrongKill, kill.Map, kill.At, kill.Text, 0, kill.Creature);
     }
 
     internal static void AddForTests(BotNewsItem item) => _items.Add(item);

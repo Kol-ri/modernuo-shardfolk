@@ -70,7 +70,7 @@ public static class MindNotice
         public long? AskAt;
 
         // The moment waiting for a bot to speak of it.
-        public (MindSight Sight, string What, bool Fine, long Until)? Moment;
+        public (MindSight Sight, string What, bool Fine, long Until, BotKill Kill)? Moment;
 
         // The last reason noted for [BotWatch, so that one repeated every few seconds is noted once.
         public string Why;
@@ -175,9 +175,17 @@ public static class MindNotice
 
             if (seen.Moment is { } moment)
             {
-                if (now - moment.Until >= 0 || TryRemark(player, seen, moment.Sight, moment.What, moment.Fine, now) != Outcome.NotNow)
+                var outcome = now - moment.Until >= 0 ? Outcome.Silence : TryRemark(player, seen, moment.Sight, moment.What, moment.Fine, now);
+
+                if (outcome != Outcome.NotNow)
                 {
                     seen.Moment = null;
+                }
+
+                // A bot that speaks of a kill must know of it when asked for news, though no bot was near when it fell.
+                if (outcome == Outcome.Said && moment.Kill != null)
+                {
+                    BotNews.AddKill(moment.Kill);
                 }
             }
             else if (!seen.IdleDone && now - seen.StillSince >= (long)MindConfig.IdleNoticeMinutes * MinuteMs)
@@ -225,7 +233,7 @@ public static class MindNotice
         // A kill still waiting for its remark is not pushed aside by a change of clothes.
         if (best != null && seen.Moment is not { Sight: MindSight.Kill })
         {
-            seen.Moment = (MindSight.Gear, BotPrompt.Words(best.GetType().Name), fine, now + MomentMs);
+            seen.Moment = (MindSight.Gear, BotPrompt.Words(best.GetType().Name), fine, now + MomentMs, null);
             seen.Why = null;
         }
     }
@@ -251,7 +259,7 @@ public static class MindNotice
         }
 
         // The fight is hardly over at this moment: the next looks find a bot to speak of it.
-        seen.Moment = (MindSight.Kill, BotCombat.Describe(bc), false, Core.TickCount + MomentMs);
+        seen.Moment = (MindSight.Kill, BotCombat.Describe(bc), false, Core.TickCount + MomentMs, BotNews.KillOf(bc));
         seen.Why = null;
     }
 
