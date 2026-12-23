@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.17.0 (2026-12-23)
+
 - New (`Shardfolk.Mind`): bots work towards something over days: the next level of their trade, the better armour of their level, or a trip to a dungeon harder than their usual ones and back alive. Adventurers and mages now get better from dungeon work no player sees: 20 hours of running for the first level step, 40 for the last. Bots also pay NPCs near home for lessons, with at most a tenth of the gold they can spare a trip and at most half a level in all. Each bot has a lasting limit, so not all become grandmasters. Ask them: "what are you working towards?", "what are you saving for?", "any plans?". Settings `shardfolk.mind.goals` (true; false = as before), `.goalHoursPerLevel` (20), `.lessonGoldPerSkill` (10; 0 = no lessons), `.goalDungeonStretch` (1.25) and `.goalAims`.
 - New command (`Shardfolk.Mind`): `[BotMind <bot> goal` shows a bot's goal, its limit and what it does next, and `[BotMind <bot> goal train|armour|dungeon|none` sets it. Dev: `[BotMindTest learn fast|learn normal`. `[BotWatch` and `[BotStats` show goals, levels and the gold paid for lessons.
 - Add-ons: `IBotAddon.Goal`, `PlanGoal`, `HoldsOffShopping`, `ChooseDungeon`, `OnDungeonRound` and `AnswersGoals`, the knob `CrafterTrainPercent`, the news `GoalReached`, `BotProfile.GetAddonData`/`SetAddonData`, `BotBrain.RunningMs`/`PlanId`, and `BotGrowth`, the one place that raises a bot's skills and stats (see `docs/writing-addons.md`).
