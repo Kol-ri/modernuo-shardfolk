@@ -22,13 +22,14 @@ everything in it. A shard's `CLAUDE.md` may add its own rules on how it runs and
 - Changes to ModernUO's own files ship as `patches/*.patch`, with a section in
   `patches/README.md` saying what each one changes and how to reverse it.
 - Keep the docs in step: new settings go in `docs/settings.md` or the add-on README,
-  commands in `docs/commands.md`, add-ons in `README.md`'s Parts table.
+  commands in `docs/commands.md`, add-ons in `README.md`'s Parts table, `IBotAddon` members,
+  events and core hooks in `docs/writing-addons.md`.
 
 ## Never commit runtime data
 
 Nothing a running shard writes belongs in this repository: `bots.json` and its copies
 (`bots.json.bak`, `bots.json.tmp`, `bots.json.broken-*`), profile snapshots and the
-`modernuo.json` copies the panel makes (`Backups/Shardfolk/`), `spawnpoints.json`, `waypoints.json`, road graphs (`roads-<facet>.bin`), the social memory (`social.json`, `social.db` and their copies), the market history (`market.json` and its copies), world saves, logs and
+`modernuo.json` copies the panel makes (`Backups/Shardfolk/`), `spawnpoints.json`, `waypoints.json`, road graphs (`roads-<facet>.bin`), the social memory (`social.json`, `social.db` and their copies), the market history (`market.json` and its copies), rename lists (`renames-<date>.txt`), world saves, logs and
 `modernuo.json`. They describe one shard's world, and the defaults in code must work without
 them.
 

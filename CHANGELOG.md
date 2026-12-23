@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Docs: the READMEs and `docs/` pages are checked against the v2.16.0 code and brought up to date: what a revived bot wears (`docs/outfits.md`), which creatures give no loot or growth, every dev command, what `[BotStats` and `[BotWatch` show for add-ons, which commands the `[Bots` panel does not have, the `renames-<date>.txt` files, and the patches when upgrading from 1.x.
+
 ## v2.16.0 (2026-12-23)
 
 - New (`Shardfolk.Mind`): bots answer questions about the world: "which dungeon suits me?", "is Despise dangerous?", "who sells boards?", "how much is a katana?", "any news?", "anyone died lately?", "what time is it?", "when is it busy?". One bot answers, from what the server really knows and by the asking player's own strength, never through the LLM; what it does not know it says it does not know, and a dungeon nobody has rated is never called safe. When it names a place, "take me there" leads to it. Setting `shardfolk.mind.questions` (true).

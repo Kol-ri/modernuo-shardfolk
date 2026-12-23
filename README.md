@@ -13,7 +13,7 @@ resurrected, and chat with nearby players, optionally through a local LLM (Kobol
 | `Shardfolk.Parties/` (add-on) | Players invite bots into their party; a bot with combat skill joins as a companion that follows, fights, heals and takes orders. | the core, plus a two-file ModernUO patch |
 | `Shardfolk.Social/` (add-on) | Bots remember the players they meet (talks, trades, parties, fights) and use it in LLM replies and greetings; they make friends and hold grudges, which the other add-ons follow (prices, trades, favours, parties); idle bots chat with each other where players can see them. Memory in `social.json`, or optionally SQLite. | the core (SQLite storage: one package in the shard, see [Storage](Shardfolk.Social/README.md#storage)) |
 | `Shardfolk.Market/` (add-on) | Market prices that follow trades with players, always strictly between NPC buy and sell prices; players buy from and sell to bots with "wts"/"wtb" and a real secure trade; crafter and merchant bots save up for a shop house and keep a player vendor in it. Trade history in `market.json`. | the core |
-| `Shardfolk.Mind/` (add-on) | Lasting personalities: each bot is friendly or grumpy, greedy or generous, brave or cautious, talkative or quiet. Traits shape its canned lines, emotes and LLM prompt, and its choices: when it flees, what it dares hunt, how often it greets, how long it lingers, how freely it spends, and (with Market) what it asks. Bots also do what players ask in plain words: wait, follow, lead the way, go away. | the core |
+| `Shardfolk.Mind/` (add-on) | Lasting personalities: each bot is friendly or grumpy, greedy or generous, brave or cautious, talkative or quiet. Traits shape its canned lines, emotes and LLM prompt, and its choices: when it flees, what it dares hunt, how often it greets, how long it lingers, how freely it spends, and (with Market) what it asks. Bots also do what players ask in plain words (wait, follow, lead the way, go away), answer questions about the world (dungeons, shops, prices, news), and notice players and now and then ask them something. | the core |
 | `Shardfolk.<Name>/` (add-ons) | Optional behaviour that plugs into the core. Each add-on lives in its own folder and is switched on or off with its own setting. | the core |
 
 How add-ons plug into the core: [docs/writing-addons.md](docs/writing-addons.md).
@@ -100,9 +100,9 @@ covers each step in more detail.
 | [Writing add-ons](docs/writing-addons.md) | Rules for an add-on, the `IBotAddon` and `BotEvents` reference, a minimal example |
 | [ModernUO patches](patches/README.md) | The bot death patch, the bot resurrection patch and the party invite patch |
 | [Shardfolk.Parties](Shardfolk.Parties/README.md) | Bot companions in player parties, orders, danger, growth, settings |
-| [Shardfolk.Social](Shardfolk.Social/README.md) | Bot memory of players, bot chatter, storage, settings |
+| [Shardfolk.Social](Shardfolk.Social/README.md) | Bot memory of players, friends and grudges, bot chatter, storage, settings |
 | [Shardfolk.Market](Shardfolk.Market/README.md) | Market prices, wts/wtb trades with bots, bot shops and shop houses, settings, commands |
-| [Shardfolk.Mind](Shardfolk.Mind/README.md) | Bot personalities: traits, what they change, settings, commands |
+| [Shardfolk.Mind](Shardfolk.Mind/README.md) | Bot personalities, requests in plain words, questions about the world, noticing players, settings, commands |
 
 ## Versions and branches
 

@@ -113,7 +113,9 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   own rule, applied as if they were players (ModernUO itself gives these rights only to
   mobiles with the Player flag, which bots lack): the one that did the most damage, and anyone
   close enough behind it. A bot with the right walks over at once, takes the gold and gems,
-  and carries on. It never loots a corpse a real player has looting rights to.
+  and carries on. It never loots a corpse a real player has looting rights to, nor that of a
+  creature that is not wild: a pet (bonded or not), one that was tamed once and released, or a
+  summoned one.
 - **Learning from deaths.** A bot avoids the waypoint it died at (the nearest within
   `dangerRadius`) for `dangerHours`, if another one will do; `dangerDeaths` bot deaths at one
   waypoint within `dangerWindowMinutes` mark it dangerous for every bot for that long (not

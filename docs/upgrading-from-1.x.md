@@ -16,7 +16,8 @@ profiles, waypoints, spawn points and settings.
 - **Commands** are unchanged (`[BotList`, `[BotCreate`, ...).
 - **Code**: the namespace is now `Server.Shardfolk` and the folders are `Shardfolk/` and
   `Shardfolk.Parties/`. Code of your own that uses the module needs `using Server.Shardfolk;`,
-  and the two ModernUO patches change in the same way (the commands below).
+  and the two ModernUO patches change in the same way (the commands below). Later versions add a
+  third patch and extend the bot death patch; see "The patches" below.
 
 To upgrade a shard that has the module as a submodule at
 `Projects/UOContent/Custom/PlayerBots`, with the server stopped and after backing up
@@ -33,8 +34,13 @@ sed -i 's/Server\.PlayerBots/Server.Shardfolk/; s/PlayerBots\.BotManager/Shardfo
 dotnet build Projects/Application/Application.csproj -c Release
 ```
 
-(Or revert the old patches with `git apply -R` before the update and apply the new ones
-after it.) If you copied the module in instead, delete the old folder and copy the new one
+**The patches.** The `sed` line only renames what the old patches put in. It leaves the old bot death
+patch, with which bots do not notice being healed, and no bot resurrection patch (new in 2.12.1),
+without which players cannot resurrect bots. For both, revert the old patches with `git apply -R`
+before the update instead, skip the `sed` line, and apply all three new ones before the build (see
+[ModernUO patches](../patches/README.md)).
+
+If you copied the module in instead, delete the old folder and copy the new one
 to `Projects/UOContent/Custom/Shardfolk`: two copies would both compile and both run.
 Other checkouts of your shard that pull this change keep the old folder (git says
 `unable to rmdir`) after `git submodule update --init`: delete it there too.
@@ -47,6 +53,6 @@ The log then shows `Shardfolk X.Y.Z loaded`, plus the warnings described above.
 
 - Rename the `playerBots.*` keys in `modernuo.json` to `shardfolk.*`, same values (the
   start-up warning lists them).
-- Keep `Distribution/Data/PlayerBots/` until 2.0.0 has run cleanly through several world
+- Keep `Distribution/Data/PlayerBots/` until the new version has run cleanly through several world
   saves (each one writes a snapshot to `Distribution/Backups/Shardfolk/`); then delete it.
   Delete `Distribution/Backups/PlayerBots/` when you no longer need its older snapshots.
