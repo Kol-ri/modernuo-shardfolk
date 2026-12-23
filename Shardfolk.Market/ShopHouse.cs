@@ -40,6 +40,20 @@ internal sealed record ShopHouse(string Name, int DeedPrice, Func<uint, HouseDee
 
     public int Cost => CostAt(MarketConfig.ShopHouseCost);
 
+    /// <summary>The next size up, or null for the biggest.</summary>
+    public ShopHouse Next => Array.IndexOf(Sizes, this) is var i && i + 1 < Sizes.Length ? Sizes[i + 1] : null;
+
+    /// <summary>The size of a standing house, or null if bots buy none like it.</summary>
+    public static ShopHouse Of(BaseHouse house) =>
+        house?.ItemID switch
+        {
+            0x64 or 0x66 or 0x68 or 0x6A or 0x6C or 0x6E or 0xA0 or 0xA2 => Small,
+            0x98                                                         => Sizes[1],
+            0x9E                                                         => Sizes[2],
+            0x76 or 0x78                                                 => Sizes[3],
+            _                                                            => null
+        };
+
     internal int CostAt(int smallCost) => (int)((long)smallCost * DeedPrice / SmallDeedPrice);
 
     /// <summary>

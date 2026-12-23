@@ -97,6 +97,7 @@ internal static class BotsPanelHelp
         "The [BotStats report: last 60 minutes / since start-up.<BR>" +
         "<B>Reset stats</B> [BotStats reset]: clears the counters (asks first).<BR>" +
         "<B>Chat name test</B> [BotChatTest]: only with devCommands.<BR>" +
+        "Living costs are tested with [BotCostTest] (only with devCommands; no button).<BR>" +
         "<B>Find orphans</B>: lists bot bodies with no profile (only when pressed: it scans every facet).<BR>" +
         "<B>Delete orphans</B> (Admin) [BotOrphans delete]: deletes them, except house owners (asks first, with " +
         "the count)." + Common;

@@ -60,6 +60,13 @@ public static class BotConfig
     /// <summary>shardfolk.devCommands: registers test-only GM commands ([GoBot).</summary>
     public static readonly bool DevCommands = Bool("devCommands", false);
 
+    /// <summary>shardfolk.statsHighlight: texts separated by '|'. Staff replies in the normal colour that contain
+    /// one are shown in yellow (BotReply). For testing: empty without devCommands.</summary>
+    public static string[] StatsHighlight { get; internal set; } = HighlightTexts(String("statsHighlight", ""), DevCommands);
+
+    internal static string[] HighlightTexts(string setting, bool devCommands) =>
+        devCommands ? (setting ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+
     // ---- Brain tick ---------------------------------------------------------------
     /// <summary>shardfolk.thinkIntervalMs: how often each bot thinks. Bots are staggered so
     /// they don't all think on the same tick. Higher = cheaper, but jerkier movement.</summary>
@@ -468,6 +475,14 @@ public static class BotConfig
     /// <summary>shardfolk.goldPayoutPercent: scales ALL gold bots receive from NPC sales and
     /// adventurer loot. 100 = normal. The main lever against bots inflating the economy.</summary>
     public static readonly int GoldPayoutPercent = Int("goldPayoutPercent", 100);
+
+    /// <summary>shardfolk.livingCostPercent (0-25, decimals allowed): for each hour it runs, a bot pays this
+    /// much of its gold above livingCostFree, from its bank (BotLivingCosts). 0 = off.</summary>
+    public static double LivingCostPercent { get; internal set; } = Math.Clamp(Double("livingCostPercent", 0), 0, 25);
+
+    /// <summary>shardfolk.livingCostFree: the gold (pack and bank) no living costs are asked for. Keep it above
+    /// what bots save for: a shop house, its first wages and their reserve.</summary>
+    public static int LivingCostFree { get; internal set; } = Math.Max(0, Int("livingCostFree", 12000));
 
     /// <summary>shardfolk.workCycleSeconds: one mining swing / craft / hunt "round".</summary>
     public static readonly int WorkCycleSeconds = Int("workCycleSeconds", 12);

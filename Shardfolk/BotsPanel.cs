@@ -1163,29 +1163,60 @@ public sealed class BotsPanel : DynamicGump
         }
     }
 
-    private void BuildStats(ref DynamicGumpBuilder b, bool admin)
+    /// <summary>
+    /// The report for the STATS box. Lines with one of the texts of shardfolk.statsHighlight are yellow, and come
+    /// first once more under "To check:".
+    /// </summary>
+    internal static string StatsHtml(List<string> lines)
     {
         using var sb = ValueStringBuilder.Create(2048);
+        var any = false;
 
-        foreach (var line in BotStats.ReportLines())
+        foreach (var line in lines)
         {
-            // '<' and '>' would start HTML tags.
-            foreach (var c in line)
+            if (!BotReply.IsHighlighted(line))
             {
-                sb.Append(
-                    c switch
-                    {
-                        '<' => '(',
-                        '>' => ')',
-                        _   => c
-                    }
-                );
+                continue;
             }
 
+            if (!any)
+            {
+                sb.Append("To check:<BR>");
+                any = true;
+            }
+
+            sb.Append(HighlightHtml(line));
+        }
+
+        if (any)
+        {
             sb.Append("<BR>");
         }
 
-        b.AddHtml(X0, 150, ContentWidth, 200, sb.AsSpan(), "#FFFFFF", scrollbar: true);
+        foreach (var line in lines)
+        {
+            if (any && BotReply.IsHighlighted(line))
+            {
+                sb.Append(HighlightHtml(line));
+            }
+            else
+            {
+                sb.Append(PlainHtml(line));
+                sb.Append("<BR>");
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static string HighlightHtml(string line) => $"<BASEFONT COLOR=#FFFF00>{PlainHtml(line)}<BASEFONT COLOR=#FFFFFF><BR>";
+
+    // '<' and '>' would start HTML tags.
+    private static string PlainHtml(string line) => line.Replace('<', '(').Replace('>', ')');
+
+    private void BuildStats(ref DynamicGumpBuilder b, bool admin)
+    {
+        b.AddHtml(X0, 150, ContentWidth, 200, StatsHtml(BotStats.ReportLines()), "#FFFFFF", scrollbar: true);
         Button(ref b, X0, 358, StatsReset, "Reset stats");
 
         if (BotConfig.DevCommands)

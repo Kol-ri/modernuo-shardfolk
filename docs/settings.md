@@ -25,13 +25,14 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `autoPopulateTarget` | `0` | At start-up, create bots until this many exist (never above `maxBots`). Only tops up. 0 = off. Not used while `autoPopulateFacets` is set. |
 | `autoPopulateFacets` | *(empty)* | A bot target per facet, e.g. `Felucca=1000,Trammel=1000,Malas=400,Tokuno=300,TerMur=300,Ilshenar=300`. At start-up each facet is topped up to its target (by the bots whose home is there, dormant ones included; never above `maxBots` or `maxActive`), and each bot `[BotPopulate` makes (without `here`) goes to the facet furthest below its target. A facet must be in `facets` and have spawn points; others are skipped with a warning. Empty = `autoPopulateTarget`, with bots spread over all spawn points. |
 | `maxActive` | `0` | At start-up only this many bots get a brain (logged-out bots count); the rest are dormant: hidden, blessed (nothing can kill them) and idle. When an active bot is deleted and fewer than this many are left, a dormant one wakes within 2 seconds, in `bots.json` order. Raising the cap wakes more at the next restart. Bots made with `[BotCreate` or `[BotPopulate` are active until the next restart even over the cap. For a test shard. 0 = no cap. |
-| `devCommands` | `false` | Registers test-only commands (`[GoBot`, `[BotChatTest`, `[BotLootTest`, `[BotDeleteBody`, and `[BotMindTest` with `Shardfolk.Mind`) and allows `[BotMarket shop` and `[BotMarket tend` (`Shardfolk.Market`). |
+| `devCommands` | `false` | Registers test-only commands (`[GoBot`, `[BotChatTest`, `[BotLootTest`, `[BotCostTest`, `[BotDeleteBody`, and `[BotMindTest` with `Shardfolk.Mind`) and allows `[BotMarket shop`, `[BotMarket tend` and `[BotMarket upgrade` (`Shardfolk.Market`). |
 | `facets` | `Felucca,Trammel` | Comma-separated facets bots live on. "Both" spawn points and waypoints apply to Felucca and Trammel only, if listed here. The first one is also the fallback facet wherever a bot, spawn point or profile has none of its own. |
 | `removeOrphans` | `false` | At start-up, delete orphan bot bodies (bodies with no profile, see [Data files](data-files.md)) instead of only logging them. Orphans that own a house are kept. |
 | `profileBackups` | `20` | Profile snapshots kept in `Backups/Shardfolk`, one written with every world save (see [Keeping bots.json safe](data-files.md#keeping-botsjson-safe)). 0 = off. |
 | `pauseWhenEmpty` | `true` | Bots freeze while no player is online. |
 | `resumeSpreadSeconds` | `10` | At start-up, and when the first player logs in to an empty shard, each bot waits a random 0 to this many seconds before it walks or plans again, so they don't all plan on the same tick. A bot a player can see resumes at once. 0 = no spread. |
 | `statsLogMinutes` | `0` | Logs a one-line `[BotStats` summary every this many minutes. 0 = off. |
+| `statsHighlight` | *(empty)* | For a test shard, ignored unless `devCommands` is on: texts separated by `\|`, e.g. `Living costs\|shop fee`. Staff replies (`[BotStats`, `[BotWatch`, `[BotMarket shops` and the others) that contain one, in any case, are shown in yellow; lines with a colour of their own keep it. The `[Bots` panel's STATS box shows them in yellow too, and first once more under "To check:". |
 | `thinkIntervalMs` | `400` | How often each bot thinks. |
 | `idleThinkMultiplier` | `10` | With no player within `playerNearbyRange`, think this many times less often. 0 = off. |
 | `playerNearbyRange` | `40` | Tiles. A player this near makes bots think at full rate (see `idleThinkMultiplier`). |
@@ -59,6 +60,8 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | Key | Default | Meaning |
 |---|---|---|
 | `goldPayoutPercent` | `100` | Scales all gold bots earn. The main lever against inflation. |
+| `livingCostPercent` | `0` | For each hour a bot runs, it pays this much (0-25 %, decimals allowed) of its gold above `livingCostFree`, from its bank. The gold disappears. 0 = off. See [Living costs](jobs.md#living-costs). |
+| `livingCostFree` | `12000` | The gold, pack and bank together, that no living costs are asked for. Keep it above `shardfolk.market.shopHouseCost` (10,000) plus the 180 gp and the reserve a first shop also needs, or crafters that wait for their turn to save lose what they earned towards it. |
 | `adventurerGoldMin` / `adventurerGoldMax` | `10` / `60` | Gold per hunting round, before `goldPayoutPercent`. |
 | `ingotsToSell` | `30` | A miner sells once it holds this many. |
 | `shopRange` | `2` | How close a bot must be to a player vendor to buy. |

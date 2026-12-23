@@ -17,6 +17,7 @@ using System;
 using System.Collections.Generic;
 using Server.Commands;
 using Server.Logging;
+using Server.Mobiles;
 
 namespace Server.Shardfolk;
 
@@ -83,6 +84,8 @@ public enum BotStat
     GoldReviveFees,
     GoldDeeds,
     GoldLessons,
+    GoldLivingCosts,
+    GoldShopFees,
 
     PackFullUnload,
     PackFullSmelt,
@@ -583,8 +586,9 @@ public static class BotStats
         );
         AddFightLines(lines);
         lines.Add(
-            $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)} (outfit pieces {Pair(BotStat.GoldOutfits)}), player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}{(BotAddons.GoalsAnswered || SinceStart(BotStat.GoldLessons) > 0 ? $", lessons {Pair(BotStat.GoldLessons)}" : "")}"
+            $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)} (outfit pieces {Pair(BotStat.GoldOutfits)}), player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}{(BotAddons.GoalsAnswered || SinceStart(BotStat.GoldLessons) > 0 ? $", lessons {Pair(BotStat.GoldLessons)}" : "")}{(BotConfig.LivingCostPercent > 0 || SinceStart(BotStat.GoldLivingCosts) > 0 ? $", living costs {Pair(BotStat.GoldLivingCosts)}" : "")}{(SinceStart(BotStat.GoldShopFees) > 0 ? $", shop fees {Pair(BotStat.GoldShopFees)}" : "")}"
         );
+        lines.Add(GoldHeldLine());
         lines.Add(
             $"Pack full: smelting {Pair(BotStat.PackFullSmelt)}, sell trips {Pair(BotStat.PackFullUnload)}, bank trips {Pair(BotStat.PackFullBankTrip)}, no trip possible {Pair(BotStat.PackFullIdle)}; items deposited at a bank {Pair(BotStat.ItemsDepositedAtBank)}, banked from afar (pack refused) {Pair(BotStat.ItemsBankedFromAfar)}, deleted (bank full too) {Pair(BotStat.ItemsDeleted)}; no forge in range {Pair(BotStat.NoForgeInRange)}"
         );
@@ -638,6 +642,49 @@ public static class BotStats
         return lines;
     }
 
+    /// <summary>The gold every bot holds (pack and bank, logged-out and dormant ones too). Counted only for a report.</summary>
+    internal static string GoldHeldLine()
+    {
+        var jobs = new SortedDictionary<string, List<long>>(StringComparer.OrdinalIgnoreCase);
+        long total = 0;
+
+        foreach (var profile in BotManager.AllBotProfiles)
+        {
+            if (World.FindMobile((Serial)profile.Serial) is not PlayerMobile { Deleted: false } bot)
+            {
+                continue;
+            }
+
+            var gold = (long)BotEconomy.PackGold(bot) + Banker.GetBalance(bot);
+            var job = profile.Job ?? "no job";
+            total += gold;
+
+            if (!jobs.TryGetValue(job, out var held))
+            {
+                jobs[job] = held = [];
+            }
+
+            held.Add(gold);
+        }
+
+        var parts = new List<string>(jobs.Count);
+
+        foreach (var (job, held) in jobs)
+        {
+            long sum = 0;
+
+            foreach (var gold in held)
+            {
+                sum += gold;
+            }
+
+            held.Sort();
+            parts.Add($"{job} {sum / held.Count}/{held[held.Count / 2]}");
+        }
+
+        return $"Gold held by bots: {total}; average/median per job: {(parts.Count > 0 ? string.Join(", ", parts) : "none")}";
+    }
+
     /// <summary>Fights, hunts, loot and danger: short lines, so a client shows each whole.</summary>
     private static void AddFightLines(List<string> lines)
     {
@@ -671,7 +718,7 @@ public static class BotStats
             LastHour(BotStat.LlmOk), LastHour(BotStat.LlmTimeout), LastHour(BotStat.Death),
             LastHour(BotStat.GoldLoot) + LastHour(BotStat.GoldNpcSales),
             LastHour(BotStat.GoldNpcBuys) + LastHour(BotStat.GoldPlayerVendors) + LastHour(BotStat.GoldReviveFees) + LastHour(BotStat.GoldDeeds) +
-            LastHour(BotStat.GoldLessons),
+            LastHour(BotStat.GoldLessons) + LastHour(BotStat.GoldLivingCosts) + LastHour(BotStat.GoldShopFees),
             LastHour(BotStat.ItemsBankedFromAfar), LastHour(BotStat.ItemsDeleted),
             calls, totalUs / 1000.0, worstSecondUs / 1000.0, worstCallUs / 1000.0,
             saves.Length > 0 ? saves[0].LoopMs : 0, saves.Length > 0 ? saves[0].WriterMs : 0, Stacked, StackedWatched,
@@ -774,6 +821,11 @@ public static class BotStats
         if (brain.DungeonNote is { } dungeon)
         {
             BotReply.Send(m, $"Last dungeon: {dungeon}");
+        }
+
+        if (BotLivingCosts.WatchLine(brain) is { } costs)
+        {
+            BotReply.Send(m, costs);
         }
 
         var lines = new List<string>();

@@ -55,6 +55,16 @@ public static class MarketConfig
         (ServerConfiguration.GetSetting(ShardfolkSettings.Key("market.shopHouseFacets"), "") ?? "")
         .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+    /// <summary>shardfolk.market.shopFeePercent (0-50): this much of what a bot's own shop sold disappears from its
+    /// takings when the bot tends it. Buyers pay the same. 0 = off.</summary>
+    public static int ShopFeePercent { get; internal set; } = Math.Clamp(Int("shopFeePercent", 0), 0, 50);
+
+    /// <summary>shardfolk.market.shopUpgrades: bots with a shop save up and move it to a bigger house.</summary>
+    public static bool ShopUpgrades { get; internal set; } = Bool("shopUpgrades", true);
+
+    /// <summary>shardfolk.market.shopUpgradeDays: real days a shop house stands before its bot saves for a bigger one.</summary>
+    public static int ShopUpgradeDays { get; internal set; } = Math.Clamp(Int("shopUpgradeDays", 7), 0, 3650);
+
     /// <summary>
     /// shardfolk.market.llmWaitSeconds: with the LLM on, how long a bot waits for it to phrase an
     /// offer, thanks or refusal before saying the plain line (0 = always the plain line). With every

@@ -200,6 +200,10 @@ and tends it:
   bank, the goods to its pack, else its bank box. A new shop needs 180 gp in the bot's bank
   (3 days of the smallest charge), so a bot that could not pay does not reopen at once.
 - **Takings**: everything above the wages goes to the bot's bank.
+- **Shop fee** (`shopFeePercent`, off by default): that share of what was sold since the last visit
+  disappears from the takings first, never from the wages. Prices stay the same, so buyers pay
+  nothing extra. Sales are known from the bot's last visit, so what sold before a restart, and has
+  not been collected, is free. Trades from hand to hand have no fee.
 - **Stock**: at most 12 listings, only its own goods (made by it, or bought, for a merchant,
   no more of a stacking type than it bought), priced at the bots' asking price for that lot
   and repriced each visit. A listing that can no longer be priced goes back to the bot.
@@ -256,6 +260,29 @@ one an hour per facet when a bot finds no plot (`no plot for a shop house within
 `[BotMarket shops` shows the slots used, houses with no shop yet and who is saving; `[BotWatch`
 shows one bot's progress.
 
+### Moving to a bigger house
+
+With `shopUpgrades` on, a crafter or merchant whose shop works, and whose house has stood
+`shopUpgradeDays`, saves for the next size in the table above:
+
+- **Price**: the difference between the two sizes, e.g. 10,205 gp from a small house to a small tower
+  at the default. It goes for a plot once it has that plus its gold reserve. Nothing is paid back
+  for the old house.
+- **Who saves**: at most 2 per facet, first come, first served, and only bots with goods to sell and
+  no other goal (`Shardfolk.Mind`) at the time. They take no place from bots that save for their
+  first shop. The two hours without gain and the 6 hours of rest are as above.
+- **The move**: at the plot the bot builds the new house, finds a spot for its vendor, pays, and
+  moves the vendor with its stock, prices and gold. Then the old house comes down. If anything
+  fails, the bot keeps its old house, its shop and its gold. With no plot it stays where it is.
+- **What stops it**: a player in sight of the old house or a player's character or pet in it, and
+  anything in it that the end of the house would destroy or that may be somebody else's:
+  locked-down or secured things, add-ons, a rental contract, a barkeeper, another vendor, goods in
+  its moving crate the bot has no room for, things on its floor. The bot looks again every 10
+  minutes and rests after 2 hours of that.
+
+`[BotMarket shops` shows for each shop owner the next size, what it costs, and what the bot waits
+for.
+
 ## Settings (`shardfolk.market.*`)
 
 | Key | Default | Meaning |
@@ -270,6 +297,9 @@ shows one bot's progress.
 | `shopsPerFacet` | `20` | The most bot shops on one facet, shop houses with no shop yet included. |
 | `shopHouseCost` | `10000` | What a crafter or merchant pays for a small shop house (0-1,000,000); bigger ones cost 2 to 4.4 times this (see [How a bot gets its shop house](#how-a-bot-gets-its-shop-house)). Builders pay `shardfolk.houseDeedCost`. |
 | `shopHouseFacets` | (empty) | Facets bots buy shop houses on, comma-separated, e.g. `"Trammel,Malas"`. Empty = every facet bots live on; `none` = nowhere. A name that is not a facet is logged at start-up and ignored. Existing houses and shops are not affected. |
+| `shopUpgrades` | `true` | Bots with a shop save up and move it to the next bigger house (see [Moving to a bigger house](#moving-to-a-bigger-house)). |
+| `shopUpgradeDays` | `7` | Real days a shop house stands before its bot saves for a bigger one. |
+| `shopFeePercent` | `0` | This much (0-50 %) of what a bot's own shop sold disappears from its takings. 0 = off. |
 | `llmWaitSeconds` | `4` | With the LLM on, how long a bot waits for it to phrase an offer, thanks or refusal before saying the plain line (0-20; 0 = always the plain line). All LLM slots busy: the plain line at once. |
 | `holdGoodsMinutes` | `8` | Goods a bot has offered to a player (a wtb offer, a price answer) or named in an answer to "what's for sale" stay in its backpack this long, renewed by each new offer: its NPC sell trips and its shop leave them alone (0-60; 0 = off). `[BotWatch` shows what it keeps. |
 | `log` | `false` | Log every market line a bot says with its source (`llm`, or `canned` and why) and the LLM's text when not used. `[BotMarket log on\|off` switches it until restart. |
@@ -284,9 +314,10 @@ Out-of-range values are clamped. All are read at start-up.
 | `[BotMarket <item> [amount]` | GameMaster | Any traded item type, with or without trades: what NPC shops pay and charge, the market reference and the last 7 days' trades (or "no trades"), then what bots pay and ask for a lot of that amount, the lowest ask a generous bot makes (with `Shardfolk.Mind`), and what NPCs would pay for the lot (or why it is not traded). |
 | `[BotMarket test <bot name>` | GameMaster | A sample offer from that bot (something it needs, else its own goods): the canned line, the LLM's line with how long it took (no time limit here), and which a real offer would use and why. Nothing is offered. |
 | `[BotMarket log [on\|off]` | GameMaster | Shows, or switches until restart, the market line log (`shardfolk.market.log`). |
-| `[BotMarket shops` | GameMaster | Every bot shop: its owner and trade, the names on its sign and vendor (a player can ask the way by any of these), what kind of house it is in, where its vendor is, listings, the gold on the vendor and its daily charge, and the bot's bank. Then the shop houses per facet, those with no shop in them yet, and each bot saving for one with its gold so far. |
+| `[BotMarket shops` | GameMaster | Every bot shop: its owner and trade, the names on its sign and vendor (a player can ask the way by any of these), what kind of house it is in, where its vendor is, listings, the gold on the vendor and its daily charge, and the bot's bank. Then the shop houses per facet, those with no shop in them yet, each bot saving for one with its gold so far, and the shop owners that could have a bigger house, with what they wait for. |
 | `[BotMarket shop <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: gives a crafter bot a shop now. Its kind of 7x7 house on the first spot near its home the normal placement rules allow (if it has none), a few goods of its own craft (if it has none), enough bank gold for the 180 gp a new shop needs, then it is moved into its house and tends at once. |
 | `[BotMarket tend <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: moves the bot into its house and tends its shop now (wages, takings, stock), and shows what it did. |
 | `[BotMarket tend <bot name> payday` | GameMaster, `shardfolk.devCommands` | Testing: one pay day of the bot's vendor, now, through ModernUO's own pay code; run it again for the next day. It shows the outcome: paid (and what the vendor still holds), or quit unpaid, with what came back to the bot from the moving crate and whether anything new lies on the floor. |
+| `[BotMarket upgrade <bot name>` | GameMaster, `shardfolk.devCommands` | Testing: a bot with a shop saves for the next size of house from now on, whatever `shopUpgradeDays` and its other goals say. Everything else applies, and it needs the gold. Says why if it cannot. |
 
-`[BotStats` gets a Market line: trades and gold since start-up, cancelled and open trades, bot shops, shop houses bought since start-up and bots saving for one.
+`[BotStats` gets a Market line: trades and gold since start-up, cancelled and open trades, bot shops, shop houses bought since start-up, bots saving for one, shops moved to a bigger house, and bots saving for that with the price.

@@ -31,7 +31,7 @@ public static class MarketShops
     private const int MaxListings = 12;
 
     // Wages kept on the vendor, in days of its current charge.
-    private const int WageDays = 3;
+    internal const int WageDays = 3;
 
     // Bank gold a bot needs to open a shop: 3 days of the smallest vendor charge (60 gp a day).
     internal const int NewShopBankGold = 180;
@@ -124,17 +124,43 @@ public static class MarketShops
         }
     }
 
+    // With two houses (there should never be) the one its vendor is in, or it would open a second shop.
     private static BaseHouse HouseOf(PlayerMobile bot)
     {
+        BaseHouse first = null;
+
         foreach (var house in BaseHouse.GetHouses(bot))
         {
             if (house is { Deleted: false } && house.Map == bot.Map && house.IsOwner(bot))
             {
-                return house;
+                if (FindShop(bot, house) != null)
+                {
+                    return house;
+                }
+
+                first ??= house;
             }
         }
 
-        return null;
+        return first;
+    }
+
+    /// <summary>The bot's house with its own vendor at work in it, wherever the bot is.</summary>
+    internal static bool TryGetShop(PlayerMobile bot, out BaseHouse house, out PlayerVendor vendor)
+    {
+        foreach (var h in BaseHouse.GetHouses(bot))
+        {
+            if (h.Map != null && h.Map != Map.Internal && FindShop(bot, h) is { } v && v.Map == h.Map)
+            {
+                house = h;
+                vendor = v;
+                return true;
+            }
+        }
+
+        house = null;
+        vendor = null;
+        return false;
     }
 
     private static PlayerVendor FindShop(PlayerMobile bot, BaseHouse house)
@@ -200,12 +226,12 @@ public static class MarketShops
         MarketPrices.Dirty = true;
 
         var (sold, soldGold) = NoteSales(bot, vendor);
-        var (paid, banked) = PayAndCollect(bot, vendor);
+        var (paid, banked, fee) = PayAndCollect(bot, vendor, soldGold);
         var listed = Restock(brain, bot, vendor);
         Remember(vendor);
 
         var report =
-            $"{sold} listing(s) sold since the last visit ({soldGold} gp), paid {paid} gp wages, banked {banked} gp takings, " +
+            $"{sold} listing(s) sold since the last visit ({soldGold} gp), paid {paid} gp wages, banked {banked} gp takings{(fee > 0 ? $" after a shop fee of {fee} gp" : "")}, " +
             $"{listed} listed; the vendor holds {vendor.HoldGold} gp and charges {Charge(vendor)} gp a day";
 
         logger.Information("Shardfolk.Market: {Bot} tended its shop at {Spot} on {Map}: {Report}", bot.Name, vendor.Location, vendor.Map, report);
@@ -243,7 +269,7 @@ public static class MarketShops
         return vendor;
     }
 
-    private static bool TryFindSpot(BaseHouse house, out Point3D spot)
+    internal static bool TryFindSpot(BaseHouse house, out Point3D spot)
     {
         var map = house.Map;
         var center = house.Location;
@@ -304,8 +330,12 @@ public static class MarketShops
         return (sold, gold);
     }
 
-    // Wages paid into the vendor, and takings banked.
-    private static (long Paid, long Banked) PayAndCollect(PlayerMobile bot, PlayerVendor vendor)
+    /// <summary>The shop fee on <paramref name="sold"/> gold of sales: never more than the takings there are.</summary>
+    internal static int ShopFee(long sold, int takings, int percent) =>
+        (int)Math.Clamp(sold * percent / 100, 0, Math.Max(0, takings));
+
+    // Wages paid into the vendor, takings banked, and the shop fee taken out of them.
+    private static (long Paid, long Banked, long Fee) PayAndCollect(PlayerMobile bot, PlayerVendor vendor, long sold)
     {
         var newSystem = BaseHouse.NewVendorSystem;
         var wages = (long)(newSystem ? vendor.ChargePerRealWorldDay : vendor.ChargePerDay) * WageDays;
@@ -326,22 +356,32 @@ public static class MarketShops
                     vendor.BankAccount += need;
                 }
 
-                return (need, 0);
+                return (need, 0, 0);
             }
 
-            return (0, 0);
+            return (0, 0, 0);
         }
 
         // Takings: everything on the vendor above the wages it keeps.
         var takings = (int)Math.Min(newSystem ? vendor.HoldGold - wages : vendor.HoldGold, int.MaxValue);
 
+        // Taken before the rest is banked: at the next visit these sales are no longer known.
+        var fee = ShopFee(sold, takings, MarketConfig.ShopFeePercent);
+
+        if (fee > 0)
+        {
+            vendor.HoldGold -= fee;
+            takings -= fee;
+            BotStats.Add(BotStat.GoldShopFees, fee);
+        }
+
         if (takings > 0 && Banker.Deposit(bot, takings))
         {
             vendor.HoldGold -= takings;
-            return (0, takings);
+            return (0, takings, fee);
         }
 
-        return (0, 0);
+        return (0, 0, fee);
     }
 
     // Reprices and restocks; returns how many listings the vendor has.
@@ -524,7 +564,7 @@ public static class MarketShops
         return true;
     }
 
-    private static int CountListings(PlayerVendor vendor)
+    internal static int CountListings(PlayerVendor vendor)
     {
         var listings = 0;
 

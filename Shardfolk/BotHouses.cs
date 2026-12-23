@@ -47,7 +47,17 @@ public static class BotHouses
 
             EmptyTradeBoxes(bot);
 
-            foreach (var house in BaseHouse.GetHouses(bot))
+            var houses = BaseHouse.GetHouses(bot);
+
+            if (houses.Count > 1)
+            {
+                logger.Warning(
+                    "Shardfolk: {Bot} owns {Count} houses, the first at {First} and the second at {Second}; all are kept",
+                    bot.Name, houses.Count, $"{houses[0].Location} on {houses[0].Map}", $"{houses[1].Location} on {houses[1].Map}"
+                );
+            }
+
+            foreach (var house in houses)
             {
                 if (house.Deleted)
                 {
