@@ -553,6 +553,80 @@ public static class BotDungeons
         return true;
     }
 
+    /// <summary>
+    /// The mildest rated dungeon in the bot's work range that is harder than any it goes to by itself, and rated
+    /// below <paramref name="limit"/> for it. One it cannot walk to, or avoids since a death, is left out. Null if
+    /// there is none. A pass over the waypoints: ask when it chooses a goal, not at every plan.
+    /// </summary>
+    internal static Rating FindHarder(BotBrain brain, PlayerMobile bot, double limit)
+    {
+        var map = bot.Map;
+
+        if (map == null || map == Map.Internal)
+        {
+            return null;
+        }
+
+        var avoid = BotDanger.AvoidFor(brain, map);
+        var usual = UsualThreat(brain, bot, map);
+        var power = BotCombat.Power(bot, BotCombat.CastSkill);
+        Rating best = null;
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (!wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map) ||
+                BotEconomy.Distance(brain.Home, wp.Location) > BotConfig.MaxWorkDistance || brain.IsGoalBlocked(map, wp.Location) ||
+                avoid?.Invoke(wp.Location) == true)
+            {
+                continue;
+            }
+
+            var rating = Get(map, wp.Location, wp.Label);
+
+            if (rating.Threat > usual && rating.Threat / power < limit && (best == null || rating.Threat < best.Threat))
+            {
+                best = rating;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>Is there (still) a Dungeon waypoint at this spot?</summary>
+    internal static bool IsEntrance(Map map, Point3D p)
+    {
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (wp.Location == p && wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The threat of the hardest dungeon BotJobs.PlanAdventurer would choose for this bot: among those that fit it, else
+    // an unrated one (0: nothing is known of it), else the least dangerous.
+    private static double UsualThreat(BotBrain brain, PlayerMobile bot, Map map)
+    {
+        Predicate<Point3D> blocked = p => brain.IsGoalBlocked(map, p);
+        var hardest = 0.0;
+        var fits = BotWaypoints.Picks("Dungeon", map, brain.Home, blocked, NoFitFor(bot, map));
+
+        foreach (var p in fits)
+        {
+            hardest = Math.Max(hardest, Get(map, p).Threat);
+        }
+
+        if (fits.Count > 0 || BotWaypoints.Picks("Dungeon", map, brain.Home, blocked, IsRated(map)).Count > 0)
+        {
+            return hardest;
+        }
+
+        return TryLeastDangerous(brain, bot, out var least, out _) && SiteNear(map, least) is { } site ? site.Threat : 0;
+    }
+
     /// <summary>A [BotWatch line: the bot's power against <paramref name="site"/>'s typical spawn.</summary>
     internal static string Describe(PlayerMobile bot, Rating site)
     {

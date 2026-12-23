@@ -8,7 +8,8 @@
 //  lingers, how freely it spends; Market reads Greed through the core for its prices).
 //  It also turns what players ask for in plain words into deeds (MindRequests), answers their
 //  questions about the world (MindQuestions), and lets bots remark on the players near them
-//  (MindNotice) and ask them something (MindAsk).
+//  (MindNotice) and ask them something (MindAsk). And it gives bots something to work towards
+//  over days (MindGoals): the next level of their trade, better armour, a harder dungeon.
 //  Registers only with shardfolk.mind.enabled; with shardfolk.mind.personality off it stays
 //  registered but provides no traits, so every bot acts exactly as without it.
 // =====================================================================================
@@ -78,6 +79,7 @@ public sealed class BotMind : IBotAddon
     {
         MindNotice.Start();
         EventSink.Logout += BotKnowledge.ForgetPlace;
+        BotEvents.Died += MindGoals.OnDied;
 
         if (!MindConfig.Personality)
         {
@@ -138,15 +140,36 @@ public sealed class BotMind : IBotAddon
     }
 
     public double Tune(BotBrain brain, BotKnob knob, double value) =>
-        MindConfig.Personality
-            ? MindTune.Apply(BotTraits.Of(brain.Profile), knob, value, MindConfig.TraitSpread, MindConfig.NerveFleeRange)
-            : value;
+        MindGoals.Tune(
+            brain, knob,
+            MindConfig.Personality
+                ? MindTune.Apply(BotTraits.Of(brain.Profile), knob, value, MindConfig.TraitSpread, MindConfig.NerveFleeRange)
+                : value
+        );
+
+    public BotGoal? Goal(BotBrain brain) => MindGoals.GoalOf(brain);
+
+    public bool PlanGoal(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan) => MindGoals.Plan(brain, bot, plan);
+
+    public bool HoldsOffShopping(BotBrain brain) => MindGoals.HoldsOffShopping(brain);
+
+    public Point3D? ChooseDungeon(BotBrain brain, PlayerMobile bot) => MindGoals.ChooseDungeon(brain, bot);
+
+    public void OnDungeonRound(BotBrain brain, PlayerMobile bot, bool watched) => MindGoals.OnRound(brain, bot, watched);
+
+    public bool AnswersGoals => MindConfig.Goals && MindConfig.Questions;
+
+    public void OnBrainStopped(BotBrain brain) => MindGoals.OnBrainStopped(brain);
 
     public string CannedLine(BotBrain brain, BotLineKind kind) =>
         MindConfig.Personality ? MindTone.Line(BotTraits.Of(brain.Profile), kind) : null;
 
-    public string PromptStable(BotBrain brain) =>
-        MindConfig.Personality ? MindTone.PromptLine(BotTraits.Of(brain.Profile)) : null;
+    public string PromptStable(BotBrain brain)
+    {
+        var manner = MindConfig.Personality ? MindTone.PromptLine(BotTraits.Of(brain.Profile)) : null;
+        var goal = MindGoals.PromptLine(brain);
+        return manner == null || goal == null ? manner ?? goal : $"{manner} {goal}";
+    }
 
     public void WatchLines(BotBrain brain, List<string> lines)
     {
@@ -154,10 +177,20 @@ public sealed class BotMind : IBotAddon
         {
             lines.Add(MindCommands.TraitsLine(brain.Profile));
         }
+
+        if (MindConfig.Goals)
+        {
+            lines.Add(MindGoals.WatchLine(brain));
+        }
     }
 
     public void AddStatsLines(List<string> lines)
     {
+        if (MindConfig.Goals)
+        {
+            MindGoals.AddStatsLines(lines);
+        }
+
         if (MindConfig.Questions)
         {
             lines.Add(MindQuestions.StatsLine());

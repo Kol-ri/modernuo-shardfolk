@@ -758,6 +758,7 @@ public static class BotOutfits
         if (brain != null)
         {
             brain.OutfitRetryAt = Core.TickCount;
+            brain.OutfitNoShop = false;
         }
 
         var change = levelUp ? $"reached {BotOutfitBuilder.LevelName(level)}" :
@@ -1072,8 +1073,11 @@ public static class BotOutfits
             BotStats.Add(BotStat.OutfitNoVendor);
             brain.OutfitRetryAt = Core.TickCount + UpgradeRetryMs;
             brain.OutfitWaitReason = $"no shop within {BotConfig.MaxWorkDistance} tiles of home sells any wanted piece";
+            brain.OutfitNoShop = true;
             return false;
         }
+
+        brain.OutfitNoShop = false;
 
         if (!CanPay(bot, p, choice.Price))
         {

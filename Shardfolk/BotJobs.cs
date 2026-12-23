@@ -1110,7 +1110,24 @@ public static class BotJobs
         // 2. Go "hunting" at a dungeon waypoint whose rated spawn the bot can take (BotDungeons);
         // else one with no hostile spawn found (not rated: unknown, not safe); else the least
         // dangerous rated one.
-        var found = FindWaypoint(brain, bot, "Dungeon", BotDungeons.NoFitFor(bot, bot.Map), out var dungeon, out var allBlocked);
+        // A goal of an add-on's may send it to another one, for this trip only.
+        Point3D dungeon;
+        bool found;
+        var allBlocked = false;
+
+        if (BotAddons.ChooseDungeon(brain, bot) is { } goal)
+        {
+            found = true;
+
+            if (BotConfig.SpotSpread || !BotPopulator.TryFindSpot(bot.Map, goal.X, goal.Y, goal.Z, 2, out dungeon))
+            {
+                dungeon = goal;
+            }
+        }
+        else
+        {
+            found = FindWaypoint(brain, bot, "Dungeon", BotDungeons.NoFitFor(bot, bot.Map), out dungeon, out allBlocked);
+        }
 
         if (!found)
         {
@@ -1233,6 +1250,8 @@ public static class BotJobs
                     {
                         HuntReason(b, scan, couldHunt);
                     }
+
+                    BotAddons.DungeonRound(BotManager.GetBrain(b), b, scanned);
 
                     if (couldHunt)
                     {
@@ -1460,6 +1479,22 @@ public static class BotJobs
         {
             PlanSocialite(brain, bot, plan);
         }
+    }
+
+    /// <summary>A builder with no house yet works towards one of its own (<see cref="PlanHouse"/>); null for any other bot.</summary>
+    internal static BotGoal? HouseGoal(BotBrain brain)
+    {
+        if (!string.Equals(brain.Profile.Job, "builder", StringComparison.OrdinalIgnoreCase) || brain.Body is not { Deleted: false } bot ||
+            Multis.BaseHouse.HasHouse(bot))
+        {
+            return null;
+        }
+
+        var progress = bot.Backpack?.FindItemByType<HouseDeed>() != null
+            ? "a house, has the deed and looks for a plot"
+            : $"a house, {(long)BotEconomy.PackGold(bot) + Banker.GetBalance(bot)} of {BotConfig.HouseDeedCost} gp for the deed";
+
+        return new BotGoal(BotGoalKind.House, "a house of my own", progress);
     }
 
     /// <summary>A builder's next step to a house of its own. False (nothing planned): it has one, or cannot get on with it now.</summary>
@@ -1717,17 +1752,18 @@ public static class BotJobs
     // =================================================================================
 
     /// <summary>
-    /// An outfit upgrade the bot can pay for comes first (BotOutfits.PlanUpgrade); otherwise, if a
-    /// shopping trip is due and the bot has money, plan one. Returns true if it planned either.
+    /// An outfit upgrade the bot can pay for comes first (BotOutfits.PlanUpgrade), then an add-on's plan
+    /// for the bot's goal (BotAddons.PlanGoal); otherwise, if a shopping trip is due and the bot has
+    /// money, plan one. Returns true if it planned any.
     /// </summary>
     private static bool MaybeShop(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
-        if (BotOutfits.PlanUpgrade(brain, bot, plan))
+        if (BotOutfits.PlanUpgrade(brain, bot, plan) || BotAddons.PlanGoal(brain, bot, plan))
         {
             return true;
         }
 
-        if (!brain.ShopDue)
+        if (!brain.ShopDue || BotAddons.HoldsOffShopping(brain))
         {
             return false;
         }

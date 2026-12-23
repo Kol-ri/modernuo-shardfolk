@@ -145,6 +145,65 @@ remark. The player's answer is ordinary chat with that bot.
 A timer looks at the online players every 5 seconds, not at the bots; `[BotStats` shows what it costs and
 counts the remarks and questions. `[BotWatch` notes why a bot said nothing. Nothing of this is saved.
 
+## Goals
+
+With `goals` on, a bot works towards something over days, one goal at a time. Rules choose it when the
+bot plans its next job, not the LLM. All times below are the bot's own running time: it stands still while
+all bots are paused (`pauseWhenEmpty`), and while the daily rhythm has the bot logged out.
+
+| Goal | Who | What the bot does | Reached |
+|---|---|---|---|
+| **Train** | adventurers, mages, crafters, miners | Learns its trade up to the next level: 55, 70, 85 or 100 in its main skill (journeyman, veteran, master, grandmaster). | when the skill has it |
+| **Armour** | adventurers, mages | Saves for the [better pieces of its level](../docs/outfits.md): no player vendors and no lessons until it has them. | when the last piece is bought |
+| **Dungeon** | adventurers, mages with Nerve 35 and up | One trip to a rated dungeon harder than any it goes to by itself. | when it did all its rounds there and is home alive |
+
+A shop or a house a bot is saving for (`Shardfolk.Market`, builders) goes first: its own goal waits, and it
+takes no lessons. Socialites, merchants and builders have no other goals. A bot in a party keeps its goal and
+does nothing for it; what it learns there counts.
+
+**Which goal.** Better pieces first, if it wants any. Then a harder dungeon, with a chance of half its Nerve
+in percent if there is one for it. Else training, up to a lasting limit of its own: `goalAims` says how many
+percent of the bots are content with the level they have, or want to become veterans, masters or grandmasters.
+The limit is fixed by the bot's serial. A bot at its limit, or whose skill locks or caps leave no room, has no
+goal. A goal that comes no nearer in 24 hours of running is dropped, and that kind is left alone for the next 24.
+
+**Learning from work.** An adventurer or mage learns from each dungeon round no player watches, for the time
+since its last round, 10 minutes at most. A round a player watches teaches it nothing extra: it fights real
+creatures there and learns from those. From work alone the first level step takes `goalHoursPerLevel` hours,
+the later ones up to twice that:
+
+| Level step | novice to journeyman | to veteran | to master | to grandmaster |
+|---|---|---|---|---|
+| Hours at the default 20 | 20 | 27 | 33 | 40 |
+
+A fighter learns its best weapon skill and Tactics together, a mage Magery and Evaluating Intelligence. Str or
+Int rise in step, to where the next level's own range starts, so that its armour fits. A stat that cannot rise
+does not hold the level up; the bot then wears the best its Str allows. Crafters and miners learn by the game's
+own skill gain, as before; a crafter with this goal practises more (35% of its choices instead of
+`crafterTrainPercent`), but only on items that also earn gold. Skill locks, skill caps and the stat total are kept to.
+
+**Lessons.** At most once an hour a bot that trains walks to an NPC within `vendorSearchRange` of its home that
+teaches its trade (60 or more in the skill; it need not know more than its pupil), listens, and pays. A trip
+teaches up to one point in each skill that is behind, so a fighter can learn two. A point costs `lessonGoldPerSkill`
+times the skill it has: 600 gold at 60. A trip never costs more than a tenth of the gold the bot has above what it
+keeps, and one that would teach less than half a point is not made. At most half a level comes from lessons. One
+teacher has one pupil at a time.
+
+**The harder dungeon.** The target is the least dangerous of the rated ones in range that are too much for the
+bot otherwise. For that trip only, it dares hunt `goalDungeonStretch` times its usual danger, but never what it
+would flee from. However the trip ends, its usual limit is back at once. If it dies on the way it gives the goal
+up, and after any such trip it makes no other for 24 hours.
+
+**Told.** "What are you working towards?", "what are you saving for?", "what are you training?" and "any plans?"
+get a canned answer in the bot's manner (with `questions` on). The prompt has a line for it ("Your goal: to become
+a veteran of swordsmanship."), so the LLM knows it too. When a goal is reached the bot says so if a player is near,
+and remembers it. A new grandmaster and a harder dungeon survived are news other bots tell ("any news?"), at most
+one such item in 10 minutes.
+
+A goal is kept with the bot in `bots.json`; a trip under way at a restart starts over. `[BotWatch` shows the goal,
+and `[BotStats` counts goals by kind, the bots per level, goals reached and dropped, and the gold paid for lessons.
+With `goals` off everything is as without them, and what bots have learned they keep.
+
 ## Commands
 
 | Command | Access | What it does |
@@ -152,9 +211,12 @@ counts the remarks and questions. `[BotWatch` notes why a bot said nothing. Noth
 | `[BotMind <name>` | GameMaster | The bot's traits, persona, and the values they give it: when it flees, what it hunts, greet chance, hangout length and vendor spend, each next to its setting, and its prompt line. Every line starts with the bot's name ("Oda Oakley: Mind: Warmth 33, ..."). |
 | `[BotMind <name> reroll` | GameMaster | Rolls its traits again (saved with the next world save). |
 | `[BotMind <name> dungeons` | GameMaster | The 5 nearest dungeon entrances on the bot's facet: how dangerous each is for it, and whether it would lead a player there from where it stands, or why not (its mood aside). |
+| `[BotMind <name> goal` | GameMaster | The bot's goal, how far it is, the level it stops at, and what it does next: when it takes a lesson and what that costs, or why it takes none. |
+| `[BotMind <name> goal <train\|armour\|dungeon\|none>` | GameMaster | Gives it that goal, or says why it can't have it. `train` takes a bot past its own limit; `none` takes the goal away, and it chooses no other until you give it one or the server restarts. |
 | `[BotMind find <friendly\|grumpy\|bold\|cautious\|greedy\|generous> [range]` | GameMaster | The 5 nearest running bots with that trait (65 and up, or 35 and below, the same lines as the tone and `[BotStats`): name, distance, direction and the trait's value. Range in tiles, 100 by default and at most. With none in range, the 5 nearest on the facet, with distance and direction. |
 | `[BotMindTest fast\|normal\|reset` | GameMaster | Only with `devCommands`. `fast`: the minutes of `noticeMinutes`, `askMinutes` and `idleNoticeMinutes` count as seconds, until `normal` or a restart. All three forget every player's limits and what they wore. Test with a normal player character: staff are never remarked on or asked. |
 | `[BotMindTest ask` | GameMaster | Only with `devCommands`. Target a player (yourself, too): the nearest bot that would ask them something asks now, without the chance and the time limits, or you are told why each bot near them would not. |
+| `[BotMindTest learn fast\|learn normal` | GameMaster | Only with `devCommands`. `fast`: every bot with a Train goal learns 100 times faster from dungeon rounds and takes one lesson after another, with all the gold above what it keeps, until `learn normal` or a restart. What bots learn this way they keep: use it on a test shard. |
 
 `[BotWatch` shows the traits too, and `[BotStats` adds a line counting friendly and grumpy, bold
 and cautious, greedy and generous bots.
@@ -177,3 +239,8 @@ and cautious, greedy and generous bots.
 | `idleNoticeMinutes` | `10` | How long a player stands still before a bot remarks on it (1-240). |
 | `askPlayers` | `true` | Friendly, talkative bots now and then ask a player something. |
 | `askMinutes` | `15` | A player is asked at most once in this long, by any bot (1-240). |
+| `goals` | `true` | Bots work towards something over days. Off = as without goals. |
+| `goalHoursPerLevel` | `20` | Hours of dungeon work an adventurer or mage needs for its first level step; the last takes twice that (1-1000). |
+| `lessonGoldPerSkill` | `10` | What a lesson costs per point learned, times the skill the bot has (0-1000). 0 = no lessons. |
+| `goalDungeonStretch` | `1.25` | How many times its usual danger a bot dares on a trip to a harder dungeon (1-3), never more than what it flees from. |
+| `goalAims` | `"content:20, veteran:30, master:30, grandmaster:20"` | How many percent of bots want to reach which level in life (`journeyman` works too); `content` = the one they have. A bot keeps the limit it got; a change counts for bots without one. |

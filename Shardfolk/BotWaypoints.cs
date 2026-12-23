@@ -481,6 +481,22 @@ public static class BotWaypoints
         return true;
     }
 
+    /// <summary>The waypoints <see cref="TryFind(string, Map, Point3D, Predicate{Point3D}, Predicate{Point3D}, out Point3D, bool, int)"/>
+    /// would pick one of at random; empty if there is none.</summary>
+    internal static List<Point3D> Picks(string kind, Map map, Point3D near, Predicate<Point3D> exclude, Predicate<Point3D> unusable)
+    {
+        var candidates = Candidates(kind, map, near, exclude, unusable, out var pickFromAll);
+        var pool = candidates == null ? 0 : pickFromAll ? candidates.Count : Math.Min(3, candidates.Count);
+        var list = new List<Point3D>(pool);
+
+        for (var i = 0; i < pool; i++)
+        {
+            list.Add(candidates[i].Wp.Location);
+        }
+
+        return list;
+    }
+
     /// <summary>
     /// Every waypoint of <paramref name="kind"/> TryFind would choose from (the same range and
     /// exclusions), nearest first counting crowds, except <paramref name="skip"/>: the next

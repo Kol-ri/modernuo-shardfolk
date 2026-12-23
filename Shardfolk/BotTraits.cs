@@ -71,6 +71,12 @@ public enum BotKnob
 
     /// <summary>Gold the bot may spend at player vendors in an hour (shardfolk.vendorSpendPerHour); never asked when that is 0 (no limit).</summary>
     VendorSpendPerHour,
+
+    /// <summary>
+    /// Percent of a crafter's choices that go to an item it can still learn from (shardfolk.crafterTrainPercent).
+    /// What is added to the setting goes only to items that earn it gold.
+    /// </summary>
+    CrafterTrainPercent,
 }
 
 /// <summary>Which canned line the core wants (IBotAddon.CannedLine).</summary>

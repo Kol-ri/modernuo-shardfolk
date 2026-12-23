@@ -3,7 +3,7 @@
 //
 //  A player asks something about the world and one bot answers, in its own manner: which
 //  dungeon suits them, how bad a place is, who sells a thing, what it goes for, the news, the
-//  time. The core's BotKnowledge reads the line, picks the bot and knows the facts; the lines
+//  time; or about the bot's own goal (MindGoals). The core's BotKnowledge reads the line, picks the bot and knows the facts; the lines
 //  are MindTone's. What the bot does not know it says it does not know. A price is what the
 //  shops ask, never an offer. A place it names is where "take me there" leads for a while.
 // =====================================================================================
@@ -46,6 +46,7 @@ public static class MindQuestions
             BotQuestionKind.Price        => Price(brain, question),
             BotQuestionKind.News         => News(brain, player, null, MindSay.NoNews),
             BotQuestionKind.Deaths       => News(brain, player, BotNewsKind.BotDied, MindSay.NoDeaths),
+            BotQuestionKind.Goal         => MindGoals.Answer(brain),
             BotQuestionKind.Time         => MindRequests.Line(brain, MindSay.Time, BotKnowledge.Hour ?? BotKnowledge.TimeOfDay),
             _ => BotKnowledge.PeakHour is { } peak
                 ? MindRequests.Line(brain, MindSay.Peak, peak)
@@ -183,5 +184,5 @@ public static class MindQuestions
     private static string Capital(string name) => $"{char.ToUpperInvariant(name[0])}{name.AsSpan(1)}";
 
     internal static string StatsLine() =>
-        $"Mind: questions answered: dungeon {_answered[0]}, danger {_answered[1]}, who sells {_answered[2]}, price {_answered[3]}, news {_answered[4]}, deaths {_answered[5]}, time {_answered[6]}, busy {_answered[7]}";
+        $"Mind: questions answered: dungeon {_answered[0]}, danger {_answered[1]}, who sells {_answered[2]}, price {_answered[3]}, news {_answered[4]}, deaths {_answered[5]}, time {_answered[6]}, busy {_answered[7]}, goal {_answered[8]}";
 }

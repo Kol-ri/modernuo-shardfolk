@@ -78,6 +78,8 @@ public sealed class MarketAddon : IBotAddon
     // A bot saving for its shop house keeps its gold for it.
     public int SavingFor(BotBrain brain) => MarketShopHouses.SavingFor(brain);
 
+    public BotGoal? Goal(BotBrain brain) => MarketShopHouses.GoalOf(brain);
+
     public void WatchLines(BotBrain brain, List<string> lines)
     {
         if (MarketTrade.KeptLine(brain) is { } line)

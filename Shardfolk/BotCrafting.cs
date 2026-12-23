@@ -1299,15 +1299,21 @@ public static class BotCrafting
     /// holds UnsellableKeep of while nobody buys it. A random pick among the profitable ones (by
     /// <see cref="Value"/>), else among the three least bad.
     /// </summary>
-    public static Entry Choose(PlayerMobile bot, CraftSpec spec, BotCrafterState state) =>
-        Choose(bot, spec, state, BotConfig.CrafterTrainPercent);
+    public static Entry Choose(PlayerMobile bot, CraftSpec spec, BotCrafterState state)
+    {
+        var percent = BotConfig.CrafterTrainPercent;
+        var tuned = (int)Math.Clamp(Math.Round(BotAddons.Tune(BotManager.GetBrain(bot), BotKnob.CrafterTrainPercent, percent)), 0, 100);
+        return Choose(bot, spec, state, Math.Min(percent, tuned), tuned);
+    }
 
     /// <summary>
     /// <see cref="Choose(PlayerMobile, CraftSpec, BotCrafterState)"/> with <paramref name="trainPercent"/>:
     /// the share of choices, while something pays, that go to the cheapest item it can still gain
     /// skill on with a raw chance of at least <see cref="TrainMinChance"/> (an NPC buyer first).
+    /// Up to <paramref name="payingTrainPercent"/>, if that is more, they go to the cheapest such item
+    /// that pays too: practising more must not cost it gold.
     /// </summary>
-    internal static Entry Choose(PlayerMobile bot, CraftSpec spec, BotCrafterState state, int trainPercent)
+    internal static Entry Choose(PlayerMobile bot, CraftSpec spec, BotCrafterState state, int trainPercent, int payingTrainPercent = 0)
     {
         var system = spec.System();
         var pack = bot.Backpack;
@@ -1337,6 +1343,7 @@ public static class BotCrafting
         var practiseRank = int.MaxValue;
         Entry train = null;
         var trainRank = int.MaxValue;
+        Entry payingTrain = null;
 
         foreach (var e in Catalogue(spec))
         {
@@ -1373,6 +1380,11 @@ public static class BotCrafting
                 if (rank < trainRank)
                 {
                     (train, trainRank) = (e, rank);
+                }
+
+                if (v > 0 && (payingTrain == null || e.Cost < payingTrain.Cost))
+                {
+                    payingTrain = e;
                 }
             }
 
@@ -1418,9 +1430,19 @@ public static class BotCrafting
             }
         }
 
-        if (pick != null && train != null && Utility.Random(100) < trainPercent)
+        if (pick != null && train != null)
         {
-            return train;
+            var roll = Utility.Random(100);
+
+            if (roll < trainPercent)
+            {
+                return train;
+            }
+
+            if (roll < payingTrainPercent && payingTrain != null)
+            {
+                return payingTrain;
+            }
         }
 
         if (pick != null || bad1 == null)

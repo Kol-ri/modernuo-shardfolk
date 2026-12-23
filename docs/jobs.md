@@ -177,7 +177,9 @@ not renew it). If it can gain on nothing it has the
 materials for, it makes the item that loses least, one an NPC buys first. While something
 does pay, `crafterTrainPercent` of its choices (default 20%) go to the cheapest item it can still
 gain skill on with a raw success chance of 0.5 or more (an NPC buyer first): items far below its
-skill pay best but, as for a player, give no gain. Like a
+skill pay best but, as for a player, give no gain. A crafter that trains for its next level
+(`Shardfolk.Mind`, see [Goals](../Shardfolk.Mind/README.md#goals)) does so more often, the extra only
+with items that earn gold. Like a
 player using "make last", it makes the same item up to 5 times in a row while it still can,
 then chooses again.
 

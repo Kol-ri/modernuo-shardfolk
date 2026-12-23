@@ -297,6 +297,9 @@ public sealed partial class BotBrain
     /// <summary>Why the last outfit upgrade try failed, for [BotOutfit name show; null after a trip is planned.</summary>
     internal string OutfitWaitReason;
 
+    /// <summary>True if the last try found no shop in reach that sells any piece it wants: gold does not help then.</summary>
+    internal bool OutfitNoShop;
+
     /// <summary>Tick count until which a full-pack bank trip is not tried again (the bank box was full).</summary>
     public long BankFullUntil = Core.TickCount;
 
@@ -308,6 +311,44 @@ public sealed partial class BotBrain
     public bool IsControlled { get; private set; }
 
     public Point3D Home => new(Profile.HomeX, Profile.HomeY, Profile.HomeZ);
+
+    /// <summary>
+    /// Changes whenever the plan does: a new one is made, or the present one is dropped (death, a fight it flees, a
+    /// request, a party). Whatever is meant to last for one plan only keeps this number and is over once it differs.
+    /// </summary>
+    public int PlanId { get; private set; }
+
+    // The bot's own running clock: the manager's, standing still while the bot is logged out or under control.
+    private long _ranMs;
+    private long _ranFrom;
+    private bool _clockRuns;
+
+    /// <summary>
+    /// How long this bot has gone about its own business since its brain started, in ms. Not counted: while all bots
+    /// are paused, while the daily rhythm has it logged out, and while an add-on controls it.
+    /// </summary>
+    public long RunningMs => _clockRuns ? _ranMs + BotManager.RunningMs - _ranFrom : _ranMs;
+
+    private void UpdateClock()
+    {
+        var runs = Profile.Online && !IsControlled;
+
+        if (runs == _clockRuns)
+        {
+            return;
+        }
+
+        if (runs)
+        {
+            _ranFrom = BotManager.RunningMs;
+        }
+        else
+        {
+            _ranMs = RunningMs;
+        }
+
+        _clockRuns = runs;
+    }
 
     public bool ShopDue => Core.TickCount - _nextShopAt >= 0;
 
@@ -372,6 +413,7 @@ public sealed partial class BotBrain
         _nextGreetCheck = Core.TickCount;
         _nextStepAway = Core.TickCount;
         _resumeAt = Core.TickCount;
+        UpdateClock();
     }
 
     /// <summary>The body. Null if it was deleted (e.g. by a GM).</summary>
@@ -419,6 +461,7 @@ public sealed partial class BotBrain
         EndFight(Body);
         AbortPlan();
         IsControlled = true;
+        UpdateClock();
         Activity = activity;
     }
 
@@ -470,6 +513,7 @@ public sealed partial class BotBrain
             return false;
         }
 
+        PlanId++;
         _plan.Enqueue(BotStep.WalkTo(description, map, place, range));
         _plan.Enqueue(BotStep.Do(description, atArrival));
         Activity = description;
@@ -486,6 +530,7 @@ public sealed partial class BotBrain
         }
 
         IsControlled = false;
+        UpdateClock();
         AbortPlan();
         _giveUps = 0;
         _pendingRescue = null; // The terrain check finds it again if it is still needed.
@@ -632,6 +677,7 @@ public sealed partial class BotBrain
         bot.Internalize();
 
         Profile.Online = false;
+        UpdateClock();
         Profile.LogoutX = at.X;
         Profile.LogoutY = at.Y;
         Profile.LogoutZ = at.Z;
@@ -685,6 +731,7 @@ public sealed partial class BotBrain
 
         bot.MoveToWorld(at, map);
         Profile.Online = true;
+        UpdateClock();
         Activity = "standing around";
         Start(Utility.Random(Math.Max(1, BotConfig.ThinkIntervalMs)));
 
@@ -909,6 +956,7 @@ public sealed partial class BotBrain
             {
                 // The plan that used the spot is over.
                 BotSpots.Release(Profile.Serial);
+                PlanId++;
 
                 if (!TryCorpseTrip(bot))
                 {
@@ -996,6 +1044,7 @@ public sealed partial class BotBrain
         }
 
         _plan.Clear();
+        PlanId++;
         BotJobs.PlanFullPack(this, bot, _plan);
         Watch?.Add($"pack full: work dropped; plan: {DescribePlan()}");
     }
@@ -1204,6 +1253,7 @@ public sealed partial class BotBrain
     private void AbortPlan()
     {
         RequestPlanDropped();
+        PlanId++;
 
         if (_current != null)
         {
@@ -3644,7 +3694,7 @@ public sealed partial class BotBrain
         TryNearestPlayerMobile(map, location, BotConfig.PlayerSightRange, out player);
 
     /// <summary>The nearest real player within <paramref name="range"/> tiles of this spot.</summary>
-    private static bool TryNearestPlayerMobile(Map map, Point3D location, int range, out PlayerMobile player)
+    internal static bool TryNearestPlayerMobile(Map map, Point3D location, int range, out PlayerMobile player)
     {
         player = null;
 

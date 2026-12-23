@@ -5,11 +5,14 @@
 //  [BotMind <name> reroll   rolls its traits again (saved with the next world save)
 //  [BotMind <name> dungeons the nearest dungeons on its facet, how dangerous each is for it, and
 //                           whether it would lead a player to the entrance
+//  [BotMind <name> goal     what it works towards, how far it is, where it stops and what it does
+//                           next; with train, armour, dungeon or none: sets it, or says why not
 //  [BotMind find <kind> [range]  the 5 nearest running bots that are friendly, grumpy, bold,
 //                                cautious, greedy or generous (for testing)
 //  [BotMindTest fast|normal|reset  minutes of the remark and question limits count as seconds,
 //                                  or as minutes again; or every limit forgotten (devCommands)
 //  [BotMindTest ask         the nearest bot that would ask the targeted player asks now, or why none
+//  [BotMindTest learn fast|normal  bots with a Train goal learn 100 times faster, or as usual
 // =====================================================================================
 
 using System;
@@ -23,7 +26,7 @@ namespace Server.Shardfolk;
 public static class MindCommands
 {
     private const string Usage =
-        "Usage: [BotMind <bot name> [reroll|dungeons] or [BotMind find <friendly|grumpy|bold|cautious|greedy|generous> [range]";
+        "Usage: [BotMind <bot name> [reroll|dungeons|goal [train|armour|dungeon|none]] or [BotMind find <friendly|grumpy|bold|cautious|greedy|generous> [range]";
 
     private const int FindDefaultRange = 100;
     private const int FindMaxRange = 100;
@@ -43,8 +46,8 @@ public static class MindCommands
         }
     }
 
-    [Usage("BotMindTest <fast|normal|reset|ask>")]
-    [Description("Dev: makes the limits on bots' remarks and questions to players count in seconds instead of minutes, or forgets them; ask: a bot near the targeted player asks now.")]
+    [Usage("BotMindTest <fast|normal|reset|ask|learn fast|learn normal>")]
+    [Description("Dev: makes the limits on bots' remarks and questions to players count in seconds instead of minutes, or forgets them; ask: a bot near the targeted player asks now; learn fast: bots train 100 times faster.")]
     private static void BotMindTest_OnCommand(CommandEventArgs e)
     {
         var arg = e.ArgString.Trim().ToLowerInvariant();
@@ -101,9 +104,19 @@ public static class MindCommands
                     MindNotice.Reset();
                     break;
                 }
+            case "learn fast":
+                {
+                    MindTraining.Speed = MindTraining.FastSpeed;
+                    return $"Bots with a Train goal learn {MindTraining.FastSpeed} times faster and take lesson after lesson with all the gold above their reserve, until \"learn normal\" or a restart. What they learn, they keep.";
+                }
+            case "learn normal":
+                {
+                    MindTraining.Speed = 1;
+                    return "Bots learn at the normal pace again.";
+                }
             default:
                 {
-                    return "Usage: [BotMindTest fast|normal|reset|ask. But for ask, staff are never remarked on or asked: test with a normal player character.";
+                    return "Usage: [BotMindTest fast|normal|reset|ask|learn fast|learn normal. But for ask, staff are never remarked on or asked: test with a normal player character.";
                 }
         }
 
@@ -132,6 +145,16 @@ public static class MindCommands
         if (arg.EndsWith(" dungeons", StringComparison.OrdinalIgnoreCase))
         {
             foreach (var line in Dungeons(arg[..^" dungeons".Length].Trim()))
+            {
+                BotReply.Send(m, line);
+            }
+
+            return;
+        }
+
+        if (TryGoal(arg, out var told))
+        {
+            foreach (var line in told)
             {
                 BotReply.Send(m, line);
             }
@@ -172,6 +195,45 @@ public static class MindCommands
         {
             BotReply.Send(m, line);
         }
+    }
+
+    /// <summary>"&lt;name&gt; goal" shows a bot's goal, "&lt;name&gt; goal train|armour|dungeon|none" sets it. False if the line is neither.</summary>
+    internal static bool TryGoal(string arg, out List<string> lines)
+    {
+        lines = null;
+        var at = arg.LastIndexOf(" goal", StringComparison.OrdinalIgnoreCase);
+
+        if (at <= 0 || at + 5 < arg.Length && arg[at + 5] != ' ')
+        {
+            return false;
+        }
+
+        var name = arg[..at].Trim();
+        var word = arg[(at + 5)..].Trim().ToLowerInvariant();
+
+        if (!MindConfig.Goals)
+        {
+            lines = ["Goals are off (shardfolk.mind.goals)."];
+            return true;
+        }
+
+        if (BotManager.FindBrainByName(name) is not { } brain)
+        {
+            lines = [$"No running bot named '{name}'."];
+            return true;
+        }
+
+        lines = [];
+        name = brain.Profile.Name;
+
+        if (word.Length > 0)
+        {
+            lines.Add($"{name}: {MindGoals.SetByStaff(brain, word)}");
+        }
+
+        lines.Add($"{name}: {MindGoals.WatchLine(brain)}");
+        lines.Add($"{name}: {MindGoals.NextLine(brain)}");
+        return true;
     }
 
     /// <summary>

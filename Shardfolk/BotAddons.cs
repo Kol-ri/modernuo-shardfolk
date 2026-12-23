@@ -206,14 +206,164 @@ public interface IBotAddon
     int? GoingPrice(Type type) => null;
 
     /// <summary>
+    /// Game loop: what this add-on has the bot working towards over days (Market: a shop house it saves for), or
+    /// null. For telling it: ask <see cref="BotAddons.GoalOf"/>. A pure read.
+    /// </summary>
+    BotGoal? Goal(BotBrain brain) => null;
+
+    /// <summary>
+    /// Game loop, when a bot with an empty plan picks its next job (not merchants): add steps for the add-on's own
+    /// goal and return true to do that now, or return false. After outfit upgrades, before the player vendors.
+    /// </summary>
+    bool PlanGoal(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan) => false;
+
+    /// <summary>Game loop, when it is due to browse player vendors: true to put that off for a goal (it saves for armour).</summary>
+    bool HoldsOffShopping(BotBrain brain) => false;
+
+    /// <summary>
+    /// Game loop, when an adventurer or mage sets out for a dungeon: the location of the Dungeon waypoint this trip
+    /// goes to, on the bot's facet, or null for its usual choice.
+    /// </summary>
+    Point3D? ChooseDungeon(BotBrain brain, PlayerMobile bot) => null;
+
+    /// <summary>
+    /// Game loop: an adventurer or mage finished a round of dungeon work. <paramref name="watched"/>: a player saw
+    /// it, so it hunted real creatures, or waited for some, and learned from those.
+    /// </summary>
+    void OnDungeonRound(BotBrain brain, PlayerMobile bot, bool watched)
+    {
+    }
+
+    /// <summary>
+    /// True if the add-on answers players who ask a bot about its goal (<see cref="BotQuestionKind.Goal"/>); while
+    /// none does, such a line is no question. Needs <see cref="AnswersQuestions"/> too.
+    /// </summary>
+    bool AnswersGoals => false;
+
+    /// <summary>
     /// Where the add-on stands among the others, lowest first; the same number keeps registration order. An
     /// add-on that reads ordinary speech goes after those with commands of their own (orders, wts and wtb).
     /// </summary>
     int Order => 0;
 }
 
+public enum BotGoalKind
+{
+    Train,
+    Armour,
+    Dungeon,
+    Shop,
+    House,
+    Other
+}
+
+/// <summary>What a bot works towards over days.</summary>
+/// <param name="What">As the bot would say it after "i'm saving for" or the like: "a shop of my own". No numbers.</param>
+/// <param name="Progress">For staff: "a shop house, 1200 of 9000 gp".</param>
+public readonly record struct BotGoal(BotGoalKind Kind, string What, string Progress);
+
 public static class BotAddons
 {
+    /// <summary>
+    /// What the bot works towards: a builder's own house, else the first add-on's goal (<see cref="IBotAddon.Goal"/>),
+    /// or null. <paramref name="except"/>: an add-on that wants to know what the others have it do.
+    /// </summary>
+    public static BotGoal? GoalOf(BotBrain brain, Type except = null)
+    {
+        if (brain == null)
+        {
+            return null;
+        }
+
+        if (BotJobs.HouseGoal(brain) is { } house)
+        {
+            return house;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.GetType() != except && addon.Goal(brain) is { } goal)
+            {
+                return goal;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The first add-on's plan for its goal (<see cref="IBotAddon.PlanGoal"/>); false if none made one.</summary>
+    internal static bool PlanGoal(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    {
+        foreach (var addon in _addons)
+        {
+            if (addon.PlanGoal(brain, bot, plan))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>True if a goal puts off the player vendors (<see cref="IBotAddon.HoldsOffShopping"/>).</summary>
+    internal static bool HoldsOffShopping(BotBrain brain)
+    {
+        foreach (var addon in _addons)
+        {
+            if (addon.HoldsOffShopping(brain))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The dungeon the first add-on sends the bot to (<see cref="IBotAddon.ChooseDungeon"/>), or null.</summary>
+    internal static Point3D? ChooseDungeon(BotBrain brain, PlayerMobile bot)
+    {
+        foreach (var addon in _addons)
+        {
+            if (addon.ChooseDungeon(brain, bot) is { } dungeon)
+            {
+                return dungeon;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Tells every add-on that a dungeon round is done (<see cref="IBotAddon.OnDungeonRound"/>).</summary>
+    internal static void DungeonRound(BotBrain brain, PlayerMobile bot, bool watched)
+    {
+        if (brain == null)
+        {
+            return;
+        }
+
+        foreach (var addon in _addons)
+        {
+            addon.OnDungeonRound(brain, bot, watched);
+        }
+    }
+
+    /// <summary>True if an installed add-on answers questions about a bot's goal (<see cref="IBotAddon.AnswersGoals"/>).</summary>
+    public static bool GoalsAnswered
+    {
+        get
+        {
+            foreach (var addon in _addons)
+            {
+                if (addon.AnswersGoals)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     private static readonly List<IBotAddon> _addons = new();
 
     internal static IReadOnlyList<IBotAddon> All => _addons;
