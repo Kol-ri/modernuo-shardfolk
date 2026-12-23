@@ -922,7 +922,8 @@ public static class MindGoals
                 }
             case BotGoalKind.Dungeon:
                 {
-                    return "Next: goes there on its next dungeon trip";
+                    return s.CameThrough ? "Next: goes home, and has done it once it is there alive" :
+                        OnTrip(brain) ? "Next: finishes its rounds there, then goes home" : "Next: goes there on its next dungeon trip";
                 }
             default:
                 {
