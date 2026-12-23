@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.15.0 (2026-12-23)
+
 - Fixed (`Shardfolk.Market`): buying goods from bots to sell to other bots, or selling goods to bots to buy them back, could pay, because a lot was priced as if it did not move the price itself. A lot now carries its own effect: big lots cost more each to buy and fetch less each than small ones. And no bot pays more than the middle of the NPC prices or asks less than it, so no such round trip pays at any `swingPercent` and `spreadPercent`. `[BotMarket` shows the bid and ask for a lot of 100 (1 for goods that do not stack) instead of per unit.
 - Changed (`Shardfolk.Market`): prices react less to trades. New setting `shardfolk.market.trendUnits` (200, at least 10): how many units traded one way in 7 days move a price half of `swingPercent`. It was fixed at 50; set 50 for the old reaction.
 - New (`Shardfolk.Social`): friends and grudges. Bots like or dislike a player, from -100 to 100, by what the player did: talk, trades, parties, fights, help, heals, resurrections and gifts of gold raise it, insults, attacks and kills lower it. Deeds lose half their weight every 14 days. Friends get warm greetings and grudges cold ones or none, and a bot steps away from a player who killed it in the last day. An attack counts only against whoever struck first. Players a bot already knows start from an estimate of its notes. Settings `shardfolk.social.standing` (true; false = as before), `.standingHalfLifeDays` (14), `.standingGainPerDay` (25), `.giftStandingPerDay` (10), `.friendSpreadPercent` (25), `.grudgeRefuseBelow` (-50) and `.insultWords`. `[BotSocial standing <bot> <player> [reset]` shows or resets it, and `[BotWatch` shows your own.
