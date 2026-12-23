@@ -6,6 +6,13 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- New: living costs, a gold sink. For each hour a bot runs it pays `shardfolk.livingCostPercent` (0 = off, 0-25, decimals allowed) of its gold above a free amount, from its bank only. Free are `shardfolk.livingCostFree` (12000), its own reserve, what it saves for a shop house, and a builder's deed until it has one. Nothing is asked for time the bots are paused, logged out or with a player, and never for more than 4 hours at once. See `docs/jobs.md`, "Living costs".
+- New (`Shardfolk.Market`): a shop fee, `shardfolk.market.shopFeePercent` (0 = off, 0-50): that share of what a bot's own shop sold disappears from its takings when the bot tends it. Buyers pay the same.
+- New (`Shardfolk.Market`): bots with a shop save up and move it to the next bigger house, for the difference between the two prices. The vendor moves with its stock, prices and gold, then the old house comes down; never while a player could see it or with anything in it that belongs to somebody else. Settings `shardfolk.market.shopUpgrades` (true; false = as before) and `.shopUpgradeDays` (7).
+- New command (dev): `[BotCostTest fast|normal` makes an hour last a minute for living costs, `[BotCostTest gold <bot> <amount>` puts gold in a bot's bank, and `[BotMarket upgrade <bot>` makes a shop owner save for a bigger house now.
+- `[BotStats` shows living costs and shop fees as gold out, and the gold bots hold: the total, and the average and median per job. `[BotWatch` shows a bot's last living costs and when the next are due.
+- A bot that owns more than one house is named in the log at start-up; no house is removed.
+
 ## v2.17.0 (2026-12-23)
 
 - New (`Shardfolk.Mind`): bots work towards something over days: the next level of their trade, the better armour of their level, or a trip to a dungeon harder than their usual ones and back alive. Adventurers and mages now get better from dungeon work no player sees: 20 hours of running for the first level step, 40 for the last. Bots also pay NPCs near home for lessons, with at most a tenth of the gold they can spare a trip and at most half a level in all. Each bot has a lasting limit, so not all become grandmasters. Ask them: "what are you working towards?", "what are you saving for?", "any plans?". Settings `shardfolk.mind.goals` (true; false = as before), `.goalHoursPerLevel` (20), `.lessonGoldPerSkill` (10; 0 = no lessons), `.goalDungeonStretch` (1.25) and `.goalAims`.

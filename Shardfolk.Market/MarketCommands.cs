@@ -14,6 +14,7 @@
 //                             a few goods if it has none, and its shop now
 //  [BotMarket tend <bot>     dev: move the bot into its house and tend its shop now
 //  [BotMarket tend <bot> payday  dev: one pay day of its vendor now (paid, or quits); repeatable
+//  [BotMarket upgrade <bot>  dev: a shop owner saves for a bigger house from now on
 // =====================================================================================
 
 using System;
@@ -29,7 +30,7 @@ public static class MarketCommands
 
     internal static void Register() => CommandSystem.Register("BotMarket", AccessLevel.GameMaster, BotMarket_OnCommand);
 
-    [Usage("BotMarket [item] [amount] | test <bot name> | log [on|off] | shops | shop <bot name> | tend <bot name> [payday]")]
+    [Usage("BotMarket [item] [amount] | test <bot name> | log [on|off] | shops | shop <bot name> | tend <bot name> [payday] | upgrade <bot name>")]
     [Description("Shows the bot market: prices and the last 7 days' volumes per item type, or one item type in detail.")]
     private static void BotMarket_OnCommand(CommandEventArgs e)
     {
@@ -72,9 +73,11 @@ public static class MarketCommands
         }
 
         if (e.Arguments[0].Equals("shop",StringComparison.OrdinalIgnoreCase) ||
-            e.Arguments[0].Equals("tend", StringComparison.OrdinalIgnoreCase))
+            e.Arguments[0].Equals("tend", StringComparison.OrdinalIgnoreCase) ||
+            e.Arguments[0].Equals("upgrade", StringComparison.OrdinalIgnoreCase))
         {
             var setUp = e.Arguments[0].Equals("shop", StringComparison.OrdinalIgnoreCase);
+            var upgrade = e.Arguments[0].Equals("upgrade", StringComparison.OrdinalIgnoreCase);
 
             if (!BotConfig.DevCommands)
             {
@@ -84,16 +87,22 @@ public static class MarketCommands
 
             if (e.Length < 2)
             {
-                BotReply.Send(from, $"Usage: [BotMarket {(setUp ? "shop <bot name>" : "tend <bot name> [payday]")}");
+                BotReply.Send(from, $"Usage: [BotMarket {(setUp ? "shop <bot name>" : upgrade ? "upgrade <bot name>" : "tend <bot name> [payday]")}");
                 return;
             }
 
-            var payday = !setUp && e.Length > 2 && e.Arguments[^1].Equals("payday", StringComparison.OrdinalIgnoreCase);
+            var payday = !setUp && !upgrade && e.Length > 2 && e.Arguments[^1].Equals("payday", StringComparison.OrdinalIgnoreCase);
             var botName = string.Join(" ", e.Arguments, 1, e.Length - (payday ? 2 : 1));
 
             if (BotManager.FindBrainByName(botName) is not { Body: { Deleted: false } body } shopBrain)
             {
                 BotReply.Send(from, $"No bot called \"{botName}\".");
+                return;
+            }
+
+            if (upgrade)
+            {
+                BotReply.Send(from, MarketShopHouses.DevUpgrade(shopBrain, body));
                 return;
             }
 

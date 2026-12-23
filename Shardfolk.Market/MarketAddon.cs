@@ -123,7 +123,7 @@ public sealed class MarketAddon : IBotAddon
 
     public void AddStatsLines(List<string> lines) =>
         lines.Add(
-            $"Market: {MarketTrade.Completed} trades ({MarketTrade.CompletedGold}gp), {MarketTrade.Cancelled} cancelled, {MarketTrade.OpenDeals} open, {MarketShops.ShopCount} bot shops, {MarketShopHouses.Bought} shop houses bought, {MarketShopHouses.SaverCount} bots saving for one"
+            $"Market: {MarketTrade.Completed} trades ({MarketTrade.CompletedGold}gp), {MarketTrade.Cancelled} cancelled, {MarketTrade.OpenDeals} open, {MarketShops.ShopCount} bot shops, {MarketShopHouses.Bought} shop houses bought, {MarketShopHouses.SaverCount} bots saving for one{MarketShopHouses.UpgradeStats()}"
         );
 
     // Bots pay at most the market bid for a player-vendor listing of a traded type.

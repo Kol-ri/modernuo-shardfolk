@@ -94,6 +94,7 @@ public static class BotManager
             CommandSystem.Register("GoBot", AccessLevel.GameMaster, GoBot_OnCommand);
             CommandSystem.Register("BotDeleteBody", AccessLevel.Administrator, BotDeleteBody_OnCommand);
             BotChatTest.Register();
+            BotLivingCosts.RegisterDev();
         }
     }
 

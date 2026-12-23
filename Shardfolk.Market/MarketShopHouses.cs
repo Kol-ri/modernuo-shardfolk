@@ -14,6 +14,8 @@
 //  houses that stand), the richest first. One that gains nothing in two hours of running gives
 //  its place up, so a bot that cannot earn does not block one that can. Kept in memory: after a
 //  restart they are picked again.
+//
+//  A bot that has its shop may save on for a bigger house: MarketShopUpgrades.cs.
 // =====================================================================================
 
 using System;
@@ -25,7 +27,7 @@ using Server.Multis;
 
 namespace Server.Shardfolk;
 
-public static class MarketShopHouses
+public static partial class MarketShopHouses
 {
     private static readonly ILogger logger = LogFactory.GetLogger(typeof(MarketShopHouses));
 
@@ -71,6 +73,12 @@ public static class MarketShopHouses
         public bool OnTrip;
         public long TripTime;
         public int Trips;
+
+        // Upgraders only: the size it has, and why its old house may not come down now.
+        public ShopHouse From;
+        public string Wait;
+        public long RetryAt;
+        public long Waited;
     }
 
     private static readonly Dictionary<uint, Saver> _savers = new();
@@ -81,7 +89,24 @@ public static class MarketShopHouses
     private static readonly Dictionary<Map, (long At, int Count)> _houses = new();
     private static readonly Dictionary<Map, (long At, int Unlogged)> _noPlot = new();
 
-    public static int SaverCount => _savers.Count;
+    /// <summary>Bots saving for their first shop house.</summary>
+    public static int SaverCount
+    {
+        get
+        {
+            var count = 0;
+
+            foreach (var s in _savers.Values)
+            {
+                if (s.From == null)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
 
     /// <summary>Shop houses bought since start-up.</summary>
     public static int Bought { get; private set; }
@@ -89,7 +114,8 @@ public static class MarketShopHouses
     /// <summary>Gold a bot needs before it goes for a plot for a <paramref name="house"/>: the price, a new shop's wages, and its own reserve.</summary>
     internal static int Target(BotProfile profile, ShopHouse house) => house.Cost + MarketShops.NewShopBankGold + Math.Max(0, profile.GoldReserve);
 
-    private static int Target(Saver s) => Target(s.Brain.Profile, s.House);
+    private static int Target(Saver s) =>
+        s.From != null ? UpgradeTarget(s.Brain.Profile, s.From, s.House) : Target(s.Brain.Profile, s.House);
 
     /// <summary>What a saver keeps back from purchases it can do without; 0 for any other bot.</summary>
     public static int SavingFor(BotBrain brain) =>
@@ -139,7 +165,7 @@ public static class MarketShopHouses
         _resting.Remove(serial);
         _next[serial] = now + AskEveryMs + Utility.Random(AskEveryMs / 2);
 
-        if (IsCandidate(brain, bot) && TryJoin(brain, bot, now))
+        if (IsCandidate(brain, bot) && TryJoin(brain, bot, now) || MarketConfig.ShopUpgrades && TryJoinUpgrade(brain, bot, now, false, out _))
         {
             _next[serial] = now + SaverEveryMs;
         }
@@ -175,7 +201,7 @@ public static class MarketShopHouses
 
         foreach (var (serial, s) in _savers)
         {
-            if (s.Map != map)
+            if (s.Map != map || s.From != null)
             {
                 continue;
             }
@@ -273,7 +299,7 @@ public static class MarketShopHouses
         var ran = Math.Min(now - s.LastCheck, 2L * SaverEveryMs);
         s.LastCheck = now;
 
-        if (!Fits(s.Brain, bot) || SaversOn(s.Map) > FreeSlots(s.Map))
+        if (s.From != null ? !FitsUpgrade(s, bot) : !Fits(s.Brain, bot) || SaversOn(s.Map) > FreeSlots(s.Map))
         {
             _savers.Remove(serial);
             return;
@@ -326,13 +352,19 @@ public static class MarketShopHouses
         }
 
         // Sold since: it waits for new goods rather than own an empty shop.
-        if (MarketGoods.AllOwnGoods(s.Brain, bot).Count == 0)
+        if (MarketGoods.AllOwnGoods(s.Brain, bot).Count == 0 &&
+            (s.From == null || !MarketShops.TryGetShop(bot, out _, out var vendor) || MarketShops.CountListings(vendor) == 0))
         {
             Stall(s, ran, now);
             return;
         }
 
         s.Stalled = 0;
+
+        if (s.From != null && WaitsForOldHouse(s, bot, ran, now))
+        {
+            return;
+        }
 
         // From here on at every think, until it is on its way.
         _next[serial] = now;
@@ -360,15 +392,16 @@ public static class MarketShopHouses
 
         if (s.Stalled >= StallMs)
         {
-            s.Brain.Watch?.Add("gives up saving for a shop house: no gain, or nothing to sell, for two hours");
+            s.Brain.Watch?.Add($"gives up saving for a {(s.From != null ? "bigger " : "")}shop house: no gain, or nothing to sell, for two hours");
             Leave(s.Brain.Profile.Serial, now, "no gain, or nothing to sell, for two hours");
         }
     }
 
-    // A bot that held out for a bigger house takes a small one after all. False if it was after a small one anyway.
+    // A bot that held out for a bigger house takes a small one after all. False if it was after a small one
+    // anyway, and for one that has its shop: it keeps the house it has.
     private static bool SettleForSmall(Saver s, string why)
     {
-        if (s.House == ShopHouse.Small)
+        if (s.House == ShopHouse.Small || s.From != null)
         {
             return false;
         }
@@ -389,7 +422,7 @@ public static class MarketShopHouses
 
         foreach (var s in _savers.Values)
         {
-            if (s.Map == map)
+            if (s.Map == map && s.From == null)
             {
                 count++;
             }
@@ -436,14 +469,17 @@ public static class MarketShopHouses
             return;
         }
 
+        if (s.From != null)
+        {
+            ArriveUpgrade(s, bot, site);
+            return;
+        }
+
         var cost = s.House.Cost;
 
         if (GoldOf(bot) < cost + MarketShops.NewShopBankGold)
         {
-            // It spent some on the way (materials, a revive): save on, and look again from the start.
-            s.Site = null;
-            s.OnTrip = false;
-            s.Search = null;
+            LookAgain(s);
             return;
         }
 
@@ -473,6 +509,14 @@ public static class MarketShopHouses
         }
 
         MarketShops.OpenNow(s.Brain, bot);
+    }
+
+    // It spent some gold on the way (materials, a revive): save on, and look again from the start.
+    private static void LookAgain(Saver s)
+    {
+        s.Site = null;
+        s.OnTrip = false;
+        s.Search = null;
     }
 
     private static void DropSite(Saver s, long now)
@@ -537,6 +581,14 @@ public static class MarketShopHouses
         }
 
         var gold = brain.Body is { Deleted: false } bot ? GoldOf(bot) : 0;
+
+        if (s.From != null)
+        {
+            return new BotGoal(
+                BotGoalKind.Shop, "a bigger shop", $"a bigger shop ({s.House.Name}, {UpgradePrice(s.From, s.House)} gp more), {gold} of {Target(s)} gp"
+            );
+        }
+
         return new BotGoal(BotGoalKind.Shop, "a shop of my own", $"a shop of its own, {gold} of {Target(s)} gp");
     }
 
@@ -549,6 +601,11 @@ public static class MarketShopHouses
             return _resting.TryGetValue(brain.Profile.Serial, out var why) && _next.TryGetValue(brain.Profile.Serial, out var next)
                 ? $"Not looking for a shop house: {why}. Tries again in about {Math.Max(1, (next - Core.TickCount) / 60000)} min"
                 : null;
+        }
+
+        if (s.From != null)
+        {
+            return UpgradeLine(s);
         }
 
         var gold = brain.Body is { } bot ? GoldOf(bot) : 0;
@@ -590,7 +647,7 @@ public static class MarketShopHouses
         lines.Add(
             $"A shop house costs {MarketConfig.ShopHouseCost} gp (small) to {ShopHouse.Sizes[^1].Cost} gp ({ShopHouse.Sizes[^1].Name}); bots buy them on " +
             $"{(MarketConfig.ShopHouseFacets.Length == 0 ? "every facet they live on" : string.Join(", ", MarketConfig.ShopHouseFacets))}. " +
-            $"Saving for one: {_savers.Count}"
+            $"Saving for one: {SaverCount}{(MarketConfig.ShopUpgrades ? $"; for a bigger one: {UpgraderCount}, at most {MaxUpgraders} a facet" : "")}"
         );
 
         foreach (var s in _savers.Values)
@@ -606,6 +663,7 @@ public static class MarketShopHouses
             }
         }
 
+        AddWaiting(lines);
         return lines;
     }
 
@@ -641,5 +699,6 @@ public static class MarketShopHouses
         _houses.Clear();
         _noPlot.Clear();
         Bought = 0;
+        Moved = 0;
     }
 }

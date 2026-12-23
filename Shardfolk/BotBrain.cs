@@ -350,6 +350,9 @@ public sealed partial class BotBrain
         _clockRuns = runs;
     }
 
+    /// <summary>What its living costs stand at; null until they are first asked (<see cref="BotLivingCosts"/>).</summary>
+    internal BotCostState Costs;
+
     public bool ShopDue => Core.TickCount - _nextShopAt >= 0;
 
     public void DelayShopping(TimeSpan time) => _nextShopAt = Core.TickCount + (long)time.TotalMilliseconds;
@@ -960,6 +963,7 @@ public sealed partial class BotBrain
 
                 if (!TryCorpseTrip(bot))
                 {
+                    BotLivingCosts.PayIfDue(this, bot);
                     BotJobs.PlanNext(this, bot, _plan);
                 }
 

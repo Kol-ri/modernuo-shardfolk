@@ -1163,11 +1163,43 @@ public static class BotEconomy
     {
         // Bots have no account, so HasAccountHouse is always false for them; check the
         // character itself so one bot can't place a house every cycle.
-        if (deed == null || BaseHouse.HasHouse(bot))
+        return deed != null && !BaseHouse.HasHouse(bot) && PlaceNow(bot, deed, site);
+    }
+
+    /// <summary>
+    /// The one way past a bot's own one-house rule: for a bot that moves house, and takes the old one down in the
+    /// same call (or this one, if the move fails). Asks no gold. Returns the new house, or null with the deed deleted.
+    /// </summary>
+    internal static BaseHouse TryPlaceNextHouse(PlayerMobile bot, HouseDeed deed, Point3D site)
+    {
+        if (bot.Backpack == null)
         {
-            return false;
+            deed.Delete();
+            return null;
         }
 
+        var before = BaseHouse.GetHouses(bot);
+        bot.Backpack.DropItem(deed);
+
+        if (!PlaceNow(bot, deed, site))
+        {
+            deed.Delete();
+            return null;
+        }
+
+        foreach (var house in BaseHouse.GetHouses(bot))
+        {
+            if (!before.Contains(house))
+            {
+                return house;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool PlaceNow(PlayerMobile bot, HouseDeed deed, Point3D site)
+    {
         // OnPlacement deletes the deed and creates the house on success. It reports
         // failures via messages to 'bot', which a bot never sees - so check the result
         // by looking at whether the deed is gone.

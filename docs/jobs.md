@@ -41,6 +41,25 @@ existing bots keep theirs. `[BotCreate "First Last" <job>` picks one.
 With `Shardfolk.Market`, crafters and merchants also save for a house of their own to keep a shop
 in; see [How a bot gets its shop house](../Shardfolk.Market/README.md#how-a-bot-gets-its-shop-house).
 
+## Living costs
+
+Off by default. With `livingCostPercent` above 0, a bot pays that much of its gold above a free
+amount for each hour it runs, so rich bots stop getting ever richer: at 4 % a bot that earns
+500 gp an hour levels off about 12,500 gp above the free amount.
+
+- **Free** is the highest of `livingCostFree`, the bot's own reserve, what it saves for a shop house
+  ([Shardfolk.Market](../Shardfolk.Market/README.md#how-a-bot-gets-its-shop-house)), and for a
+  builder with neither a house nor a deed `houseDeedCost`.
+- The gold in its pack counts, but only its bank pays. A bot that keeps all its gold in its pack, as
+  merchants and socialites do, pays nothing.
+- It pays when it plans its next job, once an hour of its own running time. Time while bots are
+  paused, while it is logged out, or while it is with a player (a party, a trade) is free. One
+  payment covers at most 4 hours.
+- After a restart the first payment falls at a random moment of the first hour; the unpaid part of
+  the hour before is forgotten.
+
+`[BotStats` shows the gold paid and the gold bots hold per job, `[BotWatch` one bot's last payment.
+
 ## Build sites
 
 A builder with a house deed needs a plot: stand where you would click with the deed and use
