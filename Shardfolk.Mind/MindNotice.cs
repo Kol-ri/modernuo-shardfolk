@@ -312,8 +312,8 @@ public static class MindNotice
     }
 
     /// <summary>Why nobody should speak to this player unasked now, or null.</summary>
-    internal static string WhyBusy(PlayerMobile player) =>
-        player.AccessLevel > AccessLevel.Player ? "they are staff" :
+    internal static string WhyBusy(PlayerMobile player, bool staffToo = false) =>
+        !staffToo && player.AccessLevel > AccessLevel.Player ? "they are staff" :
         player.Hidden ? "they are hidden" :
         !player.Alive ? "they are dead" :
         IsFighting(player) ? "they are fighting" :

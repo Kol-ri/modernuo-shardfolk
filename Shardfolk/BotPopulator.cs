@@ -779,7 +779,7 @@ public static class BotPopulator
         "Asks people if they know where to find a bargain."
     };
 
-    private static readonly JobTemplate[] Jobs =
+    internal static readonly JobTemplate[] Jobs =
     {
         new()
         {

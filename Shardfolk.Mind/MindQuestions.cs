@@ -122,7 +122,20 @@ public static class MindQuestions
             }
         }
 
-        return Named(player, place, MindRequests.Line(brain, MindSay.SoldBy, place.Name, goods));
+        var here = BotPlaces.TownAt(player.Map, player.Location);
+        var there = BotPlaces.TownAt(place.Map, place.Location);
+
+        if (here != null && here == there)
+        {
+            return Named(player, place, MindRequests.Line(brain, MindSay.SoldBy, place.Name, goods));
+        }
+
+        // Elsewhere: said first, and where that is, or the player looks for the seller around here.
+        var area = there != null ? $"in {there}" : BotPlaces.Near(place.Map, place.Location);
+        var seller = area == null ? place.Name : $"{place.Name} {area}";
+        var line = MindRequests.Line(brain, MindSay.SoldBy, seller, goods);
+
+        return Named(player, place, here == null ? line : $"{MindRequests.Line(brain, MindSay.NoneInTown, here)}. {line}", area == null);
     }
 
     private static string Price(BotBrain brain, BotQuestion question)
@@ -161,10 +174,10 @@ public static class MindQuestions
     }
 
     // The line, the way there from where the player stands, and the place kept for "take me there".
-    private static string Named(PlayerMobile player, BotPlace place, string line)
+    private static string Named(PlayerMobile player, BotPlace place, string line, bool landmark = true)
     {
         BotKnowledge.NotePlace(player, place);
-        return BotPlaces.Way(place, player.Location, null) is { } way ? $"{line}. {way}" : line;
+        return BotPlaces.Way(place, player.Location, null, landmark) is { } way ? $"{line}. {way}" : line;
     }
 
     private static string Capital(string name) => $"{char.ToUpperInvariant(name[0])}{name.AsSpan(1)}";

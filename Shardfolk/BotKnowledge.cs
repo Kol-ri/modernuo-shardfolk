@@ -224,12 +224,12 @@ public static class BotKnowledge
 
         if (AfterAny(t, DeathStarts, out rest))
         {
-            return OnlySmall(rest) ? new BotQuestion(BotQuestionKind.Deaths, text) : null;
+            return OnlySmall(rest) && !AboutSomeone(rest) ? new BotQuestion(BotQuestionKind.Deaths, text) : null;
         }
 
         if (AfterAny(t, NewsStarts, out rest))
         {
-            return OnlySmall(rest) ? new BotQuestion(BotQuestionKind.News, text) : null;
+            return OnlySmall(rest) && !AboutSomeone(rest) ? new BotQuestion(BotQuestionKind.News, text) : null;
         }
 
         if (AfterAny(t, SellerStarts, out rest))
@@ -322,6 +322,39 @@ public static class BotKnowledge
         }
 
         return true;
+    }
+
+    private static readonly string[] Persons = { "you", "me", "us", "we", "i" };
+    private static readonly string[] Pointers = { "to", "from", "about", "of", "by" };
+
+    // "what happened to you", "any news from me", and "what happened to" with the bot's name taken off the end: about
+    // someone, so talk. "Any news for me", "to tell us" and "you know of" are about the world.
+    private static bool AboutSomeone(string rest)
+    {
+        if (rest.Length == 0)
+        {
+            return false;
+        }
+
+        var words = rest.Split(' ');
+
+        for (var i = 0; i < words.Length; i++)
+        {
+            if (Array.IndexOf(Persons, words[i]) < 0)
+            {
+                continue;
+            }
+
+            var before = i > 0 ? words[i - 1] : "";
+            var after = i + 1 < words.Length ? words[i + 1] : "";
+
+            if (!(before == "tell" || before == "for" && words[i] != "you" || after is "know" or "should"))
+            {
+                return true;
+            }
+        }
+
+        return Array.IndexOf(Pointers, words[^1]) >= 0 && (words.Length < 2 || words[^2] is not ("know" or "hearing" or "telling"));
     }
 
     // The longest phrase the line starts with, as whole words, and what follows it.

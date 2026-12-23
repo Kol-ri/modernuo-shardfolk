@@ -9,12 +9,14 @@
 //                                cautious, greedy or generous (for testing)
 //  [BotMindTest fast|normal|reset  minutes of the remark and question limits count as seconds,
 //                                  or as minutes again; or every limit forgotten (devCommands)
+//  [BotMindTest ask         the nearest bot that would ask the targeted player asks now, or why none
 // =====================================================================================
 
 using System;
 using System.Collections.Generic;
 using Server.Commands;
 using Server.Mobiles;
+using Server.Targeting;
 
 namespace Server.Shardfolk;
 
@@ -41,9 +43,42 @@ public static class MindCommands
         }
     }
 
-    [Usage("BotMindTest <fast|normal|reset>")]
-    [Description("Dev: makes the limits on bots' remarks and questions to players count in seconds instead of minutes, or forgets them.")]
-    private static void BotMindTest_OnCommand(CommandEventArgs e) => BotReply.Send(e.Mobile, MindTest(e.ArgString.Trim().ToLowerInvariant()));
+    [Usage("BotMindTest <fast|normal|reset|ask>")]
+    [Description("Dev: makes the limits on bots' remarks and questions to players count in seconds instead of minutes, or forgets them; ask: a bot near the targeted player asks now.")]
+    private static void BotMindTest_OnCommand(CommandEventArgs e)
+    {
+        var arg = e.ArgString.Trim().ToLowerInvariant();
+
+        if (arg == "ask")
+        {
+            BotReply.Send(e.Mobile, "Target the player a bot should ask something (yourself, too).");
+            e.Mobile.Target = new AskTarget();
+            return;
+        }
+
+        BotReply.Send(e.Mobile, MindTest(arg));
+    }
+
+    private sealed class AskTarget : Target
+    {
+        public AskTarget() : base(-1, false, TargetFlags.None)
+        {
+        }
+
+        protected override void OnTarget(Mobile from, object targeted)
+        {
+            if (targeted is not PlayerMobile player)
+            {
+                BotReply.Send(from, "That is not a player.");
+                return;
+            }
+
+            foreach (var line in MindAsk.AskNow(player))
+            {
+                BotReply.Send(from, line);
+            }
+        }
+    }
 
     internal static string MindTest(string arg)
     {
@@ -68,7 +103,7 @@ public static class MindCommands
                 }
             default:
                 {
-                    return "Usage: [BotMindTest fast|normal|reset. Staff are never remarked on or asked: test with a normal player character.";
+                    return "Usage: [BotMindTest fast|normal|reset|ask. But for ask, staff are never remarked on or asked: test with a normal player character.";
                 }
         }
 

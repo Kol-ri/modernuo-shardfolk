@@ -67,7 +67,7 @@ public static class BotDanger
         }
         else
         {
-            place = $"in {RegionName(map, bot.Location)}";
+            place = Where(map, bot.Location);
         }
 
         brain.Watch?.Add($"killed by {killer} {place}");
@@ -79,7 +79,7 @@ public static class BotDanger
 
     // "at the old mine", "at a mine spot in the hills".
     private static string PlaceOf(Map map, Waypoint wp) =>
-        string.IsNullOrWhiteSpace(wp.Label) ? $"at a {wp.Kind.ToLowerInvariant()} spot in {RegionName(map, wp.Location)}" : $"at {wp.Label.Trim()}";
+        string.IsNullOrWhiteSpace(wp.Label) ? $"at a {wp.Kind.ToLowerInvariant()} spot {Where(map, wp.Location)}" : $"at {wp.Label.Trim()}";
 
     /// <summary>
     /// Where a death at <paramref name="p"/> is said to have been ("at the old mine", "in the hills"), and the spot it
@@ -89,7 +89,7 @@ public static class BotDanger
     {
         var wp = PlaceOfDeath(ref map, p, out _);
         at = wp?.Location ?? p;
-        return wp != null ? PlaceOf(map, wp) : $"in {RegionName(map, p)}";
+        return wp != null ? PlaceOf(map, wp) : Where(map, p);
     }
 
     /// <summary>"an orc" for a creature, "a player" for a player or a player's pet, else "something".</summary>
@@ -129,11 +129,8 @@ public static class BotDanger
     internal static bool IsPlaceMarked(Map map, Point3D p) =>
         PlaceOfDeath(ref map, p, out _) is { } wp && IsMarked(map, wp.Location);
 
-    internal static string RegionName(Map map, Point3D p)
-    {
-        var name = map == null ? null : Region.Find(p, map)?.Name;
-        return string.IsNullOrEmpty(name) ? map?.Name ?? "the wild" : name;
-    }
+    /// <summary>"in the hills", "near Vesper", or with nothing named around, the facet.</summary>
+    internal static string Where(Map map, Point3D p) => BotPlaces.Area(map, p) ?? $"in {map?.Name ?? "the wild"}";
 
     /// <summary>
     /// Where a death counts: inside a dungeon reached by teleporter (BotDungeons.SiteInside),

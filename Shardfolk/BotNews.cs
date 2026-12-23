@@ -102,7 +102,7 @@ public static class BotNews
     {
         if (brain != null)
         {
-            Add(BotNewsKind.ShopOpened, map, at, $"{brain.Profile.Name} opened a shop in {BotDanger.RegionName(map, at)}", brain.Profile.Serial);
+            Add(BotNewsKind.ShopOpened, map, at, $"{brain.Profile.Name} opened a shop {BotDanger.Where(map, at)}", brain.Profile.Serial);
         }
     }
 
@@ -182,7 +182,7 @@ public static class BotNews
             }
 
             var by = bc.LastKiller == null ? "" : BotManager.GetBrain(bc.LastKiller) is { } killer ? $" by {killer.Profile.Name}" : $" by {BotCombat.Describe(bc.LastKiller)}";
-            Add(BotNewsKind.StrongKill, bc.Map, bc.Location, $"{BotCombat.Describe(bc)} was brought down{by} in {BotDanger.RegionName(bc.Map, bc.Location)}");
+            Add(BotNewsKind.StrongKill, bc.Map, bc.Location, $"{BotCombat.Describe(bc)} was brought down{by} {BotDanger.Where(bc.Map, bc.Location)}");
             return;
         }
     }

@@ -12,7 +12,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 - New: the core keeps a short list of news in memory (bots that died, places that became dangerous, first shops, strong creatures slain near a bot), never with a player's name and never saved. Bots tell it when asked, and in `Shardfolk.Social`'s chatter.
 - Changed (`Shardfolk.Market`): with `shardfolk.mind.questions` on, "who sells X" with no seller nearby and "how much is X" about other goods than the player's last wts or wtb are answered by `Shardfolk.Mind`. Everything else, and with it off all of it, is as before.
 - Fixed: bots answered the chat of a player's ghost they could not see. Now only bots that can see the ghost answer it. Orders to party companions work as before.
-- New command (dev): `[BotMindTest fast|normal|reset` makes the limits on remarks and questions count in seconds, for testing.
+- New command (dev): `[BotMindTest fast|normal|reset` makes the limits on remarks and questions count in seconds, for testing, and `[BotMindTest ask` makes a bot ask the targeted player something now or says why none would.
+- Changed: a bot's death with no waypoint near is said to be in the named region there, else near the nearest town or waypoint, and only then on the facet.
 - Add-ons: `IBotAddon.OnSpeech` with the message type, `WaitsOnPlayer`, `AnswersQuestions`, `FindSeller` and `GoingPrice`; core `BotKnowledge` and `BotNews` (see `docs/writing-addons.md`).
 
 ## v2.15.0 (2026-12-23)

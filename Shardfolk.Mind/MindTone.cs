@@ -42,6 +42,7 @@ public enum MindSay
     NoDeathsThere,
     NoSuchPlace,
     SoldBy,
+    NoneInTown,
     SoldNowhere,
     PriceShops,
     PriceShopsPay,
@@ -146,6 +147,7 @@ public static class MindTone
 
         // {0} = who or where, {1} = the goods.
         [MindSay.SoldBy] = (["{0} sells {1}, friend", "for {1}, try {0}"], ["{0} sells {1}", "for {1}, try {0}"], ["{0} sells {1}", "{1}? {0}"]),
+        [MindSay.NoneInTown] = (["nobody in {0} that i know of, friend"], ["nobody in {0} that i know of"], ["nobody in {0}"]),
         [MindSay.SoldNowhere] = (["sorry friend, i know nobody who sells {1} in these parts"], ["i know nobody who sells {1} in these parts"], ["{1}? nobody i know of"]),
 
         // {0} = the goods, {1} = gold. What others ask and pay, never what this bot would.
