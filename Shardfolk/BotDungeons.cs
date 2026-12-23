@@ -592,6 +592,29 @@ public static class BotDungeons
         return best;
     }
 
+    /// <summary>
+    /// Is there any rated dungeon in the bot's work range on this map, whether or not it can get there or avoids it?
+    /// True as well for a bot that is on no map: nothing is known then.
+    /// </summary>
+    internal static bool AnyRatedInRange(BotBrain brain, Map map)
+    {
+        if (map == null || map == Map.Internal)
+        {
+            return true;
+        }
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) && wp.AppliesTo(map) &&
+                BotEconomy.Distance(brain.Home, wp.Location) <= BotConfig.MaxWorkDistance && Get(map, wp.Location, wp.Label).Threat > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Is there (still) a Dungeon waypoint at this spot?</summary>
     internal static bool IsEntrance(Map map, Point3D p)
     {

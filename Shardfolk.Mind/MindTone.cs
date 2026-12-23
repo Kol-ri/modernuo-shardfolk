@@ -192,7 +192,7 @@ public static class MindTone
         [MindSay.GoalArmour] = (["i'm putting gold by for better gear, friend"], ["i'm putting gold by for better gear"], ["better gear. it costs enough"]),
         [MindSay.GoalDungeon] = (["i mean to see {0} and come back alive, friend. wish me luck"], ["i mean to go to {0} and come back alive"], ["{0}. in, and out again alive"]),
         [MindSay.GoalSaving] = (["i'm saving for {0}, friend. little by little"], ["i'm saving for {0}"], ["{0}. it costs a fortune"]),
-        [MindSay.GoalNone] = (["nothing special, friend. i'm content as i am"], ["nothing special. i'm content as i am"], ["none. i'm fine as i am"]),
+        [MindSay.GoalNone] = (["nothing special, friend. i'm content as i am"], ["nothing special. i'm content as i am"], ["nothing. i'm fine as i am"]),
         [MindSay.GoalTrained] = (["i'm a {1} of {0} now! i can hardly believe it"], ["a {1} of {0} at last"], ["{1} of {0}. about time"]),
         [MindSay.GoalGeared] = (["that's the last of my new gear. doesnt it look fine!"], ["that's the last of my new gear"], ["new gear, all of it. it cost enough"]),
         [MindSay.GoalBraved] = (["i went to {0} and came back alive! what a day!"], ["i went to {0} and came back alive"], ["{0}. been there, still alive"]),

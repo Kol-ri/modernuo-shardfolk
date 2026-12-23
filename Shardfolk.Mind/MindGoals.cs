@@ -649,7 +649,10 @@ public static class MindGoals
         }
 
         site = BotDungeons.FindHarder(brain, bot, Stretched(brain, BotDungeons.HuntLimit(bot)));
-        return site == null ? "no rated dungeon in range is harder than its usual ones and still within its reach" : null;
+
+        return site != null ? null :
+            BotDungeons.AnyRatedInRange(brain, bot.Map) ? "no rated dungeon in range is harder than its usual ones and still within its reach" :
+            $"there is no rated dungeon within {BotConfig.MaxWorkDistance} tiles of its home (maxWorkDistance)";
     }
 
     private static bool IsHunter(BotProfile p) => BotOutfitBuilder.RoleOf(p.Job) != OutfitRole.Clothes;
