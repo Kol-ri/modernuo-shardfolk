@@ -192,6 +192,22 @@ public static class MarketPrices
     /// </summary>
     public static long AskFor(BotBrain brain, MarketQuote quote) => AskFor(quote, BotTraits.Of(brain?.Profile).Greed);
 
+    /// <summary>
+    /// What this bot asks of this player: <see cref="AskFor(BotBrain, MarketQuote)"/>, less what it lets a
+    /// friend off (<see cref="BotAddons.SpreadOff"/>), never below <see cref="LowestAsk"/>. Every price a bot
+    /// names to a player comes from here; its shop has one price for all and does not.
+    /// </summary>
+    public static long AskFor(BotBrain brain, MarketQuote quote, Mobile player) =>
+        LessSpread(quote, AskFor(brain, quote), BotAddons.SpreadOff(brain, player), MarketConfig.SpreadPercent);
+
+    /// <summary>
+    /// <paramref name="ask"/> less <paramref name="off"/> percent of the plain gap between bid and ask: twice
+    /// spreadPercent (once below the reference, once above) of the lot's middle price, not the wider gap that a
+    /// big lot has.
+    /// </summary>
+    internal static long LessSpread(MarketQuote quote, long ask, int off, int spreadPercent) =>
+        off <= 0 ? ask : Math.Max(Math.Min(ask, LowestAsk(quote)), ask - quote.Middle * 2 * spreadPercent * off / 10_000);
+
     /// <inheritdoc cref="AskFor(BotBrain, MarketQuote)"/>
     internal static long AskFor(MarketQuote quote, int greed)
     {

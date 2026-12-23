@@ -90,6 +90,11 @@ bot (Warmth 35 or less) may refuse to wait, follow, guide or party up, a cautiou
 less) anything outside the guards. The chance is 25 to 75 percent, scaled by `traitSpread`, and the
 answer stands for 10 minutes, so asking again does not help.
 
+With `Shardfolk.Social`, the bot's [standing](../Shardfolk.Social/README.md#standing) for the player
+counts too, as it is at that moment: a grumpy bot does not refuse a friend (a cautious one still
+refuses what is dangerous), and one with a grudge (-20 or below) answers every request with "Get
+lost.", except "go away" and ending what it is already doing.
+
 **When it ends.** At once and without a word when the bot is hurt or attacked. Also when the player
 is 30 or more tiles away (following and guiding), logs out or dies, or when something else takes the
 bot (a trade, a party). Nothing about requests is saved.

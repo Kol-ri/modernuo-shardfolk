@@ -1,8 +1,9 @@
 # Shardfolk.Social (add-on)
 
 Bots remember the players they meet, and idle bots chat with each other where a player can
-see them. No ModernUO patch; works with or without `Shardfolk.Parties` (it hears about
-parties through the core's `BotEvents`). With the add-on installed, the core no longer writes
+see them. It needs no ModernUO patch of its own, but notices heals and resurrections only with the
+bot death and resurrection patches (see [patches](../patches/README.md)). It works with or without
+the other add-ons (it hears about parties and trades through the core's `BotEvents`). With the add-on installed, the core no longer writes
 "Talked with X." into a bot's memory: the social memory keeps that instead.
 
 ## Memory
@@ -13,17 +14,28 @@ facts, never guesses:
 | Note | When |
 |---|---|
 | met | the bot first greets or answers the player ("you met in Britain") |
-| traded | the bot buys from the player's vendor ("you bought a katana from their vendor for 120 gold") |
+| traded | the bot buys from the player's vendor ("you bought a katana from their vendor for 120 gold"), or trades with the player ("you sold them 40 iron ingots for 199 gold") |
+| gave gold | the player lets the bot keep gold over the price in a trade (a tip) |
 | partied | the bot joins the player's party (any add-on that runs parties raises it) |
 | fought beside | the player also hurt a creature the bot hunted, or fought for its party, and the fight ended |
 | helped by | the player also hurt a creature that attacked the bot (the bot fought back or fled) |
-| attacked by | the player, or their pet, attacked or killed the bot |
+| healed | the player gives the bot back health it was missing (once a minute; not after hurting it in the last 10 minutes) |
+| resurrected | the player brings the bot back to life (not after hurting it in the last 10 minutes) |
+| insulted | the player insults the bot in chat, by name or while talking with it (once a minute) |
+| attacked by | the player, or their pet, struck the bot first; once per fight |
+| killed | the player, or their pet, killed the bot, having struck first |
+
+Attacks count only for whoever struck first: a companion ordered onto a player starts that fight
+itself, so what the player does back is not held against them. Two quiet minutes end a fight. (With
+[`standing`](#standing) off, trades and gifts in the trade window, heals, resurrections and insults
+leave no note, and any fight with a player, whoever began it, is "attacked by".)
 
 Each note is at most 80 characters with its place (region) and date; the same fact again only
 counts up ("(3 times)"). A pair also keeps its first-met date and how many times the bot
 answered the player. Json storage keeps `notesPerPlayer` notes per player (the least
-important, then the oldest, go first; importance: met 1, traded 2, partied and fought beside
-3, helped and attacked by 4) and `playersPerBot` players per bot (the least recently seen
+important, then the oldest, go first; importance: met 1, traded and gave gold 2, partied, fought
+beside, healed and insulted 3, helped, resurrected, attacked by and killed 4; with `standing` on,
+attacks and kills outrank everything else) and `playersPerBot` players per bot (the least recently seen
 go first). A player character that is deleted or renamed is forgotten, and so is every
 player a deleted or retired bot knew. Offline bots (daily rhythm) keep their memory. If a bot
 was deleted while this add-on was off, a new bot with its serial does not inherit its memory:
@@ -40,6 +52,63 @@ you joined their party, Britain, 14 Dec; you bought a katana from their vendor f
 
 Up to `promptNotes` notes go in, the most important and newest first. Greetings use the
 memory too ("Lacey! Thanks again for the help.", "You again, Lacey. Keep your distance.").
+
+## Standing
+
+What a bot remembers adds up to what it thinks of the player: from -100 to 100, 0 for a stranger.
+At 40 and up the player is a **friend**, at -20 and down the bot holds a **grudge**.
+
+| Deed | Points | At most, in all |
+|---|---|---|
+| talked | +1 | 5 |
+| traded | +4 | 12 |
+| partied | +10 | 12 |
+| gave gold | +2 per 100 gold (`giftStandingPerDay` a day) | 20 |
+| fought beside | +8 | 24 |
+| healed or resurrected | +12 | 24 |
+| helped | +15 | 45 |
+| insulted | -8 | -40 |
+| attacked | -30 | no limit |
+| killed | -50 (the attack counts too: -80 in all) | no limit |
+
+Each deed loses half its weight every `standingHalfLifeDays`, from its own day, so both friendships
+and grudges wear off. A player's standing with one bot rises by at most `standingGainPerDay` a day
+(UTC); losses have no daily limit. Several kills add up below -100, so such a grudge takes longer to
+wear off.
+
+What it changes:
+
+- **Greetings.** Warm for a friend, cold for a grudge, and none at all below -50. A bot walks off from
+  a player who killed it in the last 24 hours, at most once in 30 minutes, and never out of a fight, a
+  trade, a party or something it is doing for someone. A bot that has got over an old attack no longer
+  brings it up.
+- **Chat.** The LLM prompt says "whom you count a friend" or "against whom you hold a grudge" in place
+  of "whom you know". A reply that offers a discount or a gift is dropped for a canned line: prices are
+  the market's and bots give nothing away.
+- **Trade** (`Shardfolk.Market`). Every friend pays about 4.5% less (`friendSpreadPercent`); at `grudgeRefuseBelow` and
+  below the bot does not trade. See [its README](../Shardfolk.Market/README.md#friends-and-grudges).
+- **Requests** (`Shardfolk.Mind`). A friend is not refused out of grumpiness; a grudge hears "Get lost."
+- **Parties** (`Shardfolk.Parties`). Below -20 the bot does not join.
+
+Insults are a short list of whole words, and count only when aimed at the bot: "you idiot" or "Bob,
+idiot", not "that idiot attacked me". `insultWords` adds to the list.
+
+The standing is kept as a small record beside the notes, one fading number per kind of deed, so it
+does not change when notes are merged, folded or dropped. For players known from before the record
+existed it is worked out once from their notes: roughly, since a repeated note keeps only its newest
+date.
+
+`[BotSocial standing <bot> <player>` shows a standing and what it is made of; with `reset` the bot is
+neutral again and keeps its memories. `[BotWatch` shows staff their own standing with the bot. With
+`standing` off every player is neutral and all of the above is gone; deeds done meanwhile are not
+added afterwards for players who already have a record.
+
+**Going back to a version without standing (v2.14.0 or older).** Nothing fails and no note is lost, but
+that version does not know the new kinds of note: it shows their text, ranks them as important as an
+attack, greets a player whose most important note is one of them in general words, and folds them
+(SQLite) as "attacked you". With json storage the standings go with its first save and are worked out
+again from the notes when you upgrade (a staff reset is lost); in `social.db` they stay, without the
+deeds of the time between.
 
 ## Bot chatter
 
@@ -120,3 +189,10 @@ background, then renames `social.json` to `social.json.migrated`. It refuses unl
 | `sqlitePlayersPerBot` | `500` | SQLite: players a bot remembers; the least recently seen go first. |
 | `sqliteMaxDays` | `365` | SQLite: notes older than this are folded into the summary. |
 | `sqliteMaxMB` | `200` | SQLite: above this, prune harder and warn. |
+| `standing` | `true` | Bots like or dislike players by what they did (see [Standing](#standing)). Off = every player is neutral. |
+| `standingHalfLifeDays` | `14` | A deed counts half as much after this many days. |
+| `standingGainPerDay` | `25` | The most a player's standing with one bot rises in a day. |
+| `giftStandingPerDay` | `10` | The most of that a day's gifts of gold bring. |
+| `friendSpreadPercent` | `25` | How much of the plain gap between bid and ask (twice `shardfolk.market.spreadPercent` of the middle price) any friend gets off: about 4.5% off the ask with both defaults. 0 = no discount. |
+| `grudgeRefuseBelow` | `-50` | At or below this standing a bot does not trade with the player (-100 to 0; 0 = refuses anyone below neutral). |
+| `insultWords` | *(empty)* | More words or phrases taken as insults, separated by commas. |

@@ -57,6 +57,27 @@ public interface IBotAddon
     /// <summary>Game loop: a greeting for <paramref name="player"/> in place of the core's canned one, or null.</summary>
     string Greeting(BotBrain brain, PlayerMobile player) => null;
 
+    /// <summary>
+    /// Game loop, when the bot notices a player it could greet (every few seconds near one: keep it cheap):
+    /// greet as usual, say nothing, or walk off. The first add-on that says other than Greet decides.
+    /// </summary>
+    BotWelcome Welcome(BotBrain brain, PlayerMobile player) => BotWelcome.Greet;
+
+    /// <summary>
+    /// Game loop: what the bot thinks of this player, -100 to 100 (<see cref="BotStanding"/>), or null if the
+    /// add-on keeps no score. Read it through <see cref="BotAddons.StandingOf"/>.
+    /// </summary>
+    int? Standing(BotBrain brain, Mobile player) => null;
+
+    /// <summary>
+    /// Game loop: how much of the plain gap between bid and ask the bot lets this player off when it sells to them, in
+    /// percent (0 to 100). The add-on that prices keeps its own floor under it.
+    /// </summary>
+    int SpreadOff(BotBrain brain, Mobile player) => 0;
+
+    /// <summary>Game loop: true if the bot will not trade with this player, nor offer them anything.</summary>
+    bool RefusesTrade(BotBrain brain, Mobile player) => false;
+
     /// <summary>Lines for [BotStats (keep each short enough for a client line).</summary>
     void AddStatsLines(List<string> lines)
     {
@@ -489,5 +510,77 @@ public static class BotAddons
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// What the bot thinks of this player, -100 to 100 (<see cref="BotStanding"/>), from the first add-on that
+    /// keeps count (<see cref="IBotAddon.Standing"/>). Null = nobody does: treat it as neutral. Compared with a
+    /// number, null is neither above nor below it. Ask when it matters; do not keep it.
+    /// </summary>
+    public static int? StandingOf(BotBrain brain, Mobile player)
+    {
+        if (brain == null || player == null)
+        {
+            return null;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.Standing(brain, player) is { } standing)
+            {
+                return standing;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>How the bot receives this player: the first add-on's say other than Greet (<see cref="IBotAddon.Welcome"/>).</summary>
+    internal static BotWelcome Welcome(BotBrain brain, PlayerMobile player)
+    {
+        foreach (var addon in _addons)
+        {
+            var welcome = addon.Welcome(brain, player);
+
+            if (welcome != BotWelcome.Greet)
+            {
+                return welcome;
+            }
+        }
+
+        return BotWelcome.Greet;
+    }
+
+    /// <summary>The most any add-on takes off the price spread for this player, in percent (<see cref="IBotAddon.SpreadOff"/>), 0 to 100.</summary>
+    public static int SpreadOff(BotBrain brain, Mobile player)
+    {
+        var most = 0;
+
+        if (brain != null && player != null)
+        {
+            foreach (var addon in _addons)
+            {
+                most = Math.Max(most, addon.SpreadOff(brain, player));
+            }
+        }
+
+        return Math.Min(100, most);
+    }
+
+    /// <summary>True if the bot will not trade with this player at all (<see cref="IBotAddon.RefusesTrade"/>).</summary>
+    public static bool RefusesTrade(BotBrain brain, Mobile player)
+    {
+        if (brain != null && player != null)
+        {
+            foreach (var addon in _addons)
+            {
+                if (addon.RefusesTrade(brain, player))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 }

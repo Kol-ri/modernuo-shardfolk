@@ -187,6 +187,31 @@ public static class BotManager
         }
     }
 
+    /// <summary>
+    /// <paramref name="m"/> got back <paramref name="restored"/> health from <paramref name="from"/>. Called by
+    /// ModernUO's PlayerMobile.OnHeal for every player and bot (see patches/README.md, "Bot death patch");
+    /// only a bot healed by a real player matters (<see cref="BotDeeds.NoteHeal"/>).
+    /// </summary>
+    public static void OnHealed(Mobile m, int restored, Mobile from)
+    {
+        if (restored > 0 && from != m && GetBrain(m) is { } brain)
+        {
+            BotDeeds.NoteHeal(brain, restored, from);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="m"/> accepted a resurrection from <paramref name="healer"/>, a player. Called by
+    /// ModernUO's ResurrectGump.Accept (see patches/README.md, "Bot resurrection patch").
+    /// </summary>
+    public static void OnResurrected(Mobile m, Mobile healer)
+    {
+        if (m is { Alive: true } && GetBrain(m) is { } brain)
+        {
+            BotDeeds.NoteResurrection(brain, healer);
+        }
+    }
+
     /// <summary>True if this mobile is a dormant bot (over shardfolk.maxActive); IsBot is false for it.</summary>
     internal static bool IsDormant(Mobile m) => m != null && _dormant.Contains(m.Serial.Value);
 
@@ -287,6 +312,7 @@ public static class BotManager
         // Count once now and then every 2 seconds. Cheap, and avoids every bot scanning clients.
         CountPlayers();
         Timer.StartTimer(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), CountPlayers);
+        BotDeeds.Start();
 
         var mergedNotes = 0;
         var mergedBots = 0;

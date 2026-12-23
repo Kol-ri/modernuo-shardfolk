@@ -193,6 +193,6 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 ## Add-on settings
 
 - [Shardfolk.Parties settings (`shardfolk.parties.*`)](../Shardfolk.Parties/README.md#settings-shardfolkparties)
-- [Shardfolk.Social settings (`shardfolk.social.*`)](../Shardfolk.Social/README.md#settings-shardfolksocial)
+- [Shardfolk.Social settings (`shardfolk.social.*`)](../Shardfolk.Social/README.md#settings-shardfolksocial), with those for friends and grudges (`standing`, `friendSpreadPercent`, `grudgeRefuseBelow` and others)
 - [Shardfolk.Market settings (`shardfolk.market.*`)](../Shardfolk.Market/README.md#settings-shardfolkmarket)
 - [Shardfolk.Mind settings (`shardfolk.mind.*`)](../Shardfolk.Mind/README.md#settings-shardfolkmind)

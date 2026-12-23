@@ -41,7 +41,10 @@ public enum MindSay
     Taken,
     TooMany,
     Unwilling,
-    NowhereToGo
+    NowhereToGo,
+
+    /// <summary>To a player it holds a grudge against, whatever they ask.</summary>
+    GetLost
 }
 
 public static class MindTone
@@ -98,7 +101,8 @@ public static class MindTone
         [MindSay.Taken] = (["sorry, i promised {0} my time just now"], ["cant, i'm with {0} just now"], ["no. i'm with {0}"]),
         [MindSay.TooMany] = (["sorry friend, you've enough of us helping you already"], ["you've enough of us helping you already"], ["no. you've others running about for you already"]),
         [MindSay.Unwilling] = (["sorry, not today"], ["no, not today"], ["no. find someone else", "not a chance", "do i look like your servant? no"]),
-        [MindSay.NowhereToGo] = (["sorry friend, there's nowhere for me to go"], ["there's nowhere for me to go"], ["go where? there's no room. you go"])
+        [MindSay.NowhereToGo] = (["sorry friend, there's nowhere for me to go"], ["there's nowhere for me to go"], ["go where? there's no room. you go"]),
+        [MindSay.GetLost] = (["Get lost."], ["Get lost."], ["Get lost."])
     };
 
     /// <summary>

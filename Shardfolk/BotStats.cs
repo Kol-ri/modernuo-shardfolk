@@ -781,6 +781,11 @@ public static class BotStats
         {
             BotReply.Send(m, line);
         }
+
+        if (BotAddons.StandingOf(brain, m) is { } standing)
+        {
+            BotReply.Send(m, $"Your standing with it: {BotStanding.Describe(standing)}");
+        }
     }
 
     /// <summary>Starts recording <paramref name="brain"/>'s decisions, ending any other watch ([BotWatch, [Bots).</summary>

@@ -72,6 +72,7 @@ public static class BotDanger
 
         brain.Watch?.Add($"killed by {killer} {place}");
         BotEvents.RaiseDied(brain, bot.LastKiller, place);
+        BotDeeds.NoteDeath(brain, bot.LastKiller);
         return $"Was killed by {killer} {place} and had to be resurrected.";
     }
 

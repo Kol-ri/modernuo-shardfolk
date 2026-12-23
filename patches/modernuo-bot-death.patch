@@ -1,11 +1,19 @@
 diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
-index c190c1572..11d8c81c3 100644
+index 98de285bf..1646e3c61 100644
 --- a/Projects/UOContent/Mobiles/PlayerMobile.cs
 +++ b/Projects/UOContent/Mobiles/PlayerMobile.cs
-@@ -2405,6 +2405,10 @@ public override void OnDamage(int amount, Mobile from, bool willKill)
+@@ -2407,6 +2407,18 @@ public override void OnDamage(int amount, Mobile from, bool willKill)
              base.OnDamage(amount, from, willKill);
          }
  
++        // Player bots remember who heals them; only health they were really missing counts.
++        public override void OnHeal(ref int amount, Mobile from)
++        {
++            base.OnHeal(ref amount, from);
++
++            Shardfolk.BotManager.OnHealed(this, Math.Min(amount, HitsMax - Hits), from);
++        }
++
 +        // Player bots have no Player flag, which Mobile.Alive needs to count a ghost body as dead.
 +        public override bool Alive =>
 +            base.Alive && !(!Player && Body.IsGhost && Shardfolk.BotManager.KeepsBodyOnDeath(this));
@@ -13,7 +21,7 @@ index c190c1572..11d8c81c3 100644
          public override void Resurrect()
          {
              var wasAlive = Alive;
-@@ -2506,7 +2510,24 @@ public override DeathMoveResult GetInventoryMoveResultFor(Item item)
+@@ -2508,7 +2520,24 @@ public override DeathMoveResult GetInventoryMoveResultFor(Item item)
  
          public override void OnDeath(Container c)
          {

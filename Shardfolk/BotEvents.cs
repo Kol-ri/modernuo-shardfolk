@@ -54,6 +54,12 @@ public static class BotEvents
     /// <summary>A bot died: (brain, killer or null, place as text, e.g. "at Britain Mine").</summary>
     public static event Action<BotBrain, Mobile, string> Died;
 
+    /// <summary>
+    /// A real player did something to a bot, or for it: (brain, player, deed). An attack or a kill only if
+    /// the player struck first (<see cref="BotDeeds"/>).
+    /// </summary>
+    public static event Action<BotBrain, PlayerMobile, BotPlayerDeed> PlayerDeed;
+
     internal static void RaiseVendorBought(BotBrain brain, Mobile vendor, Mobile owner, string item, int amount, int price)
     {
         if (brain != null && VendorBought != null)
@@ -93,6 +99,15 @@ public static class BotEvents
         if (brain != null && Died != null)
         {
             Run(() => Died(brain, killer, place));
+        }
+    }
+
+    /// <summary>For the core, and for an add-on that trades with players. Game loop.</summary>
+    public static void RaisePlayerDeed(BotBrain brain, PlayerMobile player, BotPlayerDeed deed)
+    {
+        if (brain != null && player != null && PlayerDeed != null)
+        {
+            Run(() => PlayerDeed(brain, player, deed));
         }
     }
 

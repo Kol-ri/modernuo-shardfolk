@@ -78,6 +78,13 @@ public sealed class JsonSocialStore : ISocialStore
             }
 
             pair.Notes ??= new List<SocialNote>();
+
+            if (SocialConfig.Standing && pair.Score == null)
+            {
+                pair.Score = SocialStanding.Estimate(pair.Notes, pair.Folded, pair.Talks, pair.LastSeen);
+                _dirty = true;
+            }
+
             Pairs(pair.Bot)[pair.Player] = pair;
             _pairs++;
             _notes += pair.Notes.Count;
@@ -183,21 +190,48 @@ public sealed class JsonSocialStore : ISocialStore
 
     public void Touch(uint bot, string botName, uint player, string playerName, string place, bool talked)
     {
-        var pair = GetOrAdd(bot, botName, player, playerName, place, DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        var pair = GetOrAdd(bot, botName, player, playerName, place, now);
 
         if (talked)
         {
             pair.Talks++;
+            Count(pair, StandingDeed.Talked, now, 0);
         }
     }
 
-    public void AddNote(uint bot, string botName, uint player, string playerName, SocialNoteKind kind, string text, string place)
+    public void AddNote(uint bot, string botName, uint player, string playerName, SocialNoteKind kind, string text, string place, int gold = 0)
     {
         var now = DateTime.UtcNow;
         var pair = GetOrAdd(bot, botName, player, playerName, place, now);
         var before = pair.Notes.Count;
         SocialNotes.AddTo(pair, kind, text, place, now, _notesPerPair);
         _notes += pair.Notes.Count - before;
+
+        if (SocialStanding.DeedOf(kind) is { } deed)
+        {
+            Count(pair, deed, now, gold);
+        }
+    }
+
+    private static void Count(SocialPair pair, StandingDeed deed, DateTime now, int gold)
+    {
+        if (SocialConfig.Standing)
+        {
+            (pair.Score ??= new SocialStanding()).Add(deed, now, gold);
+        }
+    }
+
+    public bool ResetStanding(uint bot, uint player)
+    {
+        if (Get(bot, player) is not { } pair)
+        {
+            return false;
+        }
+
+        pair.Score = new SocialStanding();
+        _dirty = true;
+        return true;
     }
 
     public int Forget(uint bot, uint? player)

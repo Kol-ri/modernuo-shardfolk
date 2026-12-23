@@ -84,6 +84,13 @@ public static class MindRequests
             return OnWhereQuestion(brain, player, request);
         }
 
+        if (request.Kind == BotRequestKind.PartyUp && HoldsGrudge(brain, player))
+        {
+            BotStats.AddRequest(request.Kind, BotRequestOutcome.Refused);
+            BotRequests.Reply(brain, player, text, Line(brain, MindSay.GetLost));
+            return true;
+        }
+
         // Parties does the joining; whether this bot cares to is its nature.
         if (request.Kind == BotRequestKind.PartyUp && brain.BusyWith == null && MoodRefuses(brain, player, false))
         {
@@ -107,6 +114,13 @@ public static class MindRequests
         if (!BotPlaces.TryFind(brain, bot, request.Place, out var place, true) || place.Map != bot.Map || place.Kind == BotPlaceKind.DungeonInside)
         {
             return false;
+        }
+
+        if (HoldsGrudge(brain, player))
+        {
+            BotStats.AddRequest(request.Kind, BotRequestOutcome.Refused);
+            BotRequests.Reply(brain, player, request.Text, Line(brain, MindSay.GetLost));
+            return true;
         }
 
         if (brain.BusyWith == null && (brain.Request == null || brain.Request.Player == player) && player.Combatant != bot &&
@@ -163,6 +177,12 @@ public static class MindRequests
         if (request.Kind is not (BotRequestKind.Follow or BotRequestKind.Guide or BotRequestKind.Wait or BotRequestKind.GoAway or BotRequestKind.WhatAreYouDoing))
         {
             return BotRequestResult.NotHandled;
+        }
+
+        // Asked to go, it goes: that is what both want.
+        if (request.Kind != BotRequestKind.GoAway && HoldsGrudge(brain, player))
+        {
+            return No(brain, player, request, "holds a grudge", Line(brain, MindSay.GetLost));
         }
 
         if (request.Kind == BotRequestKind.WhatAreYouDoing)
@@ -366,13 +386,22 @@ public static class MindRequests
         return true;
     }
 
+    private static bool HoldsGrudge(BotBrain brain, PlayerMobile player) => BotStanding.IsGrudge(BotAddons.StandingOf(brain, player));
+
     /// <summary>
     /// Does this bot refuse this player by nature: a grumpy one any favour, a cautious one
     /// (<paramref name="danger"/>) what is outside the guards? Rolled once, then the same for ten minutes.
+    /// A friend is not refused a favour; the danger is no less for being asked by one.
     /// </summary>
     internal static bool MoodRefuses(BotBrain brain, PlayerMobile player, bool danger)
     {
         if (!MindConfig.Personality)
+        {
+            return false;
+        }
+
+        // Asked each time, not kept with the mood: a friendship can end within its ten minutes.
+        if (!danger && BotStanding.IsFriend(BotAddons.StandingOf(brain, player)))
         {
             return false;
         }

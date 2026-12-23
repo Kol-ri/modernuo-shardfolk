@@ -3,6 +3,7 @@
 //
 //  [BotSocial <bot>                     what a bot remembers about players (GameMaster)
 //  [BotSocial forget <bot> [player]     forgets one player, or all (GameMaster)
+//  [BotSocial standing <bot> <player> [reset]   what the bot thinks of a player; reset = neutral, notes kept (GameMaster)
 //  [BotSocial vacuum                    compacts social.db now (GameMaster, sqlite storage)
 //  [BotSocial migrate                   copies social.json into an empty social.db (Administrator)
 //  Names with a space go in quotes: [BotSocial forget "Hank Ironhand" Kolri
@@ -24,8 +25,8 @@ public static class SocialCommands
     internal static void Register() =>
         CommandSystem.Register("BotSocial", AccessLevel.GameMaster, BotSocial_OnCommand);
 
-    [Usage("BotSocial <bot> | forget <bot> [player] | vacuum | migrate")]
-    [Description("Shows or forgets what a bot remembers about players; vacuum compacts social.db; migrate (Administrator) copies social.json into an empty social.db.")]
+    [Usage("BotSocial <bot> | forget <bot> [player] | standing <bot> <player> [reset] | vacuum | migrate")]
+    [Description("Shows or forgets what a bot remembers about players; standing shows what it thinks of one, reset makes it neutral; vacuum compacts social.db; migrate (Administrator) copies social.json into an empty social.db.")]
     private static void BotSocial_OnCommand(CommandEventArgs e)
     {
         var from = e.Mobile;
@@ -39,7 +40,7 @@ public static class SocialCommands
 
         if (args.Count == 0)
         {
-            BotReply.Send(from, "Usage: [BotSocial <bot> | forget <bot> [player] | vacuum | migrate");
+            BotReply.Send(from, "Usage: [BotSocial <bot> | forget <bot> [player] | standing <bot> <player> [reset] | vacuum | migrate");
             return;
         }
 
@@ -48,6 +49,17 @@ public static class SocialCommands
             case "forget" when args.Count >= 2:
                 {
                     Forget(from, args[1], args.Count >= 3 ? string.Join(' ', args.GetRange(2, args.Count - 2)) : null);
+                    return;
+                }
+            case "standing" when args.Count >= 3:
+                {
+                    var reset = args.Count >= 4 && args[^1].Equals("reset", StringComparison.OrdinalIgnoreCase);
+                    ShowStanding(from, args[1], string.Join(' ', args.GetRange(2, args.Count - (reset ? 3 : 2))), reset);
+                    return;
+                }
+            case "standing":
+                {
+                    BotReply.Send(from, "Usage: [BotSocial standing <bot> <player> [reset] (names with a space in quotes)");
                     return;
                 }
             case "vacuum":
@@ -169,6 +181,93 @@ public static class SocialCommands
             return;
         }
 
+        if (FindPlayer(bot, playerName) is not { } serial)
+        {
+            BotReply.Send(from, $"{brain.Profile.Name} does not remember '{playerName}' (name, or serial of a player who is not online).");
+            return;
+        }
+
+        BotSocial.Store.Forget(bot, serial);
+        BotReply.Send(from, $"{brain.Profile.Name} forgot {playerName}.");
+    }
+
+    private static void ShowStanding(Mobile from, string botName, string playerName, bool reset)
+    {
+        if (!SocialConfig.Standing)
+        {
+            BotReply.Send(from, "Standing is off (shardfolk.social.standing): every player is neutral.");
+            return;
+        }
+
+        if (FindBot(from, botName) is not { } brain)
+        {
+            return;
+        }
+
+        var bot = brain.Profile.Serial;
+
+        if (FindPlayer(bot, playerName) is not { } serial)
+        {
+            BotReply.Send(from, $"{brain.Profile.Name} does not remember '{playerName}' (name, or serial of a player who is not online).");
+            return;
+        }
+
+        if (reset)
+        {
+            var known = BotSocial.Store.ResetStanding(bot, serial);
+            BotReply.Send(
+                from,
+                known ? $"{brain.Profile.Name} is neutral towards {playerName} now; it keeps its memories." :
+                BotSocial.Store.Mode == "sqlite" ? $"{playerName} is not in memory now; a stored standing with {brain.Profile.Name} is set to neutral." :
+                $"{brain.Profile.Name} does not know {playerName}: nothing to reset."
+            );
+            return;
+        }
+
+        if (BotSocial.Store.Get(bot, serial)?.Score is not { } score)
+        {
+            BotReply.Send(from, $"{brain.Profile.Name} has no standing for {playerName} in memory (0, or not loaded: players load when they log in).");
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        var parts = new List<string>();
+
+        foreach (var deed in Enum.GetValues<StandingDeed>())
+        {
+            var points = score.Points(deed, now);
+
+            if (Math.Abs(points) >= 0.05)
+            {
+                parts.Add($"{DeedName(deed)} {points:+0.#;-0.#}");
+            }
+        }
+
+        BotReply.Send(from, $"{brain.Profile.Name} on {playerName}: {BotStanding.Describe(score.Total(now))}");
+
+        if (parts.Count > 0)
+        {
+            BotReply.Send(from, $"  {string.Join(", ", parts)}");
+        }
+
+        if (score.KilledAt is { } killed)
+        {
+            BotReply.Send(from, $"  last killed by them {SocialNotes.Date(killed, now)} {killed:HH:mm} UTC");
+        }
+    }
+
+    private static string DeedName(StandingDeed deed) =>
+        deed switch
+        {
+            StandingDeed.GaveGold     => "gave gold",
+            StandingDeed.FoughtBeside => "fought beside",
+            StandingDeed.Healed       => "healed or resurrected",
+            _                         => deed.ToString().ToLowerInvariant()
+        };
+
+    // By name among those the bot knows, then among those online; else a serial.
+    private static uint? FindPlayer(uint bot, string playerName)
+    {
         uint? serial = null;
 
         foreach (var p in BotSocial.Store.PairsOf(bot))
@@ -197,14 +296,7 @@ public static class SocialCommands
             serial = raw;
         }
 
-        if (serial == null)
-        {
-            BotReply.Send(from, $"{brain.Profile.Name} does not remember '{playerName}' (name, or serial of a player who is not online).");
-            return;
-        }
-
-        BotSocial.Store.Forget(bot, serial);
-        BotReply.Send(from, $"{brain.Profile.Name} forgot {playerName}.");
+        return serial;
     }
 
     private static bool TryParseSerial(string text, out uint serial)

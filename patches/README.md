@@ -16,6 +16,11 @@ stock ModernUO. The patch adds nothing to the world save. Without it (or with
 start-up, and a bot saved as a ghost loads as a living, ghost-bodied mobile until the patch
 and module are back; nothing fails at load.
 
+It also overrides `OnHeal`, which tells the module who healed a bot and by how much
+(`BotManager.OnHealed`): `Shardfolk.Social` counts it for the player's
+[standing](../Shardfolk.Social/README.md#standing). Healing itself is unchanged. With the older
+patch, without `OnHeal`, the module builds and runs the same, but bots do not notice being healed.
+
 ## Party invite patch
 
 Bot bodies do not carry the `Mobile.Player` flag, and ModernUO's party "Add" checks reject
@@ -41,3 +46,10 @@ from the spell, a bandage, a healer NPC or Noble Sacrifice then works on bots as
 (a healer's fee comes out of the bot's bank). The patch adds nothing to the world save. It
 needs the bot death patch (a bot that is deleted on death has no ghost to resurrect). Without
 it, players cannot resurrect bots, which come back on their own as before.
+
+`Accept` also tells the module which player brought the ghost back (`BotManager.OnResurrected`), so
+the bot remembers them. With the older patch, without that call, bots are resurrected all the same
+but do not remember by whom.
+
+To go from an older version of either patch to this one, reverse the old one (`git apply -R` with
+the old file) before applying the new one.
