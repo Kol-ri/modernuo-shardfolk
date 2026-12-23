@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.16.0 (2026-12-23)
+
 - New (`Shardfolk.Mind`): bots answer questions about the world: "which dungeon suits me?", "is Despise dangerous?", "who sells boards?", "how much is a katana?", "any news?", "anyone died lately?", "what time is it?", "when is it busy?". One bot answers, from what the server really knows and by the asking player's own strength, never through the LLM; what it does not know it says it does not know, and a dungeon nobody has rated is never called safe. When it names a place, "take me there" leads to it. Setting `shardfolk.mind.questions` (true).
 - New (`Shardfolk.Mind`): bots notice players: something new or exceptional they wear, a strong creature they slew, their death (one kind word and the way to a healer), an emote, or standing still for long. At most one remark per player in `shardfolk.mind.noticeMinutes` (5), whichever bot makes it; idle after `.idleNoticeMinutes` (10). Never to staff, to someone hidden, or to a player who is talking with a bot, trading or fighting. While `shardfolk.mind.notice` (true) is on, a player's emote is answered with an emote or not at all, and no longer goes to chat or the LLM.
 - New (`Shardfolk.Mind`): friendly, talkative bots now and then ask a player something they really wonder about: a price, a dungeon, the player's gear. At most one question per player in `shardfolk.mind.askMinutes` (15). Setting `shardfolk.mind.askPlayers` (true).
