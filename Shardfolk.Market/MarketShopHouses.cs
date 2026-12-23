@@ -526,6 +526,20 @@ public static class MarketShopHouses
         _resting.Remove(serial);
     }
 
+    // ---- What it works towards --------------------------------------------------------------
+
+    /// <summary>A saver's goal, its shop house; null for any other bot, also for one that gave up for now.</summary>
+    internal static BotGoal? GoalOf(BotBrain brain)
+    {
+        if (!_savers.TryGetValue(brain.Profile.Serial, out var s))
+        {
+            return null;
+        }
+
+        var gold = brain.Body is { Deleted: false } bot ? GoldOf(bot) : 0;
+        return new BotGoal(BotGoalKind.Shop, "a shop of my own", $"a shop of its own, {gold} of {Target(s)} gp");
+    }
+
     // ---- What staff see ------------------------------------------------------------------
 
     internal static string WatchLine(BotBrain brain)

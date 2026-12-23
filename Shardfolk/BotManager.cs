@@ -218,6 +218,45 @@ public static class BotManager
     /// <summary>How many real players (clients with a character) are online. Bots freeze at 0.</summary>
     public static int PlayersOnline { get; private set; }
 
+    // The running clock: the time bots were not all paused (pauseWhenEmpty). Moved on only when a pause
+    // starts or ends, so reading it is a subtraction.
+    private static long _ranMs;
+    private static long _runningSince;
+    private static bool _running;
+    private static long _clockAheadForTests;
+
+    private static long ClockNow => Core.TickCount + _clockAheadForTests;
+
+    /// <summary>
+    /// How long bots have been running since start-up, in ms: it stands still while they are all paused. For how
+    /// long one bot has run, see <see cref="BotBrain.RunningMs"/>.
+    /// </summary>
+    internal static long RunningMs => _running ? _ranMs + ClockNow - _runningSince : _ranMs;
+
+    private static void UpdateClock()
+    {
+        var running = !BotConfig.PauseWhenEmpty || PlayersOnline > 0;
+
+        if (running == _running)
+        {
+            return;
+        }
+
+        if (running)
+        {
+            _runningSince = ClockNow;
+        }
+        else
+        {
+            _ranMs = RunningMs;
+        }
+
+        _running = running;
+    }
+
+    /// <summary>Tests only: as if <paramref name="ms"/> had gone by, paused or not.</summary>
+    internal static void AdvanceClockForTests(long ms) => _clockAheadForTests += ms;
+
     // Online real players, rebuilt in place by CountPlayers. Brains check them instead of a
     // range scan: with few players online that is a few comparisons instead of a sector walk.
     private static PlayerMobile[] _players = new PlayerMobile[16];
@@ -260,6 +299,7 @@ public static class BotManager
 
         var wasEmpty = PlayersOnline == 0;
         PlayersOnline = n;
+        UpdateClock();
 
         if (wasEmpty && n > 0 && BotConfig.PauseWhenEmpty)
         {
@@ -500,7 +540,11 @@ public static class BotManager
 
     internal static void SetUninstalledForTests(bool value) => Uninstalled = value;
 
-    internal static void SetPlayersOnlineForTests(int count) => PlayersOnline = count;
+    internal static void SetPlayersOnlineForTests(int count)
+    {
+        PlayersOnline = count;
+        UpdateClock();
+    }
 
     /// <summary>For commands that create bots: true (and tells <paramref name="from"/>) after [BotUninstall.</summary>
     internal static bool RefuseAfterUninstall(Mobile from)

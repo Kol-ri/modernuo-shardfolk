@@ -9,8 +9,7 @@
 //
 //  How much depends on the danger ratio (CompanionDanger.Ratio, threat / power): nothing
 //  below 0.25, then 0.5 skill points x ratio squared, at most 2.0 per skill per kill, all
-//  scaled by shardfolk.parties.growthRate. Skill locks, 100 per skill, the 700 skill total,
-//  stat locks, 100 per stat and the 225 stat total are respected. Tamed, summoned and
+//  scaled by shardfolk.parties.growthRate, within the locks and caps of BotGrowth. Tamed, summoned and
 //  no-award creatures teach nothing, so a player cannot farm growth on their own pets.
 // =====================================================================================
 
@@ -33,11 +32,6 @@ public static class CompanionGrowth
     private const double StatChancePerRatio = 0.1;
     private const double MaxStatChance = 0.5;
     private const int UsedWindowMs = 120_000;  // Same as DamageEntry.ExpireDelay
-
-    private const int SkillCapFixed = 1000;    // 100.0 per skill
-    private const int SkillTotalFixed = 7000;  // 700.0 in all
-    private const int StatMax = 100;
-    private const int StatTotal = 225;
 
     [OnEvent(nameof(CreatureEvents.CreatureDeathEvent))]
     public static void OnCreatureDeath(BaseCreature bc)
@@ -90,29 +84,29 @@ public static class CompanionGrowth
         {
             if (fought)
             {
-                RaiseSkill(bot, weapon.Skill, gain, changes);
-                RaiseSkill(bot, SkillName.Tactics, gain, changes);
+                BotGrowth.RaiseSkill(bot, weapon.Skill, gain, changes);
+                BotGrowth.RaiseSkill(bot, SkillName.Tactics, gain, changes);
             }
 
             if (castRecently)
             {
-                RaiseSkill(bot, SkillName.Magery, gain, changes);
+                BotGrowth.RaiseSkill(bot, SkillName.Magery, gain, changes);
             }
 
             if (Core.TickCount - c.LastOffensiveCastAt < UsedWindowMs)
             {
-                RaiseSkill(bot, SkillName.EvalInt, gain, changes);
+                BotGrowth.RaiseSkill(bot, SkillName.EvalInt, gain, changes);
             }
 
             if (Core.TickCount - c.LastBandageAt < UsedWindowMs)
             {
-                RaiseSkill(bot, SkillName.Healing, gain, changes);
+                BotGrowth.RaiseSkill(bot, SkillName.Healing, gain, changes);
             }
 
             // Companions do not meditate actively; running low on mana is what trains it.
             if (Core.TickCount - c.LastLowManaAt < UsedWindowMs)
             {
-                RaiseSkill(bot, SkillName.Meditation, System.Math.Max(1, gain / 2), changes);
+                BotGrowth.RaiseSkill(bot, SkillName.Meditation, System.Math.Max(1, gain / 2), changes);
             }
         }
 
@@ -121,7 +115,7 @@ public static class CompanionGrowth
 
         if (Utility.RandomDouble() < statChance)
         {
-            RaiseStat(bot, bot.Skills[mainSkill].Info.PrimaryStat, changes);
+            BotGrowth.RaiseStat(bot, bot.Skills[mainSkill].Info.PrimaryStat, changes);
         }
 
         if (ratio >= PartyConfig.DangerWarn && c.Master is { } master)
@@ -149,57 +143,5 @@ public static class CompanionGrowth
             bot.Name, foe.Name, ratio, text
         );
         return text;
-    }
-
-    private static void RaiseSkill(PlayerMobile bot, SkillName name, int gain, List<string> changes)
-    {
-        var skill = bot.Skills[name];
-
-        if (skill.Lock != SkillLock.Up)
-        {
-            return;
-        }
-
-        var perSkill = System.Math.Min(skill.CapFixedPoint, SkillCapFixed) - skill.BaseFixedPoint;
-        var total = System.Math.Min(bot.Skills.Cap, SkillTotalFixed) - bot.Skills.Total;
-        var given = System.Math.Min(gain, System.Math.Min(perSkill, total));
-
-        if (given <= 0)
-        {
-            return;
-        }
-
-        skill.BaseFixedPoint += given;
-        changes.Add($"{name} +{given / 10.0:0.0}");
-    }
-
-    private static void RaiseStat(PlayerMobile bot, Stat stat, List<string> changes)
-    {
-        if (bot.RawStatTotal >= System.Math.Min(bot.StatCap, StatTotal))
-        {
-            return;
-        }
-
-        switch (stat)
-        {
-            case Stat.Str when bot.StrLock == StatLockType.Up && bot.RawStr < StatMax:
-                {
-                    bot.RawStr++;
-                    changes.Add("Str +1");
-                    break;
-                }
-            case Stat.Dex when bot.DexLock == StatLockType.Up && bot.RawDex < StatMax:
-                {
-                    bot.RawDex++;
-                    changes.Add("Dex +1");
-                    break;
-                }
-            case Stat.Int when bot.IntLock == StatLockType.Up && bot.RawInt < StatMax:
-                {
-                    bot.RawInt++;
-                    changes.Add("Int +1");
-                    break;
-                }
-        }
     }
 }

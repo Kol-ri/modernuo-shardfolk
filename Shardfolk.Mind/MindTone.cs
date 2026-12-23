@@ -69,6 +69,16 @@ public enum MindSay
     AskDungeonRisky,
     AskGear,
 
+    // What it works towards (MindGoals): asked, then reached.
+    GoalTrain,
+    GoalArmour,
+    GoalDungeon,
+    GoalSaving,
+    GoalNone,
+    GoalTrained,
+    GoalGeared,
+    GoalBraved,
+
     // No, and why.
     OnlyNearGuards,
     TooRisky,
@@ -176,6 +186,16 @@ public static class MindTone
         [MindSay.AskDungeonUnrated] = (["have you ever been to {0}? nobody here seems to know how bad it is", "say, do you know what lives in {0}?"], ["have you ever been to {0}? nobody seems to know how bad it is"], ["been to {0}? nobody knows how bad it is"]),
         [MindSay.AskDungeonRisky] = (["{0} scares me half to death. have you ever been?", "i dont dare go near {0}. what's it like, do you know?"], ["{0} is too dangerous for me. have you been?"], ["{0} is no place for me. been there?"]),
         [MindSay.AskGear] = (["i was admiring your {0}. where did you come by it?", "that {0} of yours, is there a story to it?"], ["where did you come by that {0}?"], ["that {0}. where did you get it?"]),
+
+        // {0} = the skill, the dungeon, what it saves for; {1} = the level. Facts and hopes, never an offer or a promise.
+        [MindSay.GoalTrain] = (["i'm working on my {0}, friend. a {1} by and by, i hope", "{0}, friend! i'd love to be a {1} one day"], ["i train {0}. a {1} by and by", "{0}. i want to be a {1}"], ["{0}. a {1} by and by, not that it's your business", "{0}. i'll be a {1} yet"]),
+        [MindSay.GoalArmour] = (["i'm putting gold by for better gear, friend"], ["i'm putting gold by for better gear"], ["better gear. it costs enough"]),
+        [MindSay.GoalDungeon] = (["i mean to see {0} and come back alive, friend. wish me luck"], ["i mean to go to {0} and come back alive"], ["{0}. in, and out again alive"]),
+        [MindSay.GoalSaving] = (["i'm saving for {0}, friend. little by little"], ["i'm saving for {0}"], ["{0}. it costs a fortune"]),
+        [MindSay.GoalNone] = (["nothing special, friend. i'm content as i am"], ["nothing special. i'm content as i am"], ["nothing. i'm fine as i am"]),
+        [MindSay.GoalTrained] = (["i'm a {1} of {0} now! i can hardly believe it"], ["a {1} of {0} at last"], ["{1} of {0}. about time"]),
+        [MindSay.GoalGeared] = (["that's the last of my new gear. doesnt it look fine!"], ["that's the last of my new gear"], ["new gear, all of it. it cost enough"]),
+        [MindSay.GoalBraved] = (["i went to {0} and came back alive! what a day!"], ["i went to {0} and came back alive"], ["{0}. been there, still alive"]),
 
         [MindSay.OnlyNearGuards] = (["sorry friend, i dont leave the guards behind"], ["i dont go where there are no guards"], ["out past the guards? no"]),
         [MindSay.TooRisky] = (["sorry friend, that's too dangerous for me"], ["too dangerous for me"], ["no. i'm not getting killed for you"]),

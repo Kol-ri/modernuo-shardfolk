@@ -46,7 +46,10 @@ public enum BotQuestionKind
     Time,
 
     /// <summary>"When is it busy?"</summary>
-    Busy
+    Busy,
+
+    /// <summary>"What's your goal?", "what are you saving for?": only while an add-on answers it (<see cref="IBotAddon.AnswersGoals"/>).</summary>
+    Goal
 }
 
 /// <param name="Text">The line as said.</param>
@@ -88,7 +91,25 @@ public static class BotKnowledge
     private static readonly string[] Triggers =
     {
         "who", "who's", "whos", "where", "which", "what", "what's", "whats", "how", "how's", "any", "anyone", "anybody", "anything", "is", "when", "when's", "whens",
-        "price", "news", "time", "recommend", "suggest", "dungeon"
+        "price", "news", "time", "recommend", "suggest", "dungeon", "goal", "goals", "plans"
+    };
+
+    private static readonly string[] GoalStarts =
+    {
+        "what's your goal", "whats your goal", "what is your goal", "what're your goals", "what are your goals", "what's your aim", "whats your aim", "what is your aim",
+        "what are you aiming for", "what are you aiming at", "what are you working towards", "what are you working toward", "what are you saving for", "what're you saving for",
+        "what are you saving up for", "what are you saving your gold for", "are you saving for anything", "are you saving for something", "are you saving up for anything",
+        "what are you training", "what're you training", "what are you training for", "what do you train", "what skill are you training", "what are you practising",
+        "what are you practicing", "are you training anything", "any plans", "do you have any plans", "do you have plans", "have you any plans", "have you got any plans",
+        "got any plans", "what are your plans", "any goals", "do you have a goal", "do you have any goals", "have you got a goal", "have you a goal", "got a goal"
+    };
+
+    // All that may follow: "any plans to sell those boards" and "any plans for my sword" are other matters.
+    // "right" is what BotIntent.Strip leaves of "right now".
+    private static readonly string[] GoalRests =
+    {
+        "", "now", "right", "right now", "today", "for today", "these days", "lately", "at the moment", "nowadays", "currently", "then", "friend", "in life", "for the future",
+        "yourself", "exactly"
     };
 
     private static readonly string[] AskOpeners =
@@ -212,7 +233,13 @@ public static class BotKnowledge
         {
         }
 
-        if (AfterAny(t, BusyStarts, out var rest))
+        if (AfterAny(t, GoalStarts, out var rest))
+        {
+            // Strip takes a closing "for me" for politeness; "any plans for me?" asks for something else.
+            return Array.IndexOf(GoalRests, rest) >= 0 && !text.Contains("for me", StringComparison.OrdinalIgnoreCase) ? new BotQuestion(BotQuestionKind.Goal, text) : null;
+        }
+
+        if (AfterAny(t, BusyStarts, out rest))
         {
             return OnlySmall(rest) ? new BotQuestion(BotQuestionKind.Busy, text) : null;
         }
@@ -525,6 +552,11 @@ public static class BotKnowledge
         var brain = BotManager.PickListener(player, text, b => CanAnswer(b, player), ignoreReplyCooldown: true);
 
         if (brain?.Body is not { } bot || Parse(text, BotChat.IsNamed(text, bot.Name) ? bot.Name : null) is not { } question)
+        {
+            return null;
+        }
+
+        if (question.Kind == BotQuestionKind.Goal && !BotAddons.GoalsAnswered)
         {
             return null;
         }

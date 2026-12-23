@@ -97,7 +97,8 @@ weaponsmiths sell a war fork; some towns have no armourer). It pays
 the shop's price from its pack, then its bank, and only if it keeps its gold reserve. The new
 piece goes on at once, and the old piece is deleted (never sold back, since it was free).
 Without enough gold, or with no shop in reach, it keeps its old pieces and tries again ten
-minutes later. Party companions gain skills from fights (see [Growth](../Shardfolk.Parties/README.md#growth)) and notice a new
+minutes later. With `Shardfolk.Mind`, bots train for the next level by themselves over days, and save
+for its pieces first (see [Goals](../Shardfolk.Mind/README.md#goals)). Party companions gain skills from fights (see [Growth](../Shardfolk.Parties/README.md#growth)) and notice a new
 level right away. They do not shop on their own while in a party: with
 `shardfolk.parties.companionUpgrades` on they buy while their master waits in town and the shop
 is close (see [Shopping in town](../Shardfolk.Parties/README.md#shopping-in-town)), by the same

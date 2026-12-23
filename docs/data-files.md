@@ -4,7 +4,7 @@ Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
 
 | File | Holds | Written by |
 |---|---|---|
-| `bots.json` | Bot profiles: persona, job, memory, home. The bodies themselves are in the world save. | the server, with every world save and only then, in step with the bodies (safely, with `bots.json.bak`; see [Keeping bots.json safe](#keeping-botsjson-safe)) |
+| `bots.json` | Bot profiles: persona, job, memory, home, and a short text per add-on (`AddonData`: `Shardfolk.Mind` keeps the bot's goal there). The bodies themselves are in the world save. | the server, with every world save and only then, in step with the bodies (safely, with `bots.json.bak`; see [Keeping bots.json safe](#keeping-botsjson-safe)) |
 | `spawnpoints.json` | Where new bots may appear | `[BotAddSpawn`, `[BotAddTownSpawns`, `[BotResetFacet`, `[BotRetireFacet` |
 | `waypoints.json` | Places bots go to work | `[BotAddWaypoint`, `[BotAutoWaypoints`, `[BotCheckWaypoints fix`, ... |
 | `roads-<facet>.bin` | A facet's road graph (see [Road graph](walking.md#road-graph)) | `[BotRoads build` |

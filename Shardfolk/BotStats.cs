@@ -82,6 +82,7 @@ public enum BotStat
     GoldPlayerVendors,
     GoldReviveFees,
     GoldDeeds,
+    GoldLessons,
 
     PackFullUnload,
     PackFullSmelt,
@@ -119,6 +120,10 @@ public enum BotStat
     WhereAnswered,
     LlmBackgroundRequests,
     LlmBackgroundReplyMs,
+
+    GoalReached,
+    GoalDropped,
+    Lesson,
 }
 
 /// <summary>What a brain is doing, for the activity samples.</summary>
@@ -578,7 +583,7 @@ public static class BotStats
         );
         AddFightLines(lines);
         lines.Add(
-            $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)} (outfit pieces {Pair(BotStat.GoldOutfits)}), player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}"
+            $"Gold in: loot {Pair(BotStat.GoldLoot)}, NPC sales {Pair(BotStat.GoldNpcSales)}. Out: NPC buys {Pair(BotStat.GoldNpcBuys)} (outfit pieces {Pair(BotStat.GoldOutfits)}), player vendors {Pair(BotStat.GoldPlayerVendors)}, revive fees {Pair(BotStat.GoldReviveFees)}, deeds {Pair(BotStat.GoldDeeds)}{(BotAddons.GoalsAnswered || SinceStart(BotStat.GoldLessons) > 0 ? $", lessons {Pair(BotStat.GoldLessons)}" : "")}"
         );
         lines.Add(
             $"Pack full: smelting {Pair(BotStat.PackFullSmelt)}, sell trips {Pair(BotStat.PackFullUnload)}, bank trips {Pair(BotStat.PackFullBankTrip)}, no trip possible {Pair(BotStat.PackFullIdle)}; items deposited at a bank {Pair(BotStat.ItemsDepositedAtBank)}, banked from afar (pack refused) {Pair(BotStat.ItemsBankedFromAfar)}, deleted (bank full too) {Pair(BotStat.ItemsDeleted)}; no forge in range {Pair(BotStat.NoForgeInRange)}"
@@ -665,7 +670,8 @@ public static class BotStats
             LastHour(BotStat.RescueDone), LastHour(BotStat.FastTravel), LastHour(BotStat.ChatHeard), LastHour(BotStat.ChatAnswered),
             LastHour(BotStat.LlmOk), LastHour(BotStat.LlmTimeout), LastHour(BotStat.Death),
             LastHour(BotStat.GoldLoot) + LastHour(BotStat.GoldNpcSales),
-            LastHour(BotStat.GoldNpcBuys) + LastHour(BotStat.GoldPlayerVendors) + LastHour(BotStat.GoldReviveFees) + LastHour(BotStat.GoldDeeds),
+            LastHour(BotStat.GoldNpcBuys) + LastHour(BotStat.GoldPlayerVendors) + LastHour(BotStat.GoldReviveFees) + LastHour(BotStat.GoldDeeds) +
+            LastHour(BotStat.GoldLessons),
             LastHour(BotStat.ItemsBankedFromAfar), LastHour(BotStat.ItemsDeleted),
             calls, totalUs / 1000.0, worstSecondUs / 1000.0, worstCallUs / 1000.0,
             saves.Length > 0 ? saves[0].LoopMs : 0, saves.Length > 0 ? saves[0].WriterMs : 0, Stacked, StackedWatched,

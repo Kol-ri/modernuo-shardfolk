@@ -2,9 +2,10 @@
 //  Shardfolk / BotNews.cs
 //
 //  What happened lately, for bots to tell: a bot died, a place became dangerous, a bot opened
-//  a shop, a strong creature fell near a bot. A small list in memory, never saved, never with
-//  a player's name in it ("a player", as BotCombat.Describe says). Each item has an id and a
-//  kind. Added to as things happen (no timer), read when somebody asks. Game loop only.
+//  a shop, a strong creature fell near a bot, a bot reached a great goal. A small list in
+//  memory, never saved, never with a player's name in it ("a player", as BotCombat.Describe
+//  says). Each item has an id and a kind. Added to as things happen (no timer), read when
+//  somebody asks. Game loop only.
 // =====================================================================================
 
 using System;
@@ -19,7 +20,8 @@ public enum BotNewsKind
     BotDied,
     PlaceDangerous,
     ShopOpened,
-    StrongKill
+    StrongKill,
+    GoalReached
 }
 
 /// <param name="Id">Rises by one with each item, from 1 at start-up.</param>
@@ -110,6 +112,34 @@ public static class BotNews
         {
             Add(BotNewsKind.ShopOpened, map, at, $"{brain.Profile.Name} opened a shop {BotDanger.Where(map, at)}", brain.Profile.Serial);
         }
+    }
+
+    /// <summary>One such item per facet in this long: hundreds of bots reach goals, and other news must not drown in them.</summary>
+    public const int GoalEveryMs = 10 * 60 * 1000;
+
+    /// <summary>
+    /// A bot reached something worth telling. <paramref name="deed"/> follows its name: "became a grandmaster of
+    /// tailoring". False if the facet had such news within <see cref="GoalEveryMs"/>: then it is left out.
+    /// </summary>
+    public static bool GoalReached(BotBrain brain, Map map, Point3D at, string deed)
+    {
+        if (brain == null || map == null || map == Map.Internal)
+        {
+            return false;
+        }
+
+        var now = Core.TickCount;
+
+        for (var i = _items.Count - 1; i >= 0 && now - _items[i].Tick < GoalEveryMs; i--)
+        {
+            if (_items[i].Kind == BotNewsKind.GoalReached && _items[i].Map == map)
+            {
+                return false;
+            }
+        }
+
+        Add(BotNewsKind.GoalReached, map, at, $"{brain.Profile.Name} {deed}", brain.Profile.Serial);
+        return true;
     }
 
     /// <summary>

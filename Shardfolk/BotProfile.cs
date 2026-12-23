@@ -16,6 +16,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Server.Logging;
 
 namespace Server.Shardfolk;
@@ -160,6 +161,35 @@ public class BotProfile
     /// <summary>True once an add-on has rolled Warmth, Greed and Nerve for this bot.</summary>
     public bool TraitsRolled { get; set; }
 
+    // ---- Add-ons -----------------------------------------------------------------------
+
+    /// <summary>What add-ons keep with this bot, one text each in its own format, by add-on name; null when none does.
+    /// Use <see cref="GetAddonData"/> and <see cref="SetAddonData"/>. An add-on that is gone leaves its text alone.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string> AddonData { get; set; }
+
+    /// <summary>What <paramref name="addon"/> keeps with this bot, or null.</summary>
+    public string GetAddonData(string addon) => AddonData?.GetValueOrDefault(addon);
+
+    /// <summary>
+    /// Keeps <paramref name="data"/> with this bot for <paramref name="addon"/>, or with null or "" nothing. Written
+    /// to bots.json with the next world save, in step with the bodies.
+    /// </summary>
+    public void SetAddonData(string addon, string data)
+    {
+        if (string.IsNullOrEmpty(data))
+        {
+            if (AddonData?.Remove(addon) == true && AddonData.Count == 0)
+            {
+                AddonData = null;
+            }
+
+            return;
+        }
+
+        (AddonData ??= new Dictionary<string, string>())[addon] = data;
+    }
+
     /// <summary>Adds a note as the newest; the same note already held (trimmed, case ignored)
     /// moves to the newest place instead of being added twice.</summary>
     public void Remember(string note)
@@ -267,6 +297,19 @@ public class BotProfile
         copy.Nerve = Nerve;
         copy.TraitsRolled = TraitsRolled;
         Refill(copy.Dangers ??= new List<string>(), Dangers);
+
+        if (AddonData is not { Count: > 0 })
+        {
+            copy.AddonData = null;
+            return;
+        }
+
+        (copy.AddonData ??= new Dictionary<string, string>()).Clear();
+
+        foreach (var (addon, data) in AddonData)
+        {
+            copy.AddonData[addon] = data;
+        }
     }
 
     private static void Refill(List<string> into, List<string> from)
