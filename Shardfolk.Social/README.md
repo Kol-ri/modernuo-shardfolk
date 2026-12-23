@@ -85,7 +85,7 @@ What it changes:
 - **Chat.** The LLM prompt says "whom you count a friend" or "against whom you hold a grudge" in place
   of "whom you know". A reply that offers a discount or a gift is dropped for a canned line: prices are
   the market's and bots give nothing away.
-- **Trade** (`Shardfolk.Market`). A friend gets part of the price spread off; at `grudgeRefuseBelow` and
+- **Trade** (`Shardfolk.Market`). Every friend pays about 4.5% less (`friendSpreadPercent`); at `grudgeRefuseBelow` and
   below the bot does not trade. See [its README](../Shardfolk.Market/README.md#friends-and-grudges).
 - **Requests** (`Shardfolk.Mind`). A friend is not refused out of grumpiness; a grudge hears "Get lost."
 - **Parties** (`Shardfolk.Parties`). Below -20 the bot does not join.

@@ -71,7 +71,9 @@ directions. These lines are always canned.
 With trading on, every line starting with wts or wtb is the market's: it never goes on to the
 core's chat or the LLM. A bot answers it with an offer, or the real reason there is none ("Nobody
 here is buying black pearls right now.", "1 iron ingot is too small a lot to price between NPC
-prices. Make it 3 or more.", or how to say it, for a line it cannot read). Questions about what
+prices. Make it 3 or more.", or how to say it, for a line it cannot read). A bot that would deal but is
+waiting for, following or leading another player (`Shardfolk.Mind`) does not trade meanwhile and says so
+in a canned line ("I'm with Lacey just now."), unless another bot nearby can take the line. Questions about what
 is for sale, and price questions and counter-offers in the 2 minutes after a wts/wtb, are the
 market's too, always with canned lines. Other talk about trading still goes to chat; there the
 add-on's prompt text tells the LLM that the bot cannot agree prices or meeting places in chat,

@@ -114,9 +114,18 @@ public static class MarketChat
 
             var plural = MarketGoods.Plural(MarketGoods.NameOf(type), 2);
             var anyone = AnyBot(player, text);
+            var grudge = BotAddons.RefusesTrade(anyone, player);
+
+            // One of them would deal, but for what it is doing for someone else: it says so itself.
+            if (!grudge && BusyTrader(player, text, side, type) is { Request: { } request } busy)
+            {
+                Reply(busy, player, null, BusyLine(request.Player.Name));
+                return true;
+            }
+
             Reply(
                 anyone, player, text,
-                BotAddons.RefusesTrade(anyone, player) ? MarketTrade.NotWithYou :
+                grudge ? MarketTrade.NotWithYou :
                 side == MarketSide.BotBuys ? $"Nobody here is buying {plural} right now." : $"Nobody here has {plural} to sell right now."
             );
             return true;
@@ -694,6 +703,24 @@ public static class MarketChat
     private static BotBrain AnyBot(PlayerMobile player, string text) =>
         BotManager.PickListener(player, text, _ => true, ignoreReplyCooldown: true);
 
+    // The bot that would take this wts/wtb if it were not on a request for another player.
+    private static BotBrain BusyTrader(PlayerMobile player, string text, MarketSide side, Type type) =>
+        BotManager.PickListener(
+            player, text,
+            b => b.Request is { } request && request.Player != player && WhyNot(b, player, side, type, ignoreRequest: true) == null,
+            ignoreReplyCooldown: true
+        );
+
+    /// <summary>What a bot on a request for another player ({0}) says to a wts/wtb it would otherwise take.</summary>
+    internal static readonly string[] BusyLines =
+    {
+        "I'm with {0} just now.",
+        "Not just now, I promised {0} my time.",
+        "I can't trade right now, I'm helping {0}."
+    };
+
+    private static string BusyLine(string other) => string.Format(BusyLines[Utility.Random(BusyLines.Length)], other);
+
     private static void Reply(BotBrain brain, PlayerMobile player, string heard, string line)
     {
         if (brain?.Body is { Deleted: false, Alive: true })
@@ -704,9 +731,10 @@ public static class MarketChat
 
     /// <summary>
     /// Null if this bot takes the player's wts/wtb; else why not, for the market log. side is the
-    /// bot's side: a player's "wts" is the bot buying.
+    /// bot's side: a player's "wts" is the bot buying. <paramref name="ignoreRequest"/>: as if it were not
+    /// on a request for another player.
     /// </summary>
-    internal static string WhyNot(BotBrain brain, PlayerMobile player, MarketSide side, Type type)
+    internal static string WhyNot(BotBrain brain, PlayerMobile player, MarketSide side, Type type, bool ignoreRequest = false)
     {
         if (brain.Body is not { } bot)
         {
@@ -718,7 +746,7 @@ public static class MarketChat
             return $"busy ({brain.Activity})";
         }
 
-        if (brain.Request is { } request && request.Player != player)
+        if (!ignoreRequest && brain.Request is { } request && request.Player != player)
         {
             return $"on a request for {request.Player.Name}";
         }
