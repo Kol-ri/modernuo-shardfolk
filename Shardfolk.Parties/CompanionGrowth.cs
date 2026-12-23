@@ -42,8 +42,9 @@ public static class CompanionGrowth
     [OnEvent(nameof(CreatureEvents.CreatureDeathEvent))]
     public static void OnCreatureDeath(BaseCreature bc)
     {
+        // Not just Controlled: a pet is deleted by now and not Controlled any more.
         if (!PartyConfig.Enabled || PartyConfig.GrowthRate <= 0 ||
-            bc.Controlled || bc.Summoned || bc.NoKillAwards || bc.IsBonded)
+            !bc.IsWild || bc.Summoned || bc.NoKillAwards || bc.IsBonded)
         {
             return;
         }

@@ -84,6 +84,12 @@ public static class MindRequests
             return OnWhereQuestion(brain, player, request);
         }
 
+        // "Take me there", right after a bot named a place.
+        if (request.Kind == BotRequestKind.Guide && string.IsNullOrEmpty(request.Place) && BotKnowledge.TryGetNotedPlace(player, out var named))
+        {
+            request = request with { Target = named };
+        }
+
         if (request.Kind == BotRequestKind.PartyUp && HoldsGrudge(brain, player))
         {
             BotStats.AddRequest(request.Kind, BotRequestOutcome.Refused);
@@ -386,7 +392,7 @@ public static class MindRequests
         return true;
     }
 
-    private static bool HoldsGrudge(BotBrain brain, PlayerMobile player) => BotStanding.IsGrudge(BotAddons.StandingOf(brain, player));
+    internal static bool HoldsGrudge(BotBrain brain, PlayerMobile player) => BotStanding.IsGrudge(BotAddons.StandingOf(brain, player));
 
     /// <summary>
     /// Does this bot refuse this player by nature: a grumpy one any favour, a cautious one
@@ -502,6 +508,6 @@ public static class MindRequests
         BotRequests.Reply(brain, player, null, line);
     }
 
-    private static string Line(BotBrain brain, MindSay say, string arg = null) =>
-        MindTone.Request(MindConfig.Personality ? BotTraits.Of(brain.Profile) : BotTraits.Neutral, say, arg);
+    internal static string Line(BotBrain brain, MindSay say, string arg = null, string arg2 = null) =>
+        MindTone.Request(MindConfig.Personality ? BotTraits.Of(brain.Profile) : BotTraits.Neutral, say, arg, arg2);
 }

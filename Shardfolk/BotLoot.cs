@@ -110,7 +110,8 @@ public static class BotLoot
     [OnEvent(nameof(CreatureEvents.CreatureDeathEvent))]
     public static void OnCreatureDeath(BaseCreature bc)
     {
-        if (!BotConfig.Enabled || bc.Controlled || bc.Summoned || bc.NoKillAwards || bc.IsBonded ||
+        // Not just Controlled: a pet is deleted by now and not Controlled any more.
+        if (!BotConfig.Enabled || !bc.IsWild || bc.Summoned || bc.NoKillAwards || bc.IsBonded ||
             bc.Corpse is not Corpse { Deleted: false } corpse || !AnyBotDamaged(bc))
         {
             return;

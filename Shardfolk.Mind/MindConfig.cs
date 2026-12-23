@@ -39,4 +39,24 @@ public static class MindConfig
 
     /// <summary>shardfolk.mind.requestsPerPlayer: how many bots may be waiting, following or guiding for one player at a time (1-10).</summary>
     public static readonly int RequestsPerPlayer = Math.Clamp(Int("requestsPerPlayer", 2), 1, 10);
+
+    // The three switches below are not readonly so that tests can turn them.
+
+    /// <summary>shardfolk.mind.questions: bots answer questions about the world ("which dungeon suits me?", "who sells boards?", "any news?").</summary>
+    public static bool Questions = Bool("questions", true);
+
+    /// <summary>shardfolk.mind.askPlayers: friendly, talkative bots now and then ask a player something.</summary>
+    public static bool AskPlayers = Bool("askPlayers", true);
+
+    /// <summary>shardfolk.mind.askMinutes: a player is asked at most once in this long, by any bot (1-240).</summary>
+    public static readonly int AskMinutes = Math.Clamp(Int("askMinutes", 15), 1, 240);
+
+    /// <summary>shardfolk.mind.notice: bots remark on what a player wears, slays, suffers and does.</summary>
+    public static bool Notice = Bool("notice", true);
+
+    /// <summary>shardfolk.mind.noticeMinutes: a player gets at most one remark in this long, from any bot (1-240).</summary>
+    public static readonly int NoticeMinutes = Math.Clamp(Int("noticeMinutes", 5), 1, 240);
+
+    /// <summary>shardfolk.mind.idleNoticeMinutes: how long a player stands still before a bot remarks on it (1-240).</summary>
+    public static readonly int IdleNoticeMinutes = Math.Clamp(Int("idleNoticeMinutes", 10), 1, 240);
 }

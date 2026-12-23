@@ -180,11 +180,20 @@ public static class MarketShops
             logger.Information("Shardfolk.Market: {Bot}'s vendor had quit unpaid; {Recovered}", bot.Name, recovered);
         }
 
-        vendor ??= PlaceShop(brain, bot, house);
-
         if (vendor == null)
         {
-            return recovered;
+            var first = recovered == null && IsFirstShop(brain);
+            vendor = PlaceShop(brain, bot, house);
+
+            if (vendor == null)
+            {
+                return recovered;
+            }
+
+            if (first)
+            {
+                BotNews.ShopOpened(brain, vendor.Map, vendor.Location);
+            }
         }
 
         _shops[bot.Serial.Value] = vendor.Serial.Value;
@@ -205,6 +214,11 @@ public static class MarketShops
 
     private static int Charge(PlayerVendor vendor) => BaseHouse.NewVendorSystem ? vendor.ChargePerRealWorldDay : vendor.ChargePerDay;
 
+    internal const string OpenedNote = "Set up a shop in my house.";
+
+    // Only a bot's first shop is news: of an earlier one the shop records or its memory know.
+    internal static bool IsFirstShop(BotBrain brain) => !_shops.ContainsKey(brain.Profile.Serial) && !brain.Profile.Memory.Contains(OpenedNote);
+
     private static PlayerVendor PlaceShop(BotBrain brain, PlayerMobile bot, BaseHouse house)
     {
         // A bot that could not pay wages for a while opens no shop: it would only quit again.
@@ -224,7 +238,7 @@ public static class MarketShops
         vendor.Direction = vendor.GetDirectionTo(house.Sign?.Location ?? house.BanLocation);
         vendor.MoveToWorld(spot, house.Map);
 
-        brain.Profile.Remember("Set up a shop in my house.");
+        brain.Profile.Remember(OpenedNote);
         logger.Information("Shardfolk.Market: {Bot} placed a shop at {Spot} on {Map}", bot.Name, spot, house.Map);
         return vendor;
     }

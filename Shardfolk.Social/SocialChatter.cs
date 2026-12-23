@@ -368,6 +368,7 @@ public static class SocialChatter
         Death,
         TimeOfDay,
         Trade,
+        News,
     }
 
     /// <summary>A topic both bots have facts for, and canned lines about it (A first, alternating).</summary>
@@ -388,6 +389,11 @@ public static class SocialChatter
         if (a.LatestDeath != null)
         {
             topics.Add(Topic.Death);
+        }
+
+        if (a.News != null)
+        {
+            topics.Add(Topic.News);
         }
 
         var topic = topics[Utility.Random(topics.Count)];
@@ -413,6 +419,13 @@ public static class SocialChatter
                 "Ouch. Glad you made it back.",
                 "Cost me a trip to the healer.",
                 "Could have been worse."
+            ],
+            Topic.News =>
+            [
+                $"Have you heard? {char.ToUpperInvariant(a.News[0])}{a.News[1..]}.",
+                "No! When was this?",
+                "Not long ago, by what I hear.",
+                "Well. I'll keep my eyes open."
             ],
             Topic.TimeOfDay =>
             [
@@ -478,6 +491,7 @@ public static class SocialChatter
             Topic.Price when fa.PriceItem != null       => $" They talk about prices: NPC shops sell {fa.PriceItem} for {fa.Price} gold.",
             Topic.Danger when fa.DangerPlace != null    => $" They talk about danger: bots and players keep dying at {fa.DangerPlace}.",
             Topic.Death when fa.LatestDeath != null     => $" {fa.FirstName} was recently {fa.LatestDeath}.",
+            Topic.News when fa.News != null             => $" {fa.FirstName} tells the news: {fa.News}.",
             Topic.TimeOfDay                             => " They pass the time.",
             _                                           => " They talk about their trades."
         };

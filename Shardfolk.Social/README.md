@@ -117,7 +117,9 @@ Two idle bots (standing around: not walking, working, fighting, dead, or run by 
 of each other may chat: at most once per `chatterMinutes` per area (the region, or a 32-tile
 square outside regions), and only if both pass their Chattiness roll. They face each other
 and say 2-4 lines about something they really know: an NPC shop price, a waypoint marked
-dangerous, their own latest death, the time of day, their trades. The lines are canned.
+dangerous, their own latest death, the time of day, their trades, or a piece of news (a bot that
+died, a place that became dangerous, a new shop, a strong creature slain; never a player's name).
+The lines are canned.
 
 With `chatterLlm` (and `llmEnabled`), when no other LLM request is in flight, one request
 (at most `chatterMaxTokens`) writes the whole chat instead; each line goes through the same

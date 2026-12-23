@@ -178,6 +178,9 @@ public static class BotPlaces
         "weapon", "weapons", "armor", "armour", "clothes", "clothing", "magic", "reagent", "reagents", "potion", "potions", "supplies", "general", "bow", "bows", "leather", "ship"
     };
 
+    /// <summary>True if <paramref name="word"/> is a kind of goods that finds the shop selling it ("potions", "armor").</summary>
+    internal static bool IsGoodsWord(string word) => Array.IndexOf(GoodsWords, word) >= 0;
+
     private static bool TryFindNpc(PlayerMobile bot, Map map, string name, out BotPlace place)
     {
         place = default;
@@ -399,26 +402,134 @@ public static class BotPlaces
     /// <paramref name="route"/>, else one near the place, else left out. Null where a direction would be
     /// no help: a dungeon's inside, or across the edge of the Lost Lands. Game loop.
     /// </summary>
-    public static string Directions(BotPlace place, Point3D from, Point3D[] route)
+    public static string Directions(BotPlace place, Point3D from, Point3D[] route) =>
+        Way(place, from, route) is { } way ? $"{char.ToUpperInvariant(place.Name[0])}{place.Name.AsSpan(1)}? {way}" : null;
+
+    /// <summary>False where a direction would be no help: across the edge of the Lost Lands.</summary>
+    internal static bool CanDirect(Map map, Point3D from, Point3D to) =>
+        map != Map.Felucca && map != Map.Trammel || from.X >= LostLandsX == to.X >= LostLandsX;
+
+    /// <summary><see cref="Directions"/> without the place's name: "North-east, about 700 paces, past the old mill." Null where they are.</summary>
+    public static string Way(BotPlace place, Point3D from, Point3D[] route, bool withLandmark = true)
     {
-        if (place.Kind == BotPlaceKind.DungeonInside ||
-            (place.Map == Map.Felucca || place.Map == Map.Trammel) && from.X >= LostLandsX != place.Location.X >= LostLandsX)
+        if (place.Kind == BotPlaceKind.DungeonInside || !CanDirect(place.Map, from, place.Location))
         {
             return null;
         }
 
         var tiles = BotEconomy.Distance(from, place.Location);
-        var name = $"{char.ToUpperInvariant(place.Name[0])}{place.Name.AsSpan(1)}";
         var direction = BotWhere.Direction(from, place.Location);
 
         if (tiles <= 15)
         {
-            return $"{name}? Close by, {direction}.";
+            return $"Close by, {direction}.";
         }
 
-        var landmark = Landmark(place, from, route, out var onRoad);
-        var where = $"{name}? {char.ToUpperInvariant(direction[0])}{direction.AsSpan(1)}, about {BotWhere.Paces(tiles)} paces";
+        var onRoad = false;
+        var landmark = withLandmark ? Landmark(place, from, route, out onRoad) : null;
+        var where = $"{char.ToUpperInvariant(direction[0])}{direction.AsSpan(1)}, about {BotWhere.Paces(tiles)} paces";
         return landmark == null ? $"{where}." : onRoad ? $"{where}, past {landmark}." : $"{where}, near {landmark}.";
+    }
+
+    // ---- What a spot is called --------------------------------------------------------------
+
+    // Farther than this from a town or a waypoint, a spot is not "near" it.
+    private const int NearTiles = 150;
+
+    /// <summary>The town this spot is in, by the server's regions, or null.</summary>
+    public static string TownAt(Map map, Point3D p) => NamedRegionAt(map, p, true);
+
+    /// <summary>"in Vesper" by the region there, else <see cref="Near"/>, else null.</summary>
+    public static string Area(Map map, Point3D p) => NamedRegionAt(map, p, false) is { } name ? $"in {name}" : Near(map, p);
+
+    // A house's region has neither a name nor a parent, so every region over the spot is looked at, the topmost first.
+    private static string NamedRegionAt(Map map, Point3D p, bool town)
+    {
+        if (map == null || map == Map.Internal)
+        {
+            return null;
+        }
+
+        foreach (var region in map.GetSector(p).Regions)
+        {
+            if (!region.Contains(p))
+            {
+                continue;
+            }
+
+            for (var r = region; r != null; r = r.Parent)
+            {
+                if (!string.IsNullOrWhiteSpace(r.Name) && (!town || r is TownRegion))
+                {
+                    return r.Name.Trim();
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>"near Vesper": the nearest town, else the nearest named waypoint, within reach of this spot; null if there is none.</summary>
+    public static string Near(Map map, Point3D p)
+    {
+        if (map == null || map == Map.Internal)
+        {
+            return null;
+        }
+
+        string best = null;
+        var bestDist = NearTiles + 1;
+
+        foreach (var region in Region.Regions)
+        {
+            if (region is not TownRegion || region.Map != map || string.IsNullOrWhiteSpace(region.Name))
+            {
+                continue;
+            }
+
+            foreach (var area in region.Area)
+            {
+                var dx = Math.Max(0, Math.Max(area.Start.X - p.X, p.X - (area.End.X - 1)));
+                var dy = Math.Max(0, Math.Max(area.Start.Y - p.Y, p.Y - (area.End.Y - 1)));
+                var d = Math.Max(dx, dy);
+
+                if (d < bestDist && CanDirect(map, p, area.Start))
+                {
+                    best = region.Name.Trim();
+                    bestDist = d;
+                }
+            }
+        }
+
+        if (best != null)
+        {
+            return $"near {best}";
+        }
+
+        foreach (var wp in BotWaypoints.All)
+        {
+            if (string.IsNullOrWhiteSpace(wp.Label) || !wp.AppliesTo(map))
+            {
+                continue;
+            }
+
+            var d = BotEconomy.Distance(p, wp.Location);
+
+            if (d < bestDist && CanDirect(map, p, wp.Location))
+            {
+                best = wp.Label.Trim();
+                bestDist = d;
+            }
+        }
+
+        if (best == null)
+        {
+            return null;
+        }
+
+        // "Trees near Vesper" is near Vesper, too.
+        var near = best.LastIndexOf(" near ", StringComparison.OrdinalIgnoreCase);
+        return near > 0 && near + 6 < best.Length ? $"near {best[(near + 6)..]}" : $"near {best}";
     }
 
     private static string Landmark(BotPlace place, Point3D from, Point3D[] route, out bool onRoad)
