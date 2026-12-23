@@ -6,6 +6,15 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- New (`Shardfolk.Mind`): bots answer questions about the world: "which dungeon suits me?", "is Despise dangerous?", "who sells boards?", "how much is a katana?", "any news?", "anyone died lately?", "what time is it?", "when is it busy?". One bot answers, from what the server really knows and by the asking player's own strength, never through the LLM; what it does not know it says it does not know, and a dungeon nobody has rated is never called safe. When it names a place, "take me there" leads to it. Setting `shardfolk.mind.questions` (true).
+- New (`Shardfolk.Mind`): bots notice players: something new or exceptional they wear, a strong creature they slew, their death (one kind word and the way to a healer), an emote, or standing still for long. At most one remark per player in `shardfolk.mind.noticeMinutes` (5), whichever bot makes it; idle after `.idleNoticeMinutes` (10). Never to staff, to someone hidden, or to a player who is talking with a bot, trading or fighting. While `shardfolk.mind.notice` (true) is on, a player's emote is answered with an emote or not at all, and no longer goes to chat or the LLM.
+- New (`Shardfolk.Mind`): friendly, talkative bots now and then ask a player something they really wonder about: a price, a dungeon, the player's gear. At most one question per player in `shardfolk.mind.askMinutes` (15). Setting `shardfolk.mind.askPlayers` (true).
+- New: the core keeps a short list of news in memory (bots that died, places that became dangerous, first shops, strong creatures slain near a bot), never with a player's name and never saved. Bots tell it when asked, and in `Shardfolk.Social`'s chatter.
+- Changed (`Shardfolk.Market`): with `shardfolk.mind.questions` on, "who sells X" with no seller nearby and "how much is X" about other goods than the player's last wts or wtb are answered by `Shardfolk.Mind`. Everything else, and with it off all of it, is as before.
+- Fixed: bots answered the chat of a player's ghost they could not see. Now only bots that can see the ghost answer it. Orders to party companions work as before.
+- New command (dev): `[BotMindTest fast|normal|reset` makes the limits on remarks and questions count in seconds, for testing.
+- Add-ons: `IBotAddon.OnSpeech` with the message type, `WaitsOnPlayer`, `AnswersQuestions`, `FindSeller` and `GoingPrice`; core `BotKnowledge` and `BotNews` (see `docs/writing-addons.md`).
+
 ## v2.15.0 (2026-12-23)
 
 - Fixed (`Shardfolk.Market`): buying goods from bots to sell to other bots, or selling goods to bots to buy them back, could pay, because a lot was priced as if it did not move the price itself. A lot now carries its own effect: big lots cost more each to buy and fetch less each than small ones. And no bot pays more than the middle of the NPC prices or asks less than it, so no such round trip pays at any `swingPercent` and `spreadPercent`. `[BotMarket` shows the bid and ask for a lot of 100 (1 for goods that do not stack) instead of per unit.

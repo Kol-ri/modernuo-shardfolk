@@ -61,6 +61,13 @@ Near bots, a player says what they want:
 | `50 a board` / `50 each` / `400 for the lot` / `how about 45?` | A counter-offer, in the same 2 minutes. The bot's price does not move: it answers with a canned line saying how the two compare ("Can't go that low.", "No need to pay that much.", "Can't pay that much.", "I'll pay more than that.", "That works.") and offers again at its own price. "each", "per", "apiece" or "a board" mean per item; "total", "for the lot" or "for them" mean the whole lot; a bare number is read whichever way is nearer the bot's price. |
 | `who has anything for sale` / `what are you selling` / `anything for sale?` / `who sells iron ingots` | Up to 3 bots within 8 tiles that can sell to the player now answer, nearest first. The nearest opens a real offer for its first goods at once, so "deal" takes it: "40 iron ingots for 199 gold. (say deal)". The others say what they carry and their ask: "I've got 40 iron ingots for 199 gold (about 5 each). Say wtb 40 iron ingots." (a second kind of goods is added with "and"). A bot whose own unasked offer to that player is still open says nothing more, and after the answer no bot offers to that player unasked for 5 minutes (the same wait as after an unasked offer). With an item named, only that item. If none can, one bot says "Nobody nearby has anything to sell right now." A line that starts with "I", "I'm" or "we" (the player's own goods) is not taken. |
 
+With `Shardfolk.Mind` and its `questions` setting on, two of these lines are shared with
+[its answers](../Shardfolk.Mind/README.md#questions-about-the-world). "How much is a katana?" is price talk
+only if the player's wts or wtb of the last 2 minutes was about katanas; about any other item a bot says what
+the shops ask, which is no offer. "Who sells katanas?" is answered as above while a bot nearby can sell some;
+if none can, a bot names the nearest shop. "How much?" with no item named is always price talk. No line gets
+two answers.
+
 With `Shardfolk.Mind` installed, a player may also ask one bot in plain words, by name or while
 talking with it: "Bob, sell me 50 boards" is a wtb to Bob and "Bob, buy my hides" a wts, with the
 same prices, limits and trade window. Without an amount the bot asks "How many boards?" and takes

@@ -30,6 +30,12 @@ public interface IBotAddon
     /// if the add-on consumed it.</summary>
     bool OnSpeech(Mobile speaker, string text) => false;
 
+    /// <summary>
+    /// What the core calls for each spoken line: <see cref="OnSpeech(Mobile, string)"/> with how it was said
+    /// (<see cref="MessageType.Emote"/>, a whisper, a yell). Implement this one instead to tell them apart.
+    /// </summary>
+    bool OnSpeech(Mobile speaker, string text, MessageType type) => OnSpeech(speaker, text);
+
     /// <summary>The brain is stopping because its bot is deleted or retired.</summary>
     void OnBrainStopped(BotBrain brain)
     {
@@ -141,6 +147,12 @@ public interface IBotAddon
     bool FollowsPlayer(BotBrain brain, Mobile player) => false;
 
     /// <summary>
+    /// Game loop: true if the add-on controls this bot only to keep it standing with <paramref name="player"/> (an
+    /// offer to them is open), so that it can still answer that player's questions about the world.
+    /// </summary>
+    bool WaitsOnPlayer(BotBrain brain, Mobile player) => false;
+
+    /// <summary>
     /// Game loop: true if the bot must keep <paramref name="item"/> for now (an add-on has offered it to
     /// a player), so its NPC sell trips leave it in the backpack.
     /// </summary>
@@ -177,6 +189,21 @@ public interface IBotAddon
 
     /// <summary>True if the add-on turns players' spoken requests to bots into <see cref="BotRequests.Ask"/> (Mind).</summary>
     bool TakesRequests => false;
+
+    /// <summary>
+    /// True if the add-on answers players' questions about the world (Mind): whenever
+    /// <see cref="BotKnowledge.Ask"/> finds a question in a line, it must have that line answered.
+    /// </summary>
+    bool AnswersQuestions => false;
+
+    /// <summary>
+    /// Game loop: the nearest place of this add-on's, on the bot's facet, where <paramref name="type"/> is for sale
+    /// now (Market: a bot's shop), or null. Only when a player asks.
+    /// </summary>
+    BotPlace? FindSeller(BotBrain brain, Type type) => null;
+
+    /// <summary>Game loop: what one <paramref name="type"/> goes for between bots and players, or null if the add-on keeps no such price.</summary>
+    int? GoingPrice(Type type) => null;
 
     /// <summary>
     /// Where the add-on stands among the others, lowest first; the same number keeps registration order. An
@@ -271,6 +298,51 @@ public static class BotAddons
 
             return false;
         }
+    }
+
+    /// <summary>True if an installed add-on answers questions about the world (<see cref="IBotAddon.AnswersQuestions"/>).</summary>
+    public static bool QuestionsTaken
+    {
+        get
+        {
+            foreach (var addon in _addons)
+            {
+                if (addon.AnswersQuestions)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>The first add-on's place that sells this (<see cref="IBotAddon.FindSeller"/>), or null.</summary>
+    internal static BotPlace? FindSeller(BotBrain brain, Type type)
+    {
+        foreach (var addon in _addons)
+        {
+            if (addon.FindSeller(brain, type) is { } place)
+            {
+                return place;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The first add-on's going price (<see cref="IBotAddon.GoingPrice"/>), or null.</summary>
+    internal static int? GoingPrice(Type type)
+    {
+        foreach (var addon in _addons)
+        {
+            if (addon.GoingPrice(type) is { } price)
+            {
+                return price;
+            }
+        }
+
+        return null;
     }
 
     // Every installed add-on that said so, on or off.
@@ -448,6 +520,25 @@ public static class BotAddons
         foreach (var addon in _addons)
         {
             if (addon.FollowsPlayer(brain, player))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>True if an add-on keeps this bot standing with <paramref name="player"/> (<see cref="IBotAddon.WaitsOnPlayer"/>).</summary>
+    public static bool WaitsOnPlayer(BotBrain brain, Mobile player)
+    {
+        if (brain == null || player == null)
+        {
+            return false;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.WaitsOnPlayer(brain, player))
             {
                 return true;
             }

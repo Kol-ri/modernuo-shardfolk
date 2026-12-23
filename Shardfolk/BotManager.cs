@@ -686,7 +686,7 @@ public static class BotManager
         // Add-ons see speech first: orders to party companions ("Bob follow") are not chat.
         foreach (var addon in BotAddons.All)
         {
-            if (addon.OnSpeech(speaker, e.Speech))
+            if (addon.OnSpeech(speaker, e.Speech, e.Type))
             {
                 return;
             }
@@ -704,7 +704,8 @@ public static class BotManager
     /// this player is talking with (it answered them within chatFollowUpSeconds); else, unless
     /// a bot answered such a line from this player within chatAmbientCooldownSeconds, the
     /// first bot in random order that passes its Chattiness roll. Only bots that can reply
-    /// (alive, in hearing range, off their reply cooldown) take part.
+    /// (alive, in hearing range, off their reply cooldown) take part, and a ghost is answered
+    /// only by bots that can see it.
     /// </summary>
     internal static void AnswerSpeech(Mobile speaker, string text)
     {
@@ -749,6 +750,12 @@ public static class BotManager
 
             // Sent away by this player: it answers them only when named.
             if (!isNamed && brain.IsAvoiding(speaker))
+            {
+                continue;
+            }
+
+            // A ghost's words reach only those who can see it.
+            if (!speaker.Alive && brain.Body?.CanSee(speaker) != true)
             {
                 continue;
             }
@@ -947,6 +954,23 @@ public static class BotManager
     /// <summary>True if <paramref name="bot"/> answered <paramref name="speaker"/> within chatFollowUpSeconds. Game thread.</summary>
     internal static bool IsTalkingWith(Mobile speaker, Mobile bot) =>
         speaker != null && bot != null && FollowUpBot(speaker.Serial, Core.TickCount) == bot.Serial;
+
+    /// <summary>True if some bot answered, greeted or spoke to this player within chatFollowUpSeconds. Game thread.</summary>
+    public static bool IsInTalk(Mobile player) => player != null && FollowUpBot(player.Serial, Core.TickCount) != Serial.MinusOne;
+
+    /// <summary>
+    /// For an add-on whose bot is about to speak to this player unasked: no bot greets them for greetCooldownSeconds
+    /// (at least 30), so that the two do not come together. Game thread.
+    /// </summary>
+    public static void HoldGreetings(Mobile player)
+    {
+        if (player != null)
+        {
+            var now = Core.TickCount;
+            PruneChatState(now);
+            _greetedUntil[player.Serial] = now + Math.Max(30, BotConfig.GreetCooldownSeconds) * 1000L;
+        }
+    }
 
     /// <summary>A bot is answering <paramref name="speaker"/>: their next lines go to it for chatFollowUpSeconds. Game thread.</summary>
     internal static void NoteAnswer(Mobile speaker, Mobile bot)

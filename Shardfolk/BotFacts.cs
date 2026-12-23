@@ -25,6 +25,9 @@ public sealed record BotFacts(
     string LatestDeath
 )
 {
+    /// <summary>The news it would tell (<see cref="BotNews"/>, not about itself), a clause without a full stop, or null.</summary>
+    public string News { get; init; }
+
     /// <summary>The bot's first name ("Hank" for "Hank Ironhand").</summary>
     public string FirstName => Name is { } n && n.IndexOf(' ') is var i and > 0 ? n[..i] : Name;
 }

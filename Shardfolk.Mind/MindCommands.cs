@@ -7,6 +7,8 @@
 //                           whether it would lead a player to the entrance
 //  [BotMind find <kind> [range]  the 5 nearest running bots that are friendly, grumpy, bold,
 //                                cautious, greedy or generous (for testing)
+//  [BotMindTest fast|normal|reset  minutes of the remark and question limits count as seconds,
+//                                  or as minutes again; or every limit forgotten (devCommands)
 // =====================================================================================
 
 using System;
@@ -29,7 +31,52 @@ public static class MindCommands
     // A sample hangout length for showing how Talk stretches it.
     private const int SampleHangoutSeconds = 60;
 
-    internal static void Register() => CommandSystem.Register("BotMind", AccessLevel.GameMaster, BotMind_OnCommand);
+    internal static void Register()
+    {
+        CommandSystem.Register("BotMind", AccessLevel.GameMaster, BotMind_OnCommand);
+
+        if (BotConfig.DevCommands)
+        {
+            CommandSystem.Register("BotMindTest", AccessLevel.GameMaster, BotMindTest_OnCommand);
+        }
+    }
+
+    [Usage("BotMindTest <fast|normal|reset>")]
+    [Description("Dev: makes the limits on bots' remarks and questions to players count in seconds instead of minutes, or forgets them.")]
+    private static void BotMindTest_OnCommand(CommandEventArgs e) => BotReply.Send(e.Mobile, MindTest(e.ArgString.Trim().ToLowerInvariant()));
+
+    internal static string MindTest(string arg)
+    {
+        switch (arg)
+        {
+            case "fast":
+                {
+                    MindNotice.MinuteMs = 1000;
+                    MindNotice.Reset();
+                    break;
+                }
+            case "normal":
+                {
+                    MindNotice.MinuteMs = 60_000;
+                    MindNotice.Reset();
+                    break;
+                }
+            case "reset":
+                {
+                    MindNotice.Reset();
+                    break;
+                }
+            default:
+                {
+                    return "Usage: [BotMindTest fast|normal|reset. Staff are never remarked on or asked: test with a normal player character.";
+                }
+        }
+
+        var unit = MindNotice.MinuteMs == 1000 ? "seconds" : "minutes";
+
+        return $"Limits forgotten. A remark at most every {MindConfig.NoticeMinutes} {unit}, a question every {MindConfig.AskMinutes}, idle after {MindConfig.IdleNoticeMinutes}. " +
+               "The next look at each player (within 5 s) only remembers what they wear.";
+    }
 
     private static void BotMind_OnCommand(CommandEventArgs e)
     {

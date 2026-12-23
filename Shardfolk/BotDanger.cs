@@ -54,7 +54,7 @@ public static class BotDanger
 
         if (wp != null)
         {
-            place = string.IsNullOrWhiteSpace(wp.Label) ? $"at a {wp.Kind.ToLowerInvariant()} spot in {RegionName(map, wp.Location)}" : $"at {wp.Label}";
+            place = PlaceOf(map, wp);
             AvoidForBot(brain.Profile, map, wp.Location);
             CountDeath(map, wp.Location);
 
@@ -71,9 +71,25 @@ public static class BotDanger
         }
 
         brain.Watch?.Add($"killed by {killer} {place}");
+        BotNews.BotDied(brain, bot);
         BotEvents.RaiseDied(brain, bot.LastKiller, place);
         BotDeeds.NoteDeath(brain, bot.LastKiller);
         return $"Was killed by {killer} {place} and had to be resurrected.";
+    }
+
+    // "at the old mine", "at a mine spot in the hills".
+    private static string PlaceOf(Map map, Waypoint wp) =>
+        string.IsNullOrWhiteSpace(wp.Label) ? $"at a {wp.Kind.ToLowerInvariant()} spot in {RegionName(map, wp.Location)}" : $"at {wp.Label.Trim()}";
+
+    /// <summary>
+    /// Where a death at <paramref name="p"/> is said to have been ("at the old mine", "in the hills"), and the spot it
+    /// counts against: for one inside a dungeon, its entrance, on the entrance's facet (<paramref name="map"/> is set to it).
+    /// </summary>
+    internal static string DescribeDeathPlace(ref Map map, Point3D p, out Point3D at)
+    {
+        var wp = PlaceOfDeath(ref map, p, out _);
+        at = wp?.Location ?? p;
+        return wp != null ? PlaceOf(map, wp) : $"in {RegionName(map, p)}";
     }
 
     /// <summary>"an orc" for a creature, "a player" for a player or a player's pet, else "something".</summary>
@@ -113,7 +129,7 @@ public static class BotDanger
     internal static bool IsPlaceMarked(Map map, Point3D p) =>
         PlaceOfDeath(ref map, p, out _) is { } wp && IsMarked(map, wp.Location);
 
-    private static string RegionName(Map map, Point3D p)
+    internal static string RegionName(Map map, Point3D p)
     {
         var name = map == null ? null : Region.Find(p, map)?.Name;
         return string.IsNullOrEmpty(name) ? map?.Name ?? "the wild" : name;
@@ -243,6 +259,12 @@ public static class BotDanger
 
         if (ticks.Count >= BotConfig.DangerDeaths)
         {
+            // A mark that is only renewed is no news.
+            if (!IsMarked(map, p) && WaypointAt(map, p) is { } wp)
+            {
+                BotNews.Add(BotNewsKind.PlaceDangerous, map, p, $"folk keep dying {PlaceOf(map, wp)}");
+            }
+
             _marked[key] = now + WindowMs;
             BotStats.Add(BotStat.DangerMarked);
             logger.Information(
@@ -444,17 +466,20 @@ public static class BotDanger
         return parts.Count > 0 ? string.Join("; ", parts) : "none";
     }
 
-    private static string LabelAt(Map map, Point3D p)
+    private static string LabelAt(Map map, Point3D p) =>
+        WaypointAt(map, p) is { } wp ? string.IsNullOrWhiteSpace(wp.Label) ? wp.Kind : wp.Label : "waypoint";
+
+    private static Waypoint WaypointAt(Map map, Point3D p)
     {
         foreach (var wp in BotWaypoints.All)
         {
             if (wp.Location == p && wp.AppliesTo(map))
             {
-                return string.IsNullOrWhiteSpace(wp.Label) ? wp.Kind : wp.Label;
+                return wp;
             }
         }
 
-        return "waypoint";
+        return null;
     }
 
     internal static void ResetStats()

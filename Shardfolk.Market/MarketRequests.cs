@@ -64,6 +64,13 @@ public static class MarketRequests
             return true;
         }
 
+        // Told of another place since: "take me there" means that one.
+        if (asked.Shop != null && BotKnowledge.TryGetNotedPlace(player, out _))
+        {
+            _pending.Remove(player.Serial);
+            return false;
+        }
+
         if (asked.Shop is { } shop)
         {
             // Stripping takes the "please" off "yes please", and all of a bare "ok".
@@ -233,6 +240,11 @@ public static class MarketRequests
         }
 
         _pending[player.Serial] = pending;
+
+        if (pending.Shop != null)
+        {
+            BotKnowledge.ForgetPlace(player);
+        }
     }
 
     public static void Forget(BotBrain brain)
@@ -409,6 +421,10 @@ public static class MarketRequests
 
         return best != int.MaxValue;
     }
+
+    /// <summary>The nearest bot shop on this bot's facet with <paramref name="type"/> for sale, or null.</summary>
+    internal static BotPlace? FindSeller(BotBrain brain, Type type) =>
+        brain?.Body is { } bot && TryFindShop(bot, (_, vendor) => Stocks(vendor, type), out var shop) ? shop : null;
 
     private static bool Stocks(PlayerVendor vendor, Type type)
     {

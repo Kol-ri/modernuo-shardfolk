@@ -201,6 +201,11 @@ public static class MarketTrade
     /// <summary>True if the market is holding this bot for an offer or a trade.</summary>
     public static bool IsHeld(Mobile bot) => bot != null && _held.Contains(bot.Serial);
 
+    /// <summary>True if the market is holding this bot for an offer to, or a trade with, this very player.</summary>
+    public static bool IsHeldFor(Mobile bot, Mobile player) =>
+        player != null && IsHeld(bot) && (_dealsByBot.TryGetValue(bot.Serial, out var deal) ? deal.Player == player :
+            _offersByBot.TryGetValue(bot.Serial, out var offer) && offer.Player == player.Serial);
+
     private static void Hold(BotBrain brain, string activity)
     {
         if (!brain.IsControlled)

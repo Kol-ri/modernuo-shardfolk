@@ -589,6 +589,7 @@ public sealed partial class BotCompanion
             StopFighting(bot);
 
             // The core's death handling, which tells this for other bots, does not run for a companion.
+            BotNews.BotDied(_brain, bot);
             BotDeeds.NoteDeath(_brain, bot.LastKiller);
         }
 

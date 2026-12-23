@@ -6,7 +6,9 @@
 //  shape what a bot says (canned lines, emotes, a line in the stable part of its LLM prompt)
 //  and what it chooses (when it flees, what it dares hunt, how often it greets, how long it
 //  lingers, how freely it spends; Market reads Greed through the core for its prices).
-//  It also turns what players ask for in plain words into deeds (MindRequests).
+//  It also turns what players ask for in plain words into deeds (MindRequests), answers their
+//  questions about the world (MindQuestions), and lets bots remark on the players near them
+//  (MindNotice) and ask them something (MindAsk).
 //  Registers only with shardfolk.mind.enabled; with shardfolk.mind.personality off it stays
 //  registered but provides no traits, so every bot acts exactly as without it.
 // =====================================================================================
@@ -48,7 +50,20 @@ public sealed class BotMind : IBotAddon
 
     public bool TakesRequests => MindConfig.Requests;
 
-    public bool OnSpeech(Mobile speaker, string text) => MindRequests.OnSpeech(speaker, text);
+    public bool AnswersQuestions => MindConfig.Questions;
+
+    public bool OnSpeech(Mobile speaker, string text) => OnSpeech(speaker, text, MessageType.Regular);
+
+    public bool OnSpeech(Mobile speaker, string text, MessageType type)
+    {
+        if (MindConfig.Notice && speaker is PlayerMobile player && MindNotice.IsEmote(text, type))
+        {
+            MindNotice.OnEmote(player);
+            return true;
+        }
+
+        return MindQuestions.OnSpeech(speaker, text) || MindRequests.OnSpeech(speaker, text);
+    }
 
     public BotRequestResult TryRequest(BotBrain brain, PlayerMobile player, BotRequest request) =>
         MindConfig.Requests ? MindRequests.TryRequest(brain, player, request) : BotRequestResult.NotHandled;
@@ -61,6 +76,9 @@ public sealed class BotMind : IBotAddon
     // against the average persona of every bot.
     public void OnStarted()
     {
+        MindNotice.Start();
+        EventSink.Logout += BotKnowledge.ForgetPlace;
+
         if (!MindConfig.Personality)
         {
             return;
@@ -140,6 +158,18 @@ public sealed class BotMind : IBotAddon
 
     public void AddStatsLines(List<string> lines)
     {
+        if (MindConfig.Questions)
+        {
+            lines.Add(MindQuestions.StatsLine());
+            lines.Add(BotKnowledge.SearchStatsLine());
+        }
+
+        if (MindConfig.Notice || MindConfig.AskPlayers)
+        {
+            lines.Add(MindNotice.StatsLine());
+            lines.Add(MindNotice.CostLine());
+        }
+
         if (!MindConfig.Personality)
         {
             lines.Add("Mind: personality off");

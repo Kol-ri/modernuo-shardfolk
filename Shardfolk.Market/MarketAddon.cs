@@ -6,6 +6,7 @@
 //  gives the core its player-vendor price cap, so bots pay at most the market bid there.
 // =====================================================================================
 
+using System;
 using System.Collections.Generic;
 using Server.Mobiles;
 
@@ -59,11 +60,18 @@ public sealed class MarketAddon : IBotAddon
 
     public BotPlace? FindPlace(BotBrain brain, string name) => MarketRequests.FindPlace(brain, name);
 
+    public BotPlace? FindSeller(BotBrain brain, Type type) => MarketRequests.FindSeller(brain, type);
+
+    // The market's reference price: between bid and ask, so nobody's offer.
+    public int? GoingPrice(Type type) => MarketPrices.IsTraded(type) ? Math.Max(1, (int)Math.Round((double)MarketPrices.ReferenceUnit(type))) : null;
+
     // Chat about trading outside a wts/wtb line: the bot sends the player to the market words.
     public string PromptExtra(BotBrain brain, Mobile speaker) => MarketConfig.TradeWithPlayers ? TradeGuidance : null;
 
     // A chat reply may not claim goods the bot cannot sell; the market's own lines say what it has.
     public string RejectReply(BotBrain brain, Mobile speaker, string reply) => MarketChat.GoodsClaim(brain, reply);
+
+    public bool WaitsOnPlayer(BotBrain brain, Mobile player) => MarketTrade.IsHeldFor(brain.Body, player);
 
     public bool HoldsItem(BotBrain brain, Item item) => MarketTrade.KeepsGoods(brain, item.GetType());
 

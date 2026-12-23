@@ -102,6 +102,49 @@ bot (a trade, a party). Nothing about requests is saved.
 `[BotWatch` shows the request a bot is on, and `[BotStats` counts requests by kind, what became of
 them and how they ended.
 
+## Questions about the world
+
+A player near a bot can ask what it knows. One bot answers: the one named, else the one the player is
+talking with, else the nearest that is free. Rules read the line and the answer is canned, in the bot's
+manner; the LLM is not asked. A bot with a grudge (see Requests) says "Get lost."
+
+| Ask | The answer |
+|---|---|
+| "which dungeon suits me?", "where should I hunt?" | The best match for the asking player's own strength among the dungeon waypoints on the facet, and the way there. Not one marked dangerous. |
+| "is Despise dangerous?", "how dangerous is Shame for me?" | How the place measures against the player, and whether bots died there lately. A dungeon with no rating: nobody knows how bad it is. If the bot knows no such place, "is fishing dangerous?" is chat. |
+| "who sells boards?", "where can I buy a katana?" | The nearest NPC shop with it in stock, or a bot's shop (with `Shardfolk.Market`), and the way there. With `Shardfolk.Market`, bots nearby that can sell some answer first. |
+| "how much is a katana?" | What the shops ask and pay, and what it goes for among bots and players (with `Shardfolk.Market`). Never an offer. |
+| "any news?", "anyone died lately?" | What happened near there in the last 3 hours: a bot that died, a place that became dangerous, a bot's first shop, a strong creature slain. Players are never named. |
+| "what time is it?", "when is it busy?" | The hour and the peak hour of the daily rhythm; with the rhythm off, only the time of day. |
+
+What a bot does not know it says it does not know, so all this works on a map with no waypoints and no
+vendors too. When the answer named a place, "take me there" within 90 seconds is a request to lead there,
+with the usual limits.
+
+Finding a vendor searches the map around the player once and remembers the answer for 10 minutes;
+`[BotStats` shows how many searches there were and what they cost, and the questions by kind.
+
+## Noticing players
+
+With `notice` on, an idle bot within 8 tiles may remark on a player: something new they put on (what they
+wore at login is not news; exceptional work gets a better word), a strong creature they killed, standing
+still for `idleNoticeMinutes`. The chance is the bot's Talk. At a player's death one bot that saw it says a
+kind word and where the healer is; after that only bots that can see the ghost speak to it. An emote
+("\*bows\*") is answered with an emote or not at all, and is never chat.
+
+A player gets at most one remark in `noticeMinutes`, whichever bot makes it and emotes included. Bots leave
+alone staff, anyone hidden, and a player who is talking with a bot, trading or fighting. Friends hear warmer
+lines; a bot with a grudge is cold or says nothing.
+
+With `askPlayers` on, a friendly, talkative bot (Warmth and Talk 65 and up, so never with `personality` off)
+within 5 tiles now and then asks something it has a reason to ask: the price of a thing it is saving for, a
+dungeon nobody has rated or that is too much for it, or what the player wears. It never offers to buy. At
+most one question per player in `askMinutes`, never in their first minute and never within a minute of a
+remark. The player's answer is ordinary chat with that bot.
+
+A timer looks at the online players every 5 seconds, not at the bots; `[BotStats` shows what it costs and
+counts the remarks and questions. `[BotWatch` notes why a bot said nothing. Nothing of this is saved.
+
 ## Commands
 
 | Command | Access | What it does |
@@ -110,6 +153,7 @@ them and how they ended.
 | `[BotMind <name> reroll` | GameMaster | Rolls its traits again (saved with the next world save). |
 | `[BotMind <name> dungeons` | GameMaster | The 5 nearest dungeon entrances on the bot's facet: how dangerous each is for it, and whether it would lead a player there from where it stands, or why not (its mood aside). |
 | `[BotMind find <friendly\|grumpy\|bold\|cautious\|greedy\|generous> [range]` | GameMaster | The 5 nearest running bots with that trait (65 and up, or 35 and below, the same lines as the tone and `[BotStats`): name, distance, direction and the trait's value. Range in tiles, 100 by default and at most. With none in range, the 5 nearest on the facet, with distance and direction. |
+| `[BotMindTest fast\|normal\|reset` | GameMaster | Only with `devCommands`. `fast`: the minutes of `noticeMinutes`, `askMinutes` and `idleNoticeMinutes` count as seconds, until `normal` or a restart. All three forget every player's limits and what they wore. Test with a normal player character: staff are never remarked on or asked. |
 
 `[BotWatch` shows the traits too, and `[BotStats` adds a line counting friendly and grumpy, bold
 and cautious, greedy and generous bots.
@@ -126,3 +170,9 @@ and cautious, greedy and generous bots.
 | `waitMinutes` | `5` | How long a bot asked to wait stays once the player has gone (1-10). |
 | `followMinutes` | `3` | How long a bot follows a player who asked (1-10). Leading the way has its own limit. |
 | `requestsPerPlayer` | `2` | How many bots may be waiting, following or leading for one player at a time (1-10). |
+| `questions` | `true` | Bots answer questions about the world. Off = such lines are chat, or Market's. |
+| `notice` | `true` | Bots remark on what a player wears, slays, suffers and does. Off = emotes are chat. |
+| `noticeMinutes` | `5` | A player gets at most one remark in this long, from any bot (1-240). |
+| `idleNoticeMinutes` | `10` | How long a player stands still before a bot remarks on it (1-240). |
+| `askPlayers` | `true` | Friendly, talkative bots now and then ask a player something. |
+| `askMinutes` | `15` | A player is asked at most once in this long, by any bot (1-240). |

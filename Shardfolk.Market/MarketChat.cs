@@ -64,6 +64,36 @@ public static class MarketChat
                 return false;
             }
 
+            // A question about the world: the add-on that answers those has the line, but for what the market knows better.
+            if (BotKnowledge.Ask(player, text, out _) is { } question)
+            {
+                if (question.Kind == BotQuestionKind.Price)
+                {
+                    // About the goods of the wts/wtb a moment ago it is price talk; about others it is not.
+                    if (!MarketTrade.TryGetRecentTalk(player, out var talk) || talk.Type != question.Item)
+                    {
+                        return false;
+                    }
+                }
+                else if (question.Kind == BotQuestionKind.WhoSells)
+                {
+                    if (question.Item is { } item && Sellers(player, item).Count > 0)
+                    {
+                        OnSaleQuestion(player, text, item);
+                        return true;
+                    }
+
+                    if (!BotAddons.RefusesTrade(AnyBot(player, text), player))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
             // Right after a wts/wtb, "how much would you sell for?" is about that deal, not a survey.
             if (OnPriceTalk(player, text))
             {

@@ -4171,7 +4171,10 @@ public sealed partial class BotBrain
             price,
             bot == null || map == null || map == Map.Internal ? null : BotDanger.NearestMarkedLabel(map, bot.Location, FactsDangerRange),
             BotPrompt.LatestDeath(Profile.Memory)
-        );
+        )
+        {
+            News = bot == null ? null : BotNews.Latest(map, bot.Location, notAbout: Profile.Serial)?.Text
+        };
     }
 
     // ---- Chat ---------------------------------------------------------------------
