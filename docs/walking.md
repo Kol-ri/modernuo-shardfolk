@@ -11,7 +11,9 @@ A bot walks with ModernUO's own NPC pathfinder. Walks longer than `walkLegTiles`
 go in legs, each checked with the pathfinder first. A walk that gets no closer for
 `walkStuckSeconds` gives up: the first time the bot sidesteps 3–6 tiles and tries again; the
 second time the goal is blocked for that bot for `walkBlockMinutes` and it plans something
-else. Three blocked walks in a row and it is rescued: moved home (or to a spawn point), once nobody
+else. A walk that runs out of time (`walkTimeoutSeconds`) before the bot is 12 tiles from where it
+started (or as far as the goal was, if that is nearer) says nothing about the goal: a shopkeeper it
+was going to is not skipped. Three blocked or such walks in a row and it is rescued: moved home (or to a spawn point), once nobody
 can see it.
 A walk that gives up within a few tiles of its goal counts as arrived, but only if it got
 closer on the way; a bot that never moved is stuck. A bot at a goal's X/Y but more than 10 Z
@@ -172,7 +174,8 @@ With `walkLog` on, each event is one line, with the step in brackets:
 | `blocked (no way to the shopkeeper)` | No tile a bot could stand on, and leave again, near the shopkeeper: skipped (see above). |
 | `dropped (shop watched too long)` | Players stayed by the shop for `walkTimeoutSeconds`; the bot plans something else, and the shopkeeper is not blocked. |
 | `blocked (goal recently unreachable)` | The plan went to a blocked goal; dropped. |
-| `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. |
+| `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. A shopkeeper it was going to is skipped, unless a player was near either end. |
+| `gave up (timeout, never got clear of its start)` | The same, but the bot stayed close to where it started: the shopkeeper is not skipped, and the walk counts towards a rescue. |
 | `fast-travel cancelled (bot watched)` | A player saw the bot standing in for a fast trip. |
 | `out of sight, fast travelling` | A bot that walked because it was seen is now unseen. |
 | `no headway while watched, leaving sight`, `stuck while watched, leaving sight` | Heading away from the nearest player instead of toward the goal. |

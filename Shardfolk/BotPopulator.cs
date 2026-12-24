@@ -260,7 +260,7 @@ public static class BotPopulator
     // A spot is usable when a tile this far from it (in a straight line) can be walked to,
     // through doors the walker may open but never a locked one: that tells a sealed pocket, a
     // closed-off nook or a room whose only exits are locked from a place a bot can leave.
-    private const int LeaveDistanceTiles = 12;
+    internal const int LeaveDistanceTiles = 12;
     private const int LeaveSearchTiles = 20;
 
     // A search that has seen this many tiles is in a big open area, not a closed room. No room

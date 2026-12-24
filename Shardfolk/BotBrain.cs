@@ -100,6 +100,7 @@ public sealed partial class BotBrain
     private Point3D _walkGoal;
     private Point3D _walkFrom;
     private Point3D _walkInFrom;           // Where real walking began: _walkFrom, or the approach spot
+    private int _walkFarthest;             // The farthest the bot has been from _walkInFrom on this walk
     private long _walkStartedAt;
     private int _walkLegs;
     private bool _sidestepping;            // The current leg is the sidestep after a first give-up
@@ -125,7 +126,7 @@ public sealed partial class BotBrain
     private bool _waitingForGoal;          // Unwatched bot waiting for players to leave its goal
     private long _goalWatchedSince;
     private long _nextFastTravelTry;
-    private int _giveUps;                  // Consecutive blocked walks; detects a truly wedged bot
+    private int _giveUps;                  // Consecutive failed walks (CountFailedWalk); detects a truly wedged bot
     private long _nextEmbedCheck;          // When to next check the bot isn't buried in terrain
     private int _embeddedChecks;           // Consecutive checks that found it buried or sealed in
     private Point3D _lastEmbedCheckAt;     // Where the bot stood at the last of those checks
@@ -1881,6 +1882,8 @@ public sealed partial class BotBrain
             }
         }
 
+        _walkFarthest = Math.Max(_walkFarthest, BotEconomy.Distance(_walkInFrom, bot.Location));
+
         // Counted in thinks spent walking, not wall-clock time: an unwatched bot thinks only
         // 1 tick in N, and its walk must not time out before its stuck check can act.
         if (++_walkTicks > Math.Max(1, _walkTimeoutMs / Math.Max(1, BotConfig.ThinkIntervalMs)))
@@ -1891,11 +1894,17 @@ public sealed partial class BotBrain
             }
 
             BotStats.Add(BotStat.WalkGiveUp);
-            LogWalk(bot, "gave up (timeout)");
+            var gotClear = GotClearOfStart(step.Target);
+            LogWalk(bot, gotClear ? "gave up (timeout)" : "gave up (timeout, never got clear of its start)");
             RejectSpot(step);
 
+            if (!gotClear)
+            {
+                // Shut in where it began: that says nothing about the way to the goal.
+                CountFailedWalk(bot);
+            }
             // A watched bot walks what it would otherwise fast-travel: too slow, not shut out.
-            if (IsShopkeeper(step.TargetMobile) && !WatchedAtEitherEnd(bot, step))
+            else if (IsShopkeeper(step.TargetMobile) && !WatchedAtEitherEnd(bot, step))
             {
                 BlockGoal(bot.Map, step.Target, true);
             }
@@ -2203,6 +2212,7 @@ public sealed partial class BotBrain
         _walkGoal = goal;
         _walkFrom = bot.Location;
         _walkInFrom = bot.Location;
+        _walkFarthest = 0;
         _walkStartedAt = Core.TickCount;
         _headwayDist = BotEconomy.Distance(bot.Location, goal);
     }
@@ -2398,6 +2408,7 @@ public sealed partial class BotBrain
         _waitingForGoal = false;
         _path = null;
         _walkInFrom = bot.Location;
+        _walkFarthest = 0;
 
         // The bot was moved: a route from where it was no longer fits.
         ClearRoute();
@@ -2611,7 +2622,7 @@ public sealed partial class BotBrain
     /// ModernUO's PathFollower - the same pathfinder NPCs use - so bots route around buildings
     /// and walls. A leg with no progress for BotConfig.WalkStuckSeconds is a give-up: the
     /// first makes the bot sidestep and try again, the second blocks the goal for this bot.
-    /// After three blocked walks in a row the bot is rescued (once nobody can see it).
+    /// After three failed walks in a row (see CountFailedWalk) the bot is rescued (once nobody can see it).
     /// </summary>
     private WalkResult WalkToward(PlayerMobile bot, Point3D goal, int range)
     {
@@ -2843,14 +2854,29 @@ public sealed partial class BotBrain
         BlockGoal(bot.Map, goal, true);
         LogWalk(bot, "blocked");
 
+        CountFailedWalk(bot);
+        return WalkResult.GaveUp;
+    }
+
+    /// <summary>
+    /// Counts a walk that was blocked, or that timed out without getting clear of its start. Three
+    /// in a row, with no arrival between them, and the bot is rescued.
+    /// </summary>
+    private void CountFailedWalk(PlayerMobile bot)
+    {
         if (++_giveUps >= 3)
         {
             _giveUps = 0;
-            Rescue(bot, "wedged after three blocked walks");
+            Rescue(bot, "wedged after three failed walks");
         }
-
-        return WalkResult.GaveUp;
     }
+
+    /// <summary>
+    /// True if this walk took the bot as far from its start as a spot must let it walk away
+    /// (LeaveDistanceTiles), or as far as <paramref name="goal"/> was, if that is nearer.
+    /// </summary>
+    private bool GotClearOfStart(Point3D goal) =>
+        _walkFarthest >= Math.Clamp(BotEconomy.Distance(_walkInFrom, goal), 1, BotPopulator.LeaveDistanceTiles);
 
     private void SetLeg(PlayerMobile bot, Point3D leg)
     {
