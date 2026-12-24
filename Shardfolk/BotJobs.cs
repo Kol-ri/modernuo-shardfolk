@@ -415,6 +415,13 @@ public static class BotJobs
             return;
         }
 
+        // Which shops and trees it can get to takes a look at the way out of its home, one bot at a time.
+        if (!BotRoads.HomeReady(bot.Map, brain.Home))
+        {
+            plan.Enqueue(BotStep.Wait("standing around", Utility.RandomMinMax(2000, 6000)));
+            return;
+        }
+
         var state = brain.Crafter ??= new BotCrafterState();
         BotCrafting.Refresh(brain, bot, state, () => CanGatherOwn(brain, bot, spec));
 
@@ -820,7 +827,7 @@ public static class BotJobs
     /// within vendorSearchRange of home, else four times that, else as far as any trip from home
     /// (maxWorkDistance), as for outfit pieces. Some tools have a single trade selling them
     /// (fletcher's tools: Bowyers only).
-    /// Only shops with a road route from home count (BotRoads.Connected): never one on an island.
+    /// Only shops the road joins to home count (BotRoads.Joined): never one on an island.
     /// </summary>
     private static int FindSupplier(BotBrain brain, PlayerMobile bot, Type[] types, out BaseVendor vendor)
     {
@@ -829,7 +836,7 @@ public static class BotJobs
         // Only a shop it can reach by road from home: fast travel would otherwise cross the sea.
         var map = bot.Map;
         var home = brain.Home;
-        Predicate<Mobile> skip = v => brain.IsTargetBlocked(v) || !BotRoads.Connected(map, home, v.Location);
+        Predicate<Mobile> skip = v => brain.IsTargetBlocked(v) || !BotRoads.Joined(map, home, v.Location);
         var index = BotEconomy.FindVendorSellingFirst(bot, brain.Home, range, types, out vendor, skip);
 
         if (index < 0)
@@ -924,13 +931,13 @@ public static class BotJobs
         if (spec.Id == CrafterSpeciality.Blacksmith)
         {
             // Across the sea the walk would never get there (Skara Brae to Britain): such a forge counts as
-            // missing. A far one only if the route planner confirms it (BotRoads.Joined, verify).
+            // missing.
             var home = brain.Home;
             Predicate<Point3D> unsuitable = p =>
-                !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange) || !BotRoads.Joined(bot, map, home, p);
+                !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange) || !BotRoads.Joined(map, home, p);
             Predicate<Point3D> unsuitableFar = p =>
                 BotEconomy.Distance(home, p) <= BotConfig.MaxWorkDistance ||
-                !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange) || !BotRoads.Joined(bot, map, home, p, true);
+                !BotForges.HasForgeAndAnvilNear(map, p, BotForges.WaypointRange) || !BotRoads.Joined(map, home, p);
 
             if (!FindWaypoint(brain, bot, "Forge", unsuitable, out site, out var allBlocked) &&
                 (allBlocked || !FindWaypoint(
@@ -1150,7 +1157,7 @@ public static class BotJobs
         var home = brain.Home;
 
         return FindWaypoint(
-            brain, bot, "Tree", p => !BotRoads.Connected(map, home, p) || !BotWaypoints.NearGuards(map, p, out _),
+            brain, bot, "Tree", p => !BotRoads.Joined(map, home, p) || !BotWaypoints.NearGuards(map, p, out _),
             out tree, out allBlocked
         );
     }

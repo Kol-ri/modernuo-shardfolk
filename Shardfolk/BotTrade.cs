@@ -138,7 +138,7 @@ public static class BotTrade
     }
 
     private static readonly Dictionary<Map, (long Built, List<Shop> Shops)> _facets = new();
-    private static readonly Dictionary<(Map, int, int), LocalPrices> _areas = new();
+    private static readonly Dictionary<(Map, int X, int Y, int RoadPiece), LocalPrices> _areas = new();
     private static HashSet<Type> _types;
 
     /// <summary>Forgets every price and claim (tests that place vendors).</summary>
@@ -151,8 +151,8 @@ public static class BotTrade
 
     /// <summary>
     /// The prices for a bot living at <paramref name="home"/>, or null where what NPCs pay is not known
-    /// (BotPrices.NpcBuyPricesKnown). Shared by the homes of an area, except for a bot that cannot get
-    /// to some shopkeeper (<paramref name="blocked"/>): it gets its own, without that one.
+    /// (BotPrices.NpcBuyPricesKnown). Shared by the homes of an area on the same road piece, except for a
+    /// bot that cannot get to some shopkeeper (<paramref name="blocked"/>): it gets its own, without that one.
     /// </summary>
     internal static LocalPrices At(Map map, Point3D home, List<Serial> blocked = null)
     {
@@ -161,7 +161,7 @@ public static class BotTrade
             return null;
         }
 
-        var key = (map, home.X / AreaTiles, home.Y / AreaTiles);
+        var key = (map, home.X / AreaTiles, home.Y / AreaTiles, BotRoads.PieceOf(map, home));
         var own = blocked is { Count: > 0 };
 
         if (!own && _areas.TryGetValue(key, out var known) && Core.TickCount - known.BuiltAt < KeepMs)
@@ -183,7 +183,7 @@ public static class BotTrade
             var distance = BotEconomy.Distance(home, v.Location);
 
             // Materials may come from twice as far (BotJobs), goods are sold within maxWorkDistance.
-            if (distance <= BotConfig.MaxWorkDistance * 2 && BotRoads.Connected(map, home, v.Location))
+            if (distance <= BotConfig.MaxWorkDistance * 2 && BotRoads.Joined(map, home, v.Location))
             {
                 prices.Add(shop, distance);
             }
@@ -333,7 +333,7 @@ public static class BotTrade
             {
                 (best, bestScore, bestWorth) = (v, score, worth);
             }
-            else if (!near && score > farScore && BotRoads.Connected(bot.Map, brain.Home, v.Location))
+            else if (!near && score > farScore)
             {
                 (far, farScore, farWorth, farDistance) = (v, score, worth, distance);
             }
@@ -390,7 +390,7 @@ public static class BotTrade
 
                 var score = units * (worth - price) - BotEconomy.CrowdedDistance(bot.Map, from, shop.Vendor.Location) * GoldPerTile;
 
-                if (score > best && BotRoads.Connected(bot.Map, brain.Home, shop.Vendor.Location))
+                if (score > best)
                 {
                     best = score;
                     offer = new Offer(shop.Vendor, type, units, price, distance);
@@ -430,7 +430,7 @@ public static class BotTrade
                 var units = (int)Math.Min(Math.Min(Math.Min(wanted, CarryRoom(bot, type)), FreeStock(shop.Vendor, type, bot)), gold / price);
                 var walk = BotEconomy.CrowdedDistance(bot.Map, from, shop.Vendor.Location);
 
-                if (units >= Math.Max(1, FewestFor(distance)) && walk < best && BotRoads.Connected(bot.Map, brain.Home, shop.Vendor.Location))
+                if (units >= Math.Max(1, FewestFor(distance)) && walk < best)
                 {
                     best = walk;
                     offer = new Offer(shop.Vendor, type, units, price, distance);

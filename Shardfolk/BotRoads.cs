@@ -17,6 +17,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using ModernUO.Serialization;
 using Server.Commands;
@@ -55,6 +56,8 @@ public sealed class RoadGraph
 
     // Worked out at load.
     public int[] Piece { get; }
+    /// <summary>Nodes in each piece.</summary>
+    public int[] PieceSize { get; }
     public int PieceCount { get; }
     public int LargestPiece { get; }
 
@@ -100,7 +103,7 @@ public sealed class RoadGraph
         Piece = new int[n];
         Array.Fill(Piece, -1);
         var queue = new int[n];
-        var pieces = 0;
+        var sizes = new List<int>();
         var largest = 0;
 
         for (var s = 0; s < n; s++)
@@ -113,7 +116,7 @@ public sealed class RoadGraph
             var head = 0;
             var tail = 0;
             queue[tail++] = s;
-            Piece[s] = pieces;
+            Piece[s] = sizes.Count;
 
             while (head < tail)
             {
@@ -125,17 +128,18 @@ public sealed class RoadGraph
 
                     if (Piece[b] < 0)
                     {
-                        Piece[b] = pieces;
+                        Piece[b] = sizes.Count;
                         queue[tail++] = b;
                     }
                 }
             }
 
             largest = Math.Max(largest, tail);
-            pieces++;
+            sizes.Add(tail);
         }
 
-        PieceCount = pieces;
+        PieceSize = sizes.ToArray();
+        PieceCount = sizes.Count;
         LargestPiece = largest;
 
         for (var i = 0; i < n; i++)
@@ -529,16 +533,21 @@ public static class BotRoads
     internal static void Install(RoadGraph graph)
     {
         _graphs[graph.Map] = graph;
+        ForgetPieces();
         BotSpots.ClearCache();
     }
 
-    internal static void Uninstall(Map map) => _graphs.Remove(map);
+    internal static void Uninstall(Map map)
+    {
+        _graphs.Remove(map);
+        ForgetPieces();
+    }
 
     /// <summary>
-    /// False only if the road graph shows no road route between <paramref name="a"/> and
-    /// <paramref name="b"/>: their nearest nodes lie in different pieces (an island, a walled-off
-    /// spot). With no graph, or no node near either point, nothing is known and it is true. Cheap:
-    /// two nearest-node lookups, no route search.
+    /// False only if the nearest nodes of <paramref name="a"/> and <paramref name="b"/> lie in different
+    /// pieces. With no graph, or no node near either point, nothing is known and it is true. Two lookups and
+    /// no walk, so a node inside a shop or on a roof beside a, joined to nothing, makes this wrong: ask
+    /// <see cref="Joined"/> for a bot's home.
     /// </summary>
     public static bool Connected(Map map, Point3D a, Point3D b)
     {
@@ -562,22 +571,43 @@ public static class BotRoads
         return graph.Nearest(b, NodeSearchTiles, piece, one, 1) == 0 || graph.Piece[one[0]] == piece;
     }
 
-    // Joined: what Plan said for a walker at a point and the road piece of a goal, per graph.
-    private static readonly Dictionary<(RoadGraph Graph, Point3D From, int Piece), bool> _joined = new();
+    // ---- Which places a home is joined to by road -----------------------------------------
 
-    // Entries of replaced graphs linger until the next clear; homes and pieces are few.
-    private const int JoinedMax = 20_000;
+    // Nodes looked at around a home: all within NodeSearchTiles at any roadGridTiles in use.
+    private const int NodesAroundHome = 64;
+
+    // A node this much higher or lower than a shop is on another floor or a roof, not where the shop stands.
+    private const int SameFloorZ = 16;
+
+    // The piece each home was found on, and whether the node beside a shop can walk to a piece it has no edge
+    // to. Kept until a graph is replaced; homes and nodes are few.
+    private static readonly Dictionary<(Map Map, Point3D Home), int> _homePieces = new();
+    private static readonly Dictionary<(Map Map, int Node, int Piece), bool> _links = new();
+
+    // After a restart every crafter asks at once: at most one home is walked from per this many ms.
+    private const int HomeWalkEveryMs = 100;
+    private static long _homeWalkAfter;
+    private static bool _homeWalked;
+
+    // Running totals for [BotRoads info.
+    private static int _walkTests;
+    private static double _walkMs;
+    private static double _walkMsMost;
+
+    private static void ForgetPieces()
+    {
+        _homePieces.Clear();
+        _links.Clear();
+        _homeWalked = false;
+    }
 
     /// <summary>
-    /// As <see cref="Connected"/>, but where that says no and <paramref name="walker"/> is given, asks
-    /// <see cref="Plan"/> itself, once per point and road piece of the goal (cached): a's very nearest
-    /// node can be a stray piece (a yard, a walled garden) next to a home the road reaches all the
-    /// same, and Plan, which walks to the nodes it picks, finds that route. <paramref name="verify"/>:
-    /// ask Plan even where Connected says yes, as its nearest node can also lie across a narrow
-    /// water from a home the road never reaches (for long trips, where a wrong yes costs most).
-    /// Without a walker the cheap answer stands.
+    /// Can a bot living at <paramref name="home"/> get to <paramref name="p"/> by road? The one rule for the
+    /// shops, forges and trees a bot uses. True where nothing is known: no graph, or no node near either.
+    /// False if no node of home's piece (<see cref="PieceOf"/>) is near p, or if p stands on a piece of its
+    /// own that no walk joins to it: an island close to the shore.
     /// </summary>
-    public static bool Joined(Mobile walker, Map map, Point3D a, Point3D b, bool verify = false)
+    public static bool Joined(Map map, Point3D home, Point3D p)
     {
         var graph = For(map);
 
@@ -586,34 +616,205 @@ public static class BotRoads
             return true;
         }
 
-        var connected = Connected(map, a, b);
-
-        if (connected && !verify || walker == null)
-        {
-            return connected;
-        }
-
+        var piece = PieceOf(map, home);
         Span<int> one = stackalloc int[1];
 
-        if (graph.Nearest(b, NodeSearchTiles, -1, one, 1) == 0)
+        if (piece < 0 || graph.Nearest(p, NodeSearchTiles, -1, one, 1) == 0)
         {
             return true;
         }
 
-        var key = (graph, a, graph.Piece[one[0]]);
+        var nearest = one[0];
 
-        if (_joined.TryGetValue(key, out var known))
+        if (graph.Piece[nearest] == piece)
+        {
+            return true;
+        }
+
+        graph.Nearest(p, NodeSearchTiles, piece, one, 1);
+
+        if (graph.Piece[one[0]] != piece)
+        {
+            return false;
+        }
+
+        // A single node with no edge is a room, a roof or a yard, and says nothing about where p stands.
+        return graph.EdgeStart[nearest + 1] == graph.EdgeStart[nearest] ||
+               Math.Abs(graph.Z[nearest] - p.Z) > SameFloorZ || Linked(graph, nearest, piece);
+    }
+
+    /// <summary>
+    /// The road piece a home is on: the largest one with a node within NodeSearchTiles that a bot can walk to
+    /// from there, through doors it may open; the nearest node's if it can walk to none. -1: no graph, or no
+    /// node near. Remembered. Only a home with nodes of more than one piece around it is walked from.
+    /// </summary>
+    internal static int PieceOf(Map map, Point3D home)
+    {
+        var graph = For(map);
+
+        if (graph == null)
+        {
+            return -1;
+        }
+
+        if (_homePieces.TryGetValue((map, home), out var known))
         {
             return known;
         }
 
-        if (_joined.Count >= JoinedMax)
+        Span<int> buffer = stackalloc int[NodesAroundHome];
+        var near = buffer[..graph.Nearest(home, NodeSearchTiles, -1, buffer, NodesAroundHome)];
+        var piece = near.Length == 0 ? -1 : graph.Piece[near[0]];
+
+        if (PiecesDiffer(graph, near))
         {
-            _joined.Clear();
+            var from = Stopwatch.GetTimestamp();
+            piece = LargestWalkable(graph, home, near);
+            CountWalkTime(from);
+            _homeWalked = true;
+            _homeWalkAfter = Core.TickCount + HomeWalkEveryMs;
         }
 
-        // Only a route between two pieces is ruled out: a search cut short by roadMaxExpand is not.
-        return _joined[key] = Plan(walker, map, a, b).Outcome != RouteOutcome.DifferentPieces;
+        return _homePieces[(map, home)] = piece;
+    }
+
+    /// <summary>
+    /// Whether <see cref="Joined"/> can answer for this home now. False if the home must be walked from first
+    /// and another was a moment ago: ask again in a few seconds.
+    /// </summary>
+    internal static bool HomeReady(Map map, Point3D home)
+    {
+        var graph = For(map);
+
+        if (graph == null || _homePieces.ContainsKey((map, home)))
+        {
+            return true;
+        }
+
+        if (_homeWalked && Core.TickCount - _homeWalkAfter < 0)
+        {
+            Span<int> near = stackalloc int[NodesAroundHome];
+
+            if (PiecesDiffer(graph, near[..graph.Nearest(home, NodeSearchTiles, -1, near, NodesAroundHome)]))
+            {
+                return false;
+            }
+        }
+
+        PieceOf(map, home);
+        return true;
+    }
+
+    private static bool PiecesDiffer(RoadGraph graph, ReadOnlySpan<int> nodes)
+    {
+        for (var i = 1; i < nodes.Length; i++)
+        {
+            if (graph.Piece[nodes[i]] != graph.Piece[nodes[0]])
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // near: the nodes around home, nearest first.
+    private static int LargestWalkable(RoadGraph graph, Point3D home, ReadOnlySpan<int> near)
+    {
+        var tried = new List<int>();
+
+        while (true)
+        {
+            var piece = -1;
+
+            foreach (var node in near)
+            {
+                var p = graph.Piece[node];
+
+                if (!tried.Contains(p) && (piece < 0 || graph.PieceSize[p] > graph.PieceSize[piece]))
+                {
+                    piece = p;
+                }
+            }
+
+            if (piece < 0)
+            {
+                return graph.Piece[near[0]];
+            }
+
+            if (WalksToAny(graph, home, near, piece))
+            {
+                return piece;
+            }
+
+            tried.Add(piece);
+        }
+    }
+
+    // Can the node beside a shop be walked to from a piece it shares no edge with (the graph links no grid
+    // nodes through closed doors)? Remembered per node.
+    private static bool Linked(RoadGraph graph, int node, int piece)
+    {
+        if (_links.TryGetValue((graph.Map, node, piece), out var known))
+        {
+            return known;
+        }
+
+        var from = Stopwatch.GetTimestamp();
+        var at = graph.Point(node);
+        Span<int> buffer = stackalloc int[NodeCandidates];
+        var linked = WalksToAny(graph, at, buffer[..graph.Nearest(at, NodeSearchTiles, piece, buffer, NodeCandidates)], piece);
+        CountWalkTime(from);
+
+        return _links[(graph.Map, node, piece)] = linked;
+    }
+
+    // Tries the first NodeCandidates nodes of the piece.
+    private static bool WalksToAny(RoadGraph graph, Point3D from, ReadOnlySpan<int> nodes, int piece)
+    {
+        var walker = new PlayerMobile();
+        var doorWalker = new PlayerMobile { Body = BotDoors.PlanningBody };
+
+        try
+        {
+            var tries = 0;
+
+            foreach (var node in nodes)
+            {
+                if (graph.Piece[node] != piece)
+                {
+                    continue;
+                }
+
+                var to = graph.Point(node);
+
+                if (BotEconomy.Distance(from, to) <= 1 && Math.Abs(from.Z - to.Z) <= SameFloorZ ||
+                    BotDoors.FindPath(walker, doorWalker, graph.Map, from, to) != null)
+                {
+                    return true;
+                }
+
+                if (++tries >= NodeCandidates)
+                {
+                    break;
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            walker.Delete();
+            doorWalker.Delete();
+        }
+    }
+
+    private static void CountWalkTime(long from)
+    {
+        var ms = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
+        _walkTests++;
+        _walkMs += ms;
+        _walkMsMost = Math.Max(_walkMsMost, ms);
     }
 
     public static string FilePath(Map map) => Path.Combine(ShardfolkPaths.DataDir, $"roads-{map.Name}.bin");
@@ -1028,6 +1229,7 @@ public static class BotRoads
 
         var avg = _searches == 0 ? 0 : _searchExpanded / _searches;
         BotReply.Send(from, $"Route searches since start-up: {_searches}, {avg} nodes expanded on average.");
+        BotReply.Send(from, $"Walks tested from homes and shops beside loose pieces: {_walkTests}, {_walkMs:0.0} ms in all, the longest {_walkMsMost:0.0} ms.");
 
         if (BotRoadsBuild.Status is { } status)
         {

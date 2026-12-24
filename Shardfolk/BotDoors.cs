@@ -15,6 +15,7 @@
 using System;
 using Server.Items;
 using Server.Multis;
+using Server.PathAlgorithms;
 
 namespace Server.Shardfolk;
 
@@ -66,6 +67,56 @@ public static class BotDoors
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The staff body: ModernUO's pathfinder lets it plan through closed doors (as for a ghost). Paths of a
+    /// stand-in with it are kept only if a bot may open every door on them (<see cref="Openable"/>).
+    /// </summary>
+    internal const int PlanningBody = 0x3DB;
+
+    /// <summary>May <paramref name="walker"/> open every closed door on this path?</summary>
+    internal static bool Openable(Mobile walker, Map map, Direction[] path, Point3D from, Point3D to)
+    {
+        var x = from.X;
+        var y = from.Y;
+
+        for (var i = 0; i < path.Length; i++)
+        {
+            Movement.Movement.Offset(path[i] & Direction.Mask, ref x, ref y);
+            var door = ClosedDoorAt(map, x, y, from.Z) ?? ClosedDoorAt(map, x, y, to.Z);
+
+            if (door != null && !MayOpen(walker, door))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The pathfinder's way from one spot to another near it, through closed doors only where
+    /// <paramref name="walker"/> may open them; null if there is none. <paramref name="doorWalker"/>: a stand-in
+    /// with <see cref="PlanningBody"/>.
+    /// </summary>
+    internal static Direction[] FindPath(Mobile walker, Mobile doorWalker, Map map, Point3D from, Point3D to)
+    {
+        var alg = BitmapAStarAlgorithm.Instance;
+
+        if (!alg.CheckCondition(walker, map, from, to))
+        {
+            return null;
+        }
+
+        if (alg.Find(walker, map, from, to) is { Length: > 0 } open)
+        {
+            return open;
+        }
+
+        return BotConfig.OpenDoors && alg.Find(doorWalker, map, from, to) is { Length: > 0 } path && Openable(walker, map, path, from, to)
+            ? path
+            : null;
     }
 
     /// <summary>The tile a door shuts off, also while it stands open (an open door has swung to the tile beside it).</summary>

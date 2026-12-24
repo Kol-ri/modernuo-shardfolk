@@ -142,7 +142,7 @@ public static class BotForges
     /// Whether a smith living at <paramref name="home"/> can work: <see cref="ForgeReach.Near"/> for a
     /// smith forge (<see cref="SmithForges"/>) within maxWorkDistance that the road graph joins to home,
     /// <see cref="ForgeReach.Far"/> for one only within <see cref="FarForgeFactor"/> times that.
-    /// <paramref name="walker"/>: the smith, if it exists, for the road check (BotRoads.Joined).
+    /// <paramref name="walker"/>: the smith, if it exists; without one, far forges do not count.
     /// </summary>
     public static ForgeReach ReachFrom(Map map, Point3D home, Mobile walker = null)
     {
@@ -157,20 +157,20 @@ public static class BotForges
 
         foreach (var p in forges)
         {
-            if (BotEconomy.Distance(home, p) <= near && BotRoads.Joined(walker, map, home, p))
+            if (BotEconomy.Distance(home, p) <= near && BotRoads.Joined(map, home, p))
             {
                 return ForgeReach.Near;
             }
         }
 
-        // A far forge is a long trip: only one the route planner confirms for this smith (none without it).
+        // A far forge is a long trip: good enough for a smith that is one already, no reason to become one.
         if (walker != null)
         {
             foreach (var p in forges)
             {
                 var d = BotEconomy.Distance(home, p);
 
-                if (d > near && d <= far && BotRoads.Joined(walker, map, home, p, true))
+                if (d > near && d <= far && BotRoads.Joined(map, home, p))
                 {
                     return ForgeReach.Far;
                 }

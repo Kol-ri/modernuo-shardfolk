@@ -144,6 +144,13 @@ route (from inside a building with its doors shut, say) is made again after the 
 - `[BotRoads route` draws the route from you to a target with markers that disappear after 60 s
   (and at the next start-up), `[BotRoads info` shows what is loaded, `[BotRoads tile` the land
   tile under you. `[BotRoads info` also counts each facet's unlinked waypoints.
+- **Which places a home is joined to.** Crafters use only shops, forges and trees the road joins to
+  their home, never one across the sea. A home is on the largest piece with a node within 24 tiles
+  that the bot can walk to, through doors it may open; so a node alone in a shop or on a roof beside
+  it does not cut it off, and an island close to the shore stays cut off. This is tried once per home
+  and remembered until the road graph changes, one home at a time: after a restart a crafter may
+  stand around for a few seconds first. `[BotRoads info` shows how many walks were tested and the
+  time they took.
 
 ## Walk log
 

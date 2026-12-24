@@ -41,10 +41,6 @@ public static class BotRoadsBuild
     private const int WaypointCandidates = 8;
     private const int WaypointLinkTiles = 30;
 
-    // A stand-in with the staff body: ModernUO's pathfinder lets it plan through closed doors
-    // (as for a ghost). Its paths are then kept only if a bot may open every door on them.
-    private const int DoorPlanningBody = 0x3DB;
-
     // The 8 grid neighbours; each pair is checked once, from the node with the lower cell.
     private static readonly (int Dx, int Dy)[] ForwardNeighbours = { (1, 0), (1, 1), (0, 1), (-1, 1) };
 
@@ -307,7 +303,7 @@ public static class BotRoadsBuild
                 {
                     if (_phase == Phase.WaypointEdges && BotConfig.OpenDoors && doorWalker == null)
                     {
-                        doorWalker = new PlayerMobile { Body = DoorPlanningBody };
+                        doorWalker = new PlayerMobile { Body = BotDoors.PlanningBody };
                     }
 
                     if (Step(walker, doorWalker))
@@ -603,7 +599,7 @@ public static class BotRoadsBuild
                 _pathRuns++;
                 path = alg.Find(doorWalker, Map, from, to);
 
-                if (path?.Length > 0 && !DoorsOpenable(walker, path, from, to))
+                if (path?.Length > 0 && !BotDoors.Openable(walker, Map, path, from, to))
                 {
                     path = null;
                 }
@@ -628,25 +624,6 @@ public static class BotRoadsBuild
 
             cost = (ushort)Math.Clamp((int)Math.Round(tenths), 1, ushort.MaxValue);
             steps = (ushort)Math.Min(path.Length, ushort.MaxValue);
-            return true;
-        }
-
-        private bool DoorsOpenable(Mobile walker, Direction[] path, Point3D from, Point3D to)
-        {
-            var x = from.X;
-            var y = from.Y;
-
-            for (var i = 0; i < path.Length; i++)
-            {
-                Movement.Movement.Offset(path[i] & Direction.Mask, ref x, ref y);
-                var door = BotDoors.ClosedDoorAt(Map, x, y, from.Z) ?? BotDoors.ClosedDoorAt(Map, x, y, to.Z);
-
-                if (door != null && !BotDoors.MayOpen(walker, door))
-                {
-                    return false;
-                }
-            }
-
             return true;
         }
 

@@ -6,6 +6,7 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix: a crafter living inside a shop, or next to a road node joined to nothing (a closed room, a roof), found no shop, forge or tree and only strolled. Its home now counts as on the road it can walk to, through doors it may open. Islands stay cut off, also those close to the shore, and crafters share a price list only with neighbours on the same road.
 - Fix: a shopkeeper a bot cannot get to (behind a locked door, or with no free tile near it) is now skipped by that bot, so it uses another shop. Before, a fast trip to one was planned again ten seconds later, for hours. Only that shopkeeper is skipped, longer after each failure (`walkBlockMinutes`, then up to four hours), until the bot gets there once. Players near a shop no longer make a bot avoid it. The log names each such shopkeeper once.
 - Fix: crafters earn gold. They now reckon with what the NPCs they can reach really pay and ask, instead of the best price on any NPC's list:
   - goods no NPC in reach buys are no longer made (they went to the bank), and training no longer costs an earning crafter gold;

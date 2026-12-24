@@ -434,11 +434,11 @@ public static class BotCrafting
     // NPC vendors come and go with their spawners: the index is rebuilt after this long.
     private const long SellerIndexMs = 10 * 60 * 1000L;
 
-    private static readonly Dictionary<Map, (long Built, List<Point2D>[] BySpec)> _toolSellers = new();
+    private static readonly Dictionary<Map, (long Built, List<Point3D>[] BySpec)> _toolSellers = new();
 
     /// <summary>
     /// Does an NPC within maxWorkDistance of <paramref name="home"/>, and on its road network
-    /// (BotRoads.Connected, as BotJobs picks a supplier), sell a tool of <paramref name="spec"/>
+    /// (BotRoads.Joined, as BotJobs picks a supplier), sell a tool of <paramref name="spec"/>
     /// (the furthest a crafter goes for one, BotJobs.PlanBuyFirst)? Always true for blacksmiths,
     /// and where the facet is unknown.
     /// </summary>
@@ -454,8 +454,7 @@ public static class BotCrafting
         // The square GetMobilesInRange searches, as the purchase does.
         foreach (var p in SellersOn(map)[(int)spec.Id])
         {
-            if (Math.Abs(p.X - home.X) <= range && Math.Abs(p.Y - home.Y) <= range &&
-                BotRoads.Connected(map, home, new Point3D(p.X, p.Y, 0)))
+            if (Math.Abs(p.X - home.X) <= range && Math.Abs(p.Y - home.Y) <= range && BotRoads.Joined(map, home, p))
             {
                 return true;
             }
@@ -466,18 +465,18 @@ public static class BotCrafting
 
     // Where each speciality's tools are sold on a facet: one spatial pass over the facet's vendors,
     // reused for SellerIndexMs (the upgrade pass and populator ask once per crafter).
-    private static List<Point2D>[] SellersOn(Map map)
+    private static List<Point3D>[] SellersOn(Map map)
     {
         if (_toolSellers.TryGetValue(map, out var known) && Core.TickCount - known.Built < SellerIndexMs)
         {
             return known.BySpec;
         }
 
-        var bySpec = new List<Point2D>[Specs.Length];
+        var bySpec = new List<Point3D>[Specs.Length];
 
         for (var i = 0; i < bySpec.Length; i++)
         {
-            bySpec[i] = new List<Point2D>();
+            bySpec[i] = new List<Point3D>();
         }
 
         foreach (var v in map.GetMobilesInBounds<BaseVendor>(new Rectangle2D(0, 0, map.Width, map.Height)))
@@ -498,7 +497,7 @@ public static class BotCrafting
                 {
                     if (Array.IndexOf(spec.Tools, type) >= 0)
                     {
-                        bySpec[(int)spec.Id].Add(new Point2D(v.X, v.Y));
+                        bySpec[(int)spec.Id].Add(v.Location);
                     }
                 }
             }
