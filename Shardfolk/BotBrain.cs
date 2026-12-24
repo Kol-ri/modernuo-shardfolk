@@ -451,6 +451,7 @@ public sealed partial class BotBrain
         _kills = null;
         _huntSkip = null;
         EndFight(Body);
+        _addonFight = false;
         BotStats.OnBrainStopped(this);
         BotDeeds.Forget(Profile.Serial);
         BotSpots.Release(Profile.Serial);
@@ -463,6 +464,7 @@ public sealed partial class BotBrain
     {
         EndRequest(BotRequestEnd.Interrupted);
         EndFight(Body);
+        EndAddonFight();
         AbortPlan();
         IsControlled = true;
         UpdateClock();
@@ -581,7 +583,7 @@ public sealed partial class BotBrain
     private bool TryStartLogout(PlayerMobile bot)
     {
         // Its belongings first: a corpse left behind decays while it is offline.
-        if (InFight || IsControlled || CorpseTripPending || bot.Map == null || bot.Map == Map.Internal)
+        if (InFight || MustStay || IsControlled || CorpseTripPending || bot.Map == null || bot.Map == Map.Internal)
         {
             return false;
         }
@@ -668,6 +670,12 @@ public sealed partial class BotBrain
 
         if (map == null || map == Map.Internal)
         {
+            return;
+        }
+
+        if (MustStay)
+        {
+            AbortPlan(); // Asked again at a later step boundary.
             return;
         }
 
@@ -902,7 +910,7 @@ public sealed partial class BotBrain
             }
         }
 
-        if (!_playersNear && _skipTicks != 0)
+        if (!_playersNear && _skipTicks != 0 && !MustStay)
         {
             return;
         }
@@ -937,6 +945,11 @@ public sealed partial class BotBrain
         try
         {
             RunPlan(bot);
+
+            if (FleesFast)
+            {
+                StartFleeSteps();
+            }
         }
         catch (Exception ex)
         {
@@ -1113,7 +1126,7 @@ public sealed partial class BotBrain
             return;
         }
 
-        if (!force && PlayerSees(map, bot.Location))
+        if (!force && (MustStay || PlayerSees(map, bot.Location)))
         {
             if (_pendingRescue == null)
             {
@@ -1291,7 +1304,171 @@ public sealed partial class BotBrain
     // ---- Fights (BotFight) ----------------------------------------------------------
 
     /// <summary>True while the bot is fighting, fleeing or hunting.</summary>
-    public bool InFight => _fight != null;
+    public bool InFight => _fight != null || _addonFight;
+
+    // ---- A fight an add-on runs --------------------------------------------------------
+
+    // The add-on's OnThink takes every think meanwhile, so the plan waits where it was.
+    private bool _addonFight;
+    private long _addonFightAt;
+
+    /// <summary>
+    /// An add-on fights with this bot itself, with its own timer and one step each 200 ms at most: any fight of
+    /// the core's, a request and a trip "on the road" end, and the job waits. From then on the add-on must return
+    /// true from <see cref="IBotAddon.OnThink"/> until <see cref="EndAddonFight"/>. False if the bot is dead, not
+    /// in the world or under control. A death ends it too: the add-on finds the bot dead and stops. Game loop.
+    /// </summary>
+    public bool StartAddonFight(string activity)
+    {
+        if (_addonFight || IsControlled || !Profile.Online || Body is not { Deleted: false, Alive: true } bot || bot.Map == null || bot.Map == Map.Internal)
+        {
+            return false;
+        }
+
+        EndRequest(BotRequestEnd.Attacked);
+        EndFight(bot);
+
+        if (_travelDoneAt != 0)
+        {
+            CancelFastTravel(bot);
+        }
+
+        _addonFight = true;
+        _addonFightAt = Core.TickCount;
+        _playersNear = true;
+        Activity = activity;
+        return true;
+    }
+
+    /// <summary>The add-on's fight is over: weapons down, and the job goes on where it stopped.</summary>
+    public void EndAddonFight()
+    {
+        if (!_addonFight)
+        {
+            return;
+        }
+
+        _addonFight = false;
+
+        if (Body is not { Deleted: false } bot)
+        {
+            return;
+        }
+
+        BotCombat.Disengage(bot);
+
+        // What it lost in that fight does not start one of the core's.
+        _lastHits = bot.Hits;
+        Activity = _current?.Description ?? "standing around";
+
+        if (_current == null)
+        {
+            return;
+        }
+
+        var paused = Core.TickCount - _addonFightAt;
+        _stepStart += paused;
+        _nextWorkTick += paused;
+
+        if (_current.Kind == StepKind.Walk)
+        {
+            ResetWalk();
+        }
+    }
+
+    /// <summary>
+    /// Ends the core's fight or flight from <paramref name="foe"/>, if that is what the bot is in, and both forget
+    /// who struck whom: for an add-on that breaks off a fight between two bots.
+    /// </summary>
+    internal void DropFight(Mobile foe)
+    {
+        if (Body is not { Deleted: false } bot || foe == null)
+        {
+            return;
+        }
+
+        if (bot.Combatant == foe || BotFight.CurrentAttacker(bot) == foe)
+        {
+            EndFight(bot);
+            BotCombat.Disengage(bot);
+        }
+
+        bot.RemoveAggressor(foe);
+        bot.RemoveAggressed(foe);
+        foe.RemoveAggressor(bot);
+        foe.RemoveAggressed(bot);
+    }
+
+    // ---- Staying in the world ----------------------------------------------------------
+
+    private bool _staying;
+    private long _stayUntil;
+
+    /// <summary>
+    /// True while the bot must not vanish (<see cref="StayInWorld"/>): it walks every way for real, thinks every
+    /// tick though nobody sees it, does not log out for the daily rhythm and is not moved by a rescue.
+    /// </summary>
+    public bool MustStay
+    {
+        get
+        {
+            if (_staying && Core.TickCount - _stayUntil >= 0)
+            {
+                _staying = false;
+            }
+
+            return _staying;
+        }
+    }
+
+    /// <summary>For an add-on: the bot stays in the world, on foot, for this long from now (0 = no longer). Its death ends it.</summary>
+    public void StayInWorld(int ms)
+    {
+        _staying = ms > 0;
+        _stayUntil = Core.TickCount + Math.Max(0, ms);
+
+        if (_staying && _travelDoneAt != 0 && Body is { Deleted: false } bot)
+        {
+            CancelFastTravel(bot);
+        }
+    }
+
+    // ---- Fleeing as fast as a player ---------------------------------------------------
+
+    private const int FleeStepMs = 200;
+
+    private TimerExecutionToken _fleeTimer;
+
+    /// <summary>The bot runs from a foe that is as fast as a player (<see cref="IBotAddon.RunsFrom"/>): it steps between thinks too.</summary>
+    internal bool FleesFast;
+
+    private void StartFleeSteps()
+    {
+        // The think itself took one step.
+        var more = BotConfig.ThinkIntervalMs / FleeStepMs - 1;
+
+        _fleeTimer.Cancel();
+
+        if (more > 0 && _fight?.Kind == BotFightKind.Flee)
+        {
+            Timer.StartTimer(TimeSpan.FromMilliseconds(FleeStepMs), TimeSpan.FromMilliseconds(FleeStepMs), more, FleeStep, out _fleeTimer);
+        }
+    }
+
+    private void FleeStep()
+    {
+        // A leg to a door is left to the think: every tile of it counts.
+        if (!FleesFast || _fight?.Kind != BotFightKind.Flee || _path == null || _doorLeg != null || _travelDoneAt != 0 ||
+            _current is not { Flee: true } step || Body is not { Deleted: false, Alive: true } bot ||
+            bot.Spell is Spells.Spell { IsCasting: true })
+        {
+            return;
+        }
+
+        var start = Stopwatch.GetTimestamp();
+        _path.Follow(_legTarget == step.Target ? step.Range : 2);
+        BotManager.RecordThink(Stopwatch.GetTimestamp() - start, this, Activity);
+    }
 
     internal void SetActivity(string activity) => Activity = activity;
 
@@ -1456,6 +1633,8 @@ public sealed partial class BotBrain
 
         _fight = null;
         _running = false;
+        FleesFast = false;
+        _fleeTimer.Cancel();
         fight.End(bot);
 
         if (fight.Kind == BotFightKind.Flee)
@@ -1541,6 +1720,8 @@ public sealed partial class BotBrain
             Watch?.Add("died");
             EndRequest(BotRequestEnd.Interrupted);
             EndFight(bot);
+            _addonFight = false;
+            _staying = false;
             _deathNote = BotDanger.RecordDeath(this, bot);
             _kills = null;
             _deadSince = Math.Max(1, Core.TickCount);
@@ -1694,6 +1875,11 @@ public sealed partial class BotBrain
         // Different facet: just move. (Planners don't normally do this.)
         if (map != bot.Map)
         {
+            if (MustStay)
+            {
+                return false;
+            }
+
             if (BotPopulator.TryFindNearestSpot(map, step.Target, Math.Max(2, step.Range), out var there, bot))
             {
                 bot.MoveToWorld(there, map);
@@ -1785,7 +1971,7 @@ public sealed partial class BotBrain
         // near either end. A watched bot really walks. An unwatched bot whose goal is watched
         // fast-travels to an approach spot out of everyone's sight and walks in from there;
         // only if there is no such spot does it stand still and try again later.
-        if (!_noFastTravel && dist > fastTravelOver)
+        if (!_noFastTravel && !MustStay && dist > fastTravelOver)
         {
             if (_travelDoneAt == 0 && !PlayerSees(bot.Map, bot.Location))
             {
@@ -2906,14 +3092,14 @@ public sealed partial class BotBrain
     /// opens it, as a player would, and steps through: ModernUO's pathfinder plans through
     /// doors only for creatures that can open them, so bots open them as they meet them.
     /// </summary>
-    private MoveResult StepOrOpenDoor(PlayerMobile bot, Direction d)
+    internal MoveResult StepOrOpenDoor(PlayerMobile bot, Direction d)
     {
         if (_request != null && !RequestAllowsStep(bot, d))
         {
             return MoveResult.Blocked;
         }
 
-        if (_running)
+        if (_running || _addonFight)
         {
             d |= Direction.Running;
         }

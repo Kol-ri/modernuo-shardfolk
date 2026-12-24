@@ -6,6 +6,11 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- New add-on `Shardfolk.PvP`, off by default (`shardfolk.pvp.enabled`): on the facets staff switch on, a share of the adventurers and mages above novice become player killers, and a smaller share hunt criminals and murderers. They attack only where a player character sees them, only whom they think they can beat, and never the Young, hidden, idle, housed, trading, just revived, lately killed or befriended, nor anybody near guards. They fight at a player's pace with human reactions, stay in the world for 5 minutes after a fight, and get real murder counts that wear off while they run. See `Shardfolk.PvP/README.md`.
+- New commands (`Shardfolk.PvP`): `[BotPvp` shows the facets, killers and hunters, `[BotPvp <facet> on|off` switches one at once (also on the `[Bots` panel's Modules page), and `[BotPvpTest` (dev) tries it out.
+- With `Shardfolk.PvP` on: bots tell of murders and warn of the place, a killer or hunter bot is named in news and memories (a real player never), ordinary bots run from a killer at a player's pace, and party companions (`Shardfolk.Parties`) defend a master who is a criminal or a murderer against one too. Bots that are criminals or murderers join no party.
+- For add-ons: `IBotAddon` members `Repute`, `FleeTo`, `RunsFrom`, `DeathMarksPlace` and `Switches`; `BotBrain.StartAddonFight` and `StayInWorld`.
+
 ## v2.18.1 (2026-12-24)
 
 - Fix: a crafter living inside a shop, or next to a road node joined to nothing (a closed room, a roof), found no shop, forge or tree and only strolled. Its home now counts as on the road it can walk to, through doors it may open. Islands stay cut off, also those close to the shore, and crafters share a price list only with neighbours on the same road.

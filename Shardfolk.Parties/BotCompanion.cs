@@ -274,6 +274,12 @@ public sealed partial class BotCompanion
             return "I don't run with murderers.";
         }
 
+        // Joining would whisk it out of the trouble it made, and catch-up would carry it off.
+        if (bot.Criminal || bot.Murderer || brain.MustStay)
+        {
+            return "Best not be seen with me right now.";
+        }
+
         if (BotAddons.StandingOf(brain, inviter) < BotStanding.Grudge)
         {
             return "With you? After what you did? No.";
@@ -713,8 +719,36 @@ public sealed partial class BotCompanion
     /// <summary>Alive, reachable, not a friend, and attacking it would not make the bot a criminal.</summary>
     private static bool IsValidFoe(PlayerMobile bot, Mobile m, Party party, Point3D anchor, int leash)
     {
-        // Never start a fight that flags the bot (innocents, guards, allies, invulnerables).
-        return m != null && m.InRange(anchor, leash) && !IsFriend(bot, m, party) && BotCombat.CanAttackUnflagged(bot, m);
+        // Never start a fight that flags the bot (innocents, guards, allies, invulnerables), but for a bot that hunts people.
+        return m != null && m.InRange(anchor, leash) && !IsFriend(bot, m, party) &&
+               (BotCombat.CanAttackUnflagged(bot, m) || StruckParty(m, party) && BotCombat.CanHarm(bot, m));
+    }
+
+    /// <summary>
+    /// A bot known for attacking people (<see cref="IBotAddon.Repute"/>) that struck a member first. It is not flagged
+    /// when that member is a criminal or a murderer, but the companion defends them all the same.
+    /// </summary>
+    private static bool StruckParty(Mobile m, Party party)
+    {
+        if (BotAddons.ReputeOf(m) == null)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < party.Members.Count; i++)
+        {
+            var aggressors = party.Members[i].Mobile.Aggressors;
+
+            for (var j = 0; j < aggressors.Count; j++)
+            {
+                if (aggressors[j].Attacker == m)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static bool IsFriend(PlayerMobile bot, Mobile m, Party party)

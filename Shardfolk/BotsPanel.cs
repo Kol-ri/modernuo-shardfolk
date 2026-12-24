@@ -238,6 +238,7 @@ public sealed class BotsPanel : DynamicGump
     private const int SpRemoveBase = 260; // + row
     private const int ModuleRowBase = 280; // + row
     private const int RoadsBuildBase = 300; // + index in Map.AllMaps
+    private const int SwitchRowBase = 600; // + index in _rowSwitches
 
     // Switches
     private const int JobRadio = 1000;
@@ -272,6 +273,7 @@ public sealed class BotsPanel : DynamicGump
     private readonly Waypoint[] _rowWaypoints = new Waypoint[Math.Max(Rows, BotRows)];
     private readonly SpawnPoint[] _rowSpawns = new SpawnPoint[Math.Max(Rows, BotRows)];
     private readonly (string Name, bool TurnOn)[] _rowModules = new (string, bool)[ModuleRows];
+    private readonly string[] _rowSwitches = new string[24];
 
     // What this gump drew. A reply reads checkboxes and radios only from what was on screen: one that
     // was not drawn reads as off. The shared state may have changed since this gump was drawn.
@@ -1295,9 +1297,58 @@ public sealed class BotsPanel : DynamicGump
         if (shown < all.Count)
         {
             b.AddLabel(X0, y, LabelHue, $"and {all.Count - shown} more, see [BotModules");
+            y += 20;
         }
 
+        BuildSwitches(ref b, y, admin);
+
         Label(ref b, X0, Height - 43, "Changes are saved to modernuo.json and apply at the next restart.");
+    }
+
+    // Add-ons' own switches (IBotAddon.Switches), two to a row under the modules, as many as fit.
+    private void BuildSwitches(ref DynamicGumpBuilder b, int y, bool admin)
+    {
+        const int half = ContentWidth / 2;
+        const int bottom = Height - 48;
+        var id = 0;
+
+        foreach (var addon in BotAddons.All)
+        {
+            if (addon.Switches() is not { Rows.Count: > 0 } group || y + 40 > bottom)
+            {
+                continue;
+            }
+
+            b.AddLabelCropped(X0, y, ContentWidth, 18, LabelHue, group.Title);
+            y += 20;
+
+            for (var i = 0; i < group.Rows.Count; i++)
+            {
+                var row = group.Rows[i];
+                var x = X0 + i % 2 * half;
+                var hue = row.On ? GreenHue : LabelHue;
+
+                if (admin && row.Command != null && id < _rowSwitches.Length)
+                {
+                    _rowSwitches[id] = row.Command;
+                    b.AddButton(x, y, 4005, 4007, SwitchRowBase + id++);
+                }
+
+                b.AddLabelCropped(x + 33, y + 2, half - 38, 18, hue, $"{row.Label}: {row.State}");
+
+                if (i % 2 == 0 && i < group.Rows.Count - 1)
+                {
+                    continue;
+                }
+
+                y += 22;
+
+                if (y + 20 > bottom)
+                {
+                    break;
+                }
+            }
+        }
     }
 
     private static void ModuleRow(ref DynamicGumpBuilder b, int y, string name, bool installed, string state, int stateHue, string summary)
@@ -1858,6 +1909,20 @@ public sealed class BotsPanel : DynamicGump
 
             var (name, turnOn) = _rowModules[id - ModuleRowBase];
             return !ConfirmModule(from, name, turnOn);
+        }
+
+        if (id >= SwitchRowBase && id < SwitchRowBase + _rowSwitches.Length)
+        {
+            if (!admin)
+            {
+                s.Say(RedHue, "That switch needs Administrator access.");
+            }
+            else if (_rowSwitches[id - SwitchRowBase] is { } command)
+            {
+                Run(from, command);
+            }
+
+            return true;
         }
 
         if (id >= RoadsBuildBase && id < RoadsBuildBase + Map.AllMaps.Count)

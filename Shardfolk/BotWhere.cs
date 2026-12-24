@@ -151,7 +151,7 @@ public static class BotWhere
         }
 
         var place = places[found];
-        line = Answer(place.Name, speaker.Location, place.Location, place.IsWaypoint && BotDanger.IsMarked(map, place.Location));
+        line = Answer(place.Name, speaker.Location, place.Location, place.IsWaypoint && BotDanger.IsMarked(map, place.Location) || BotNews.MurderNear(map, place.Location, 40));
         return true;
     }
 

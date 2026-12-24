@@ -87,7 +87,8 @@ public static class BotCombat
 
     /// <summary>
     /// What a bot calls <paramref name="m"/>: "a player" for a player, a bot or a player's pet
-    /// (never a name), else the creature's kind from its type ("an orc", "a lich lord"): many
+    /// (never a real player's name), but a bot known for something by name ("the killer Bob Hale":
+    /// <see cref="IBotAddon.Repute"/>); else the creature's kind from its type ("an orc", "a lich lord"): many
     /// creatures carry a random proper name ("Oguk") that says nothing about what they are.
     /// </summary>
     public static string Describe(Mobile m)
@@ -99,7 +100,7 @@ public static class BotCombat
 
         if (m is not BaseCreature || IsRealPlayer(m) || m is BaseCreature { Controlled: true })
         {
-            return "a player";
+            return BotAddons.ReputeOf(m) is { } repute ? $"the {repute.Title} {m.Name}" : "a player";
         }
 
         var type = m.GetType().Name;

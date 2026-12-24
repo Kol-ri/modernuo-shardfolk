@@ -717,7 +717,8 @@ public static class BotKnowledge
 
     /// <summary>Folk have died lately at or near this place (<see cref="BotDanger"/>).</summary>
     public static bool DiedLately(BotPlace place) =>
-        BotDanger.IsMarked(place.Map, place.Location) || BotDanger.NearestMarkedLabel(place.Map, place.Location, 40) != null;
+        BotDanger.IsMarked(place.Map, place.Location) || BotDanger.NearestMarkedLabel(place.Map, place.Location, 40) != null ||
+        BotNews.MurderNear(place.Map, place.Location, 40);
 
     // ---- Who sells it --------------------------------------------------------------------------
 

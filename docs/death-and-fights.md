@@ -61,7 +61,8 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   including a player who hit first: with its weapon, and a mage with real spells (mana,
   reagents, fizzles). Each attack spell is one of the three strongest its Magery and mana
   allow (Energy Bolt, Lightning, Fireball, Harm, Magic Arrow), picked at random with 60/30/10
-  odds favouring the strongest. Bots never start a fight with a player.
+  odds favouring the strongest. Bots never start a fight with a player, unless
+  [Shardfolk.PvP](../Shardfolk.PvP/README.md) is on for the facet.
 - **Fleeing.** Non-fighters flee at once, fighters from an attacker rated at or above
   `fleeDanger` (a novice from a troll), everyone at or below `fleeHealthPercent`: running,
   to home if it is guarded, else the nearest guarded town spawn point. When that is more than
@@ -128,5 +129,8 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   killer is then "something". `[BotStats` (or just its fight lines, `[BotStats fights`) lists
   fights, flees, guard calls, hunts and loot, the waypoints marked dangerous, deaths per
   dungeon (how many inside it, and whether it is marked) and deaths by killer; `[BotWatch <name>` shows a bot's memory notes and the waypoints it avoids.
+
+With `Shardfolk.PvP`, a bot killed by a killer or hunter bot avoids the place itself, but the death does
+not count towards marking it dangerous for every bot.
 
 Party companions are driven by the Shardfolk.Parties add-on and none of this applies to them.

@@ -356,6 +356,7 @@ public sealed class BotFight
                     // A foe that is dead, deleted or on another facet cannot come back: over at
                     // once. One that is only out of range may still be chasing: fleeGiveUpSeconds.
                     var foeGone = _foe is not { Deleted: false, Alive: true } || _foe.Map != bot.Map;
+                    _brain.FleesFast = !foeGone && BotAddons.RunsFrom(_brain, _foe);
 
                     if (attacker == null && (foeGone || now - _lastAttackedAt >= BotConfig.FleeGiveUpSeconds * 1000L))
                     {
@@ -734,11 +735,12 @@ public sealed class BotFight
         }
 
         var map = bot.Map;
-        var goal = SafeSpot(bot, map);
+        var goal = BotAddons.FleeTo(_brain, bot) ?? SafeSpot(bot, map);
 
         BotStats.Add(BotStat.Fled);
         _brain.Watch?.Add($"fleeing from {BotCombat.Describe(attacker)} ({why}) to {goal}");
         _brain.PlanFlee(bot, map, goal);
+        _brain.FleesFast = BotAddons.RunsFrom(_brain, attacker);
     }
 
     /// <summary>

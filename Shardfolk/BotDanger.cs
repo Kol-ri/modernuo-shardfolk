@@ -56,7 +56,11 @@ public static class BotDanger
         {
             place = PlaceOf(map, wp);
             AvoidForBot(brain.Profile, map, wp.Location);
-            CountDeath(map, wp.Location);
+
+            if (BotAddons.DeathMarksPlace(brain, bot.LastKiller))
+            {
+                CountDeath(map, wp.Location);
+            }
 
             if (wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase))
             {
@@ -92,7 +96,7 @@ public static class BotDanger
         return wp != null ? PlaceOf(map, wp) : Where(map, p);
     }
 
-    /// <summary>"an orc" for a creature, "a player" for a player or a player's pet, else "something".</summary>
+    /// <summary>"an orc" for a creature, "a player" for a player or a player's pet, "the killer Bob Hale" for a bot known as one, else "something".</summary>
     internal static string KillerName(Mobile killer) => BotCombat.Describe(killer);
 
     /// <summary>The label of the nearest waypoint within <paramref name="range"/> tiles that is marked dangerous now, or null.</summary>
