@@ -15,11 +15,11 @@
 //      outfit tool goes into its pack meanwhile and is never used to craft or sold.
 //
 //  What to make: the expected gold from an NPC sale (success and exceptional chance times what
-//  an NPC pays) less what its materials cost at an NPC. A weighted pick among the profitable
-//  items, with crafterTrainPercent of picks on an item it can still gain skill on; with nothing
-//  profitable it practises on the cheapest such item (crafterPractiseGold a day for materials),
-//  else the least bad. An item no NPC in reach buys is made only while the bot holds fewer than
-//  UnsellableKeep of it and UnsoldKeepTotal of all such goods (pack and bank).
+//  the NPCs in reach pay, BotTrade) less what its materials cost there. Gathered material counts
+//  as what an NPC would give for it. A weighted pick among the profitable items, with
+//  crafterTrainPercent of picks on a profitable item it can still gain skill on; with nothing
+//  profitable it practises on the item that loses least (crafterPractiseGold a day for materials).
+//  An item no NPC in reach buys is never made.
 //
 //  Settings: shardfolk.crafterSpecialities, crafterMix, crafterPractiseGold and
 //  crafterTrainPercent (BotConfig).
@@ -88,8 +88,37 @@ public sealed class CraftSpec
 /// <summary>A crafter's state between plans: not saved, a restart starts fresh.</summary>
 public sealed class BotCrafterState
 {
-    /// <summary>Types that went unsold on a sell trip: made only up to UnsellableKeep.</summary>
+    /// <summary>Types that went unsold on a sell trip: not made until the prices are looked up again.</summary>
     public readonly HashSet<Type> Unsold = new();
+
+    /// <summary>What the NPCs in reach pay and ask; null = not looked up yet: every NPC's list counts.</summary>
+    public LocalPrices Market;
+
+    /// <summary>Tick count at which <see cref="Market"/> is looked up again.</summary>
+    public long MarketUntil = Core.TickCount;
+
+    /// <summary>It can gather its own material (a Mine or Tree waypoint it can use).</summary>
+    public bool CanGather;
+
+    /// <summary>What it paid for a unit of each material group it bought to earn with; 0 = gathered, or for practice.</summary>
+    public readonly int[] Paid = new int[BotCrafting.MaxGroups];
+
+    /// <summary>Per material group: what a unit bought makes in goods, and the fewest units that make any.</summary>
+    public readonly double[] Worth = new double[BotCrafting.MaxGroups];
+
+    public readonly int[] Fewest = new int[BotCrafting.MaxGroups];
+
+    /// <summary>Bit g set: material group g goes into something it would make now, bought or gathered.</summary>
+    public int UsedGroups;
+
+    /// <summary>Bit g set: material group g goes into something it can make that an NPC in reach buys, at a loss or not.</summary>
+    public int PractiseGroups;
+
+    /// <summary>Nobody in reach buys anything it can make.</summary>
+    public bool NoBuyer;
+
+    /// <summary>Tick count from which it may take goods past vendorSearchRange again.</summary>
+    public long FarSaleAfter = Core.TickCount;
 
     /// <summary>Tick count until which the bot does not try to buy materials (shop empty, too poor).</summary>
     public long MaterialShortageUntil = Core.TickCount;
@@ -109,8 +138,8 @@ public sealed class BotCrafterState
 
     public long PaysCheckedAt = Core.TickCount;
 
-    /// <summary>Bit g set: material group g goes into an item that pays at its skill and has not gone
-    /// unsold (<see cref="BotCrafting.GroupPays"/>); worked out with <see cref="NothingPays"/>.</summary>
+    /// <summary>Bit g set: material group g goes into an item that pays at its skill even with the
+    /// materials bought (<see cref="BotCrafting.GroupPays"/>); worked out with <see cref="NothingPays"/>.</summary>
     public int PaysGroups;
 }
 
@@ -118,15 +147,8 @@ public static class BotCrafting
 {
     private static readonly ILogger logger = LogFactory.GetLogger(typeof(BotCrafting));
 
-    /// <summary>An item nobody buys is made only while the bot holds fewer than this (pack and bank).</summary>
-    public const int UnsellableKeep = 3;
-
-    /// <summary>
-    /// Goods nobody buys, or that went unsold, are made only while the bot holds fewer than this
-    /// of them in all (pack and bank): with UnsellableKeep per type alone, a crafter with many such
-    /// types would pile up many.
-    /// </summary>
-    public const int UnsoldKeepTotal = 10;
+    /// <summary>The most material groups a speciality has (<see cref="CraftSpec.Materials"/>).</summary>
+    internal const int MaxGroups = 4;
 
     /// <summary>The bot buys a material group when it holds less than this share of crafterIngotsWanted.</summary>
     public const int RebuyPercent = 25;
@@ -412,11 +434,11 @@ public static class BotCrafting
     // NPC vendors come and go with their spawners: the index is rebuilt after this long.
     private const long SellerIndexMs = 10 * 60 * 1000L;
 
-    private static readonly Dictionary<Map, (long Built, List<Point2D>[] BySpec)> _toolSellers = new();
+    private static readonly Dictionary<Map, (long Built, List<Point3D>[] BySpec)> _toolSellers = new();
 
     /// <summary>
     /// Does an NPC within maxWorkDistance of <paramref name="home"/>, and on its road network
-    /// (BotRoads.Connected, as BotJobs picks a supplier), sell a tool of <paramref name="spec"/>
+    /// (BotRoads.Joined, as BotJobs picks a supplier), sell a tool of <paramref name="spec"/>
     /// (the furthest a crafter goes for one, BotJobs.PlanBuyFirst)? Always true for blacksmiths,
     /// and where the facet is unknown.
     /// </summary>
@@ -432,8 +454,7 @@ public static class BotCrafting
         // The square GetMobilesInRange searches, as the purchase does.
         foreach (var p in SellersOn(map)[(int)spec.Id])
         {
-            if (Math.Abs(p.X - home.X) <= range && Math.Abs(p.Y - home.Y) <= range &&
-                BotRoads.Connected(map, home, new Point3D(p.X, p.Y, 0)))
+            if (Math.Abs(p.X - home.X) <= range && Math.Abs(p.Y - home.Y) <= range && BotRoads.Joined(map, home, p))
             {
                 return true;
             }
@@ -444,18 +465,18 @@ public static class BotCrafting
 
     // Where each speciality's tools are sold on a facet: one spatial pass over the facet's vendors,
     // reused for SellerIndexMs (the upgrade pass and populator ask once per crafter).
-    private static List<Point2D>[] SellersOn(Map map)
+    private static List<Point3D>[] SellersOn(Map map)
     {
         if (_toolSellers.TryGetValue(map, out var known) && Core.TickCount - known.Built < SellerIndexMs)
         {
             return known.BySpec;
         }
 
-        var bySpec = new List<Point2D>[Specs.Length];
+        var bySpec = new List<Point3D>[Specs.Length];
 
         for (var i = 0; i < bySpec.Length; i++)
         {
-            bySpec[i] = new List<Point2D>();
+            bySpec[i] = new List<Point3D>();
         }
 
         foreach (var v in map.GetMobilesInBounds<BaseVendor>(new Rectangle2D(0, 0, map.Width, map.Height)))
@@ -476,7 +497,7 @@ public static class BotCrafting
                 {
                     if (Array.IndexOf(spec.Tools, type) >= 0)
                     {
-                        bySpec[(int)spec.Id].Add(new Point2D(v.X, v.Y));
+                        bySpec[(int)spec.Id].Add(v.Location);
                     }
                 }
             }
@@ -487,7 +508,11 @@ public static class BotCrafting
     }
 
     /// <summary>Forgets the tool seller index (tests that place vendors).</summary>
-    internal static void ResetToolSellers() => _toolSellers.Clear();
+    internal static void ResetToolSellers()
+    {
+        _toolSellers.Clear();
+        BotTrade.Reset();
+    }
 
     /// <summary>
     /// The level roll that moves an existing crafter to <paramref name="spec"/> without a new
@@ -1240,14 +1265,14 @@ public static class BotCrafting
         return item.PlayerConstructed && IsCraftedType(spec, item.GetType());
     }
 
-    /// <summary>Made goods (and tools beyond one spare) that some NPC buys and that did not go unsold last time: worth a sell trip.</summary>
+    /// <summary>Made goods (and tools beyond one spare) that an NPC in reach buys and that did not go unsold last time: worth a sell trip.</summary>
     public static Func<Item, bool> SellableFilter(BotBrain brain, PlayerMobile bot, CraftSpec spec)
     {
         var made = MadeFilter(bot, spec);
-        var unsold = brain.Crafter?.Unsold;
+        var state = brain.Crafter;
         var extra = ExtraToolFilter(bot, spec);
 
-        return item => (made(item) || extra(item)) && NpcPays(item.GetType()) > 0 && unsold?.Contains(item.GetType()) != true;
+        return item => (made(item) || extra(item)) && PriceOf(item.GetType(), state) > 0;
     }
 
     /// <summary>
@@ -1294,26 +1319,126 @@ public static class BotCrafting
     public static double Value(Entry e, double chance, double exceptional) =>
         chance * e.Price * (e.ExceptionalPays ? 1 + Math.Clamp(exceptional, 0, 1) * (ExceptionalPriceFactor - 1) : 1) - e.Cost;
 
+    /// <summary>What an NPC in reach pays for one <paramref name="type"/> (any NPC, before the bot has looked), 0 if none buys it or it went unsold.</summary>
+    internal static int PriceOf(Type type, BotCrafterState state) =>
+        state?.Unsold.Contains(type) == true ? 0 : state?.Market?.Pays(type) ?? NpcPays(type);
+
+    private enum CostBasis
+    {
+        /// <summary>The material it holds: what it paid, or what an NPC would give for what it gathered.</summary>
+        Held,
+
+        /// <summary>All of it bought.</summary>
+        Bought,
+
+        /// <summary>As it would come by it next: gathered if it can, else bought.</summary>
+        Next
+    }
+
+    // The group its own mining or chopping yields, or -1.
+    internal static int GatheredGroup(CraftSpec spec) =>
+        spec.Mines ? GroupOf(spec, typeof(IronIngot)) : spec.Chops ? GroupOf(spec, typeof(Log)) : -1;
+
+    private static double UnitCost(CraftSpec spec, BotCrafterState state, int group, CostBasis basis)
+    {
+        if (state?.Market is not { } market)
+        {
+            return GroupCost(spec, group);
+        }
+
+        if (basis == CostBasis.Held && state.Paid[group] > 0)
+        {
+            return state.Paid[group];
+        }
+
+        if (basis == CostBasis.Held || basis == CostBasis.Next && state.CanGather && group == GatheredGroup(spec))
+        {
+            var resale = 0;
+
+            foreach (var t in spec.Materials[group])
+            {
+                resale = Math.Max(resale, market.Pays(t));
+            }
+
+            return resale;
+        }
+
+        var ask = market.Asks(spec.Materials[group]);
+        return ask > 0 ? ask : GroupCost(spec, group);
+    }
+
+    // Can the bot make it, and what does one craft bring in, less its materials? False without the
+    // skill, or when nobody in reach buys it. rawChance: not capped at 1, as CheckSkills has it.
+    private static bool TryValue(
+        PlayerMobile bot, CraftSystem system, CraftSpec spec, Entry e, BotCrafterState state, CostBasis basis, out double value, out double rawChance
+    )
+    {
+        value = 0;
+        rawChance = 0;
+        var price = PriceOf(e.Type, state);
+
+        if (price <= 0)
+        {
+            return false;
+        }
+
+        rawChance = e.Item.GetSuccessChance(bot, TypeRes(system, e.Item), system, false, out var allSkills);
+
+        if (!allSkills || !(rawChance > 0))
+        {
+            return false;
+        }
+
+        var exceptional = e.ExceptionalPays ? Math.Clamp(e.Item.GetExceptionalChance(system, rawChance, bot), 0, 1) : 0;
+        value = Math.Min(rawChance, 1.0) * price * (1 + exceptional * (ExceptionalPriceFactor - 1));
+
+        foreach (var (g, amount) in e.Needs)
+        {
+            value -= amount * UnitCost(spec, state, g, basis);
+        }
+
+        return true;
+    }
+
+    // A loss is made only of what was gathered, or bought for practice: what it bought to earn with waits
+    // for more of it.
+    private static bool WorthMaking(Entry e, BotCrafterState state, double value)
+    {
+        if (value > 0 || state == null)
+        {
+            return true;
+        }
+
+        foreach (var (g, _) in e.Needs)
+        {
+            if (state.Paid[g] > 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>
-    /// What the bot makes next, or null: an item it has the skills and materials for, not one it
-    /// holds UnsellableKeep of while nobody buys it. A random pick among the profitable ones (by
-    /// <see cref="Value"/>), else among the three least bad.
+    /// What the bot makes next, or null: an item it has the skills and materials for, never one
+    /// nobody in reach buys. A random pick among the profitable ones (by value), else the one that
+    /// loses least and can still teach it something.
     /// </summary>
     public static Entry Choose(PlayerMobile bot, CraftSpec spec, BotCrafterState state)
     {
         var percent = BotConfig.CrafterTrainPercent;
         var tuned = (int)Math.Clamp(Math.Round(BotAddons.Tune(BotManager.GetBrain(bot), BotKnob.CrafterTrainPercent, percent)), 0, 100);
-        return Choose(bot, spec, state, Math.Min(percent, tuned), tuned);
+        return Choose(bot, spec, state, tuned);
     }
 
     /// <summary>
     /// <see cref="Choose(PlayerMobile, CraftSpec, BotCrafterState)"/> with <paramref name="trainPercent"/>:
-    /// the share of choices, while something pays, that go to the cheapest item it can still gain
-    /// skill on with a raw chance of at least <see cref="TrainMinChance"/> (an NPC buyer first).
-    /// Up to <paramref name="payingTrainPercent"/>, if that is more, they go to the cheapest such item
-    /// that pays too: practising more must not cost it gold.
+    /// the share of choices, while something pays, that go to the cheapest item that pays and that it can
+    /// still gain skill on with a raw chance of at least <see cref="TrainMinChance"/>. Training never costs
+    /// an earning crafter gold.
     /// </summary>
-    internal static Entry Choose(PlayerMobile bot, CraftSpec spec, BotCrafterState state, int trainPercent, int payingTrainPercent = 0)
+    internal static Entry Choose(PlayerMobile bot, CraftSpec spec, BotCrafterState state, int trainPercent)
     {
         var system = spec.System();
         var pack = bot.Backpack;
@@ -1330,62 +1455,19 @@ public static class BotCrafting
             have[g] = pack.GetAmount(spec.Materials[g]);
         }
 
-        var unsoldHeld = UnsoldHeld(bot, spec, state);
-
         // One pass, no list: a weighted reservoir pick among the profitable items (each kept with
-        // chance v / running total, which picks by value), and the three least bad kept aside.
+        // chance v / running total, which picks by value), and the least losses kept aside.
         Entry pick = null;
         var total = 0.0;
-        Entry bad1 = null, bad2 = null, bad3 = null;
-        double v1 = double.MinValue, v2 = double.MinValue, v3 = double.MinValue;
-        // Nothing pays: practise on the cheapest item it can still gain skill on (an NPC buyer first).
-        Entry practise = null;
-        var practiseRank = int.MaxValue;
         Entry train = null;
-        var trainRank = int.MaxValue;
-        Entry payingTrain = null;
+        Entry practise = null, least = null;
+        double practiseValue = double.MinValue, leastValue = double.MinValue;
 
         foreach (var e in Catalogue(spec))
         {
-            if (!HasMaterials(e, have))
+            if (!HasMaterials(e, have) || !TryValue(bot, system, spec, e, state, CostBasis.Held, out var v, out var rawChance))
             {
                 continue;
-            }
-
-            if (KeepsEnough(bot, e, state, unsoldHeld))
-            {
-                continue;
-            }
-
-            var typeRes = TypeRes(system, e.Item);
-            var chance = e.Item.GetSuccessChance(bot, typeRes, system, false, out var allSkills);
-
-            if (!allSkills || !(chance > 0))
-            {
-                continue;
-            }
-
-            // From the success chance before it is capped at 1, as CheckSkills does.
-            var rawChance = chance;
-            var exceptional = e.Item.GetExceptionalChance(system, chance, bot);
-            chance = Math.Min(chance, 1.0);
-            var v = Value(e, chance, exceptional);
-
-            // A raw chance below 1 means its skill is under the item's top skill, where CheckSkill
-            // can still gain; from TrainMinChance up, most attempts succeed.
-            if (rawChance is >= TrainMinChance and < 1.0)
-            {
-                var rank = e.Cost + (e.Price > 0 ? 0 : 1_000_000);
-
-                if (rank < trainRank)
-                {
-                    (train, trainRank) = (e, rank);
-                }
-
-                if (v > 0 && (payingTrain == null || e.Cost < payingTrain.Cost))
-                {
-                    payingTrain = e;
-                }
             }
 
             if (v > 0)
@@ -1396,73 +1478,34 @@ public static class BotCrafting
                 {
                     pick = e;
                 }
+
+                // A raw chance below 1 means its skill is under the item's top skill, where CheckSkill
+                // can still gain; from TrainMinChance up, most attempts succeed.
+                if (rawChance is >= TrainMinChance and < 1.0 && (train == null || e.Cost < train.Cost))
+                {
+                    train = e;
+                }
             }
-            else if (pick == null)
+            else if (pick == null && WorthMaking(e, state, v))
             {
-                // A raw chance below 1 means its skill is under the item's top skill, where CheckSkill can still gain.
-                if (rawChance < 1.0)
+                if (rawChance < 1.0 && v > practiseValue)
                 {
-                    var rank = e.Cost + (e.Price > 0 ? 0 : 1_000_000);
-
-                    if (rank < practiseRank)
-                    {
-                        (practise, practiseRank) = (e, rank);
-                    }
+                    (practise, practiseValue) = (e, v);
                 }
 
-                // Something an NPC buys before something nobody does, however much it loses.
-                v = e.Price > 0 ? v : v - 1_000_000;
-
-                if (v > v1)
+                if (v > leastValue)
                 {
-                    (bad3, v3, bad2, v2) = (bad2, v2, bad1, v1);
-                    (bad1, v1) = (e, v);
-                }
-                else if (v > v2)
-                {
-                    (bad3, v3) = (bad2, v2);
-                    (bad2, v2) = (e, v);
-                }
-                else if (v > v3)
-                {
-                    (bad3, v3) = (e, v);
+                    (least, leastValue) = (e, v);
                 }
             }
         }
 
-        if (pick != null && train != null)
+        if (train != null && Utility.Random(100) < trainPercent)
         {
-            var roll = Utility.Random(100);
-
-            if (roll < trainPercent)
-            {
-                return train;
-            }
-
-            if (roll < payingTrainPercent && payingTrain != null)
-            {
-                return payingTrain;
-            }
+            return train;
         }
 
-        if (pick != null || bad1 == null)
-        {
-            return pick;
-        }
-
-        if (practise != null)
-        {
-            return practise;
-        }
-
-        var kept = bad3 != null ? 3 : bad2 != null ? 2 : 1;
-
-        return Utility.Random(kept) switch
-        {
-            0 => bad1,
-            1 => bad2,
-            _ => bad3
-        };
+        return pick ?? practise ?? least;
     }
 
     /// <summary>
@@ -1473,7 +1516,7 @@ public static class BotCrafting
     {
         if (!state.PaysKnown || Core.TickCount - state.PaysCheckedAt >= PaysCheckMs)
         {
-            state.NothingPays = !AnyPays(bot, spec, state, out state.PaysGroups);
+            WorkOutPays(bot, spec, state);
             state.PaysKnown = true;
             state.PaysCheckedAt = Core.TickCount;
         }
@@ -1482,8 +1525,8 @@ public static class BotCrafting
     }
 
     /// <summary>
-    /// Does material group <paramref name="group"/> go into an item that pays at the bot's skill and
-    /// has not gone unsold on a sell trip? A group that does not (cloth, for a tailor at NPC prices) is
+    /// Does material group <paramref name="group"/>, bought, go into an item that pays at the bot's skill
+    /// and that an NPC in reach buys? A group that does not (cloth, for a tailor at NPC prices) is
     /// bought only from the daily practise allowance (<see cref="PractiseGoldLeft"/>). Worked out with
     /// <see cref="Practising"/>.
     /// </summary>
@@ -1493,38 +1536,110 @@ public static class BotCrafting
         return (state.PaysGroups & (1 << group)) != 0;
     }
 
-    // Whether anything pays at its skill (unsold or not); paysGroups: the groups of items that pay
-    // and have not gone unsold.
-    private static bool AnyPays(PlayerMobile bot, CraftSpec spec, BotCrafterState state, out int paysGroups)
+    /// <summary>
+    /// Looks up what the NPCs in reach of its home pay and ask, every ten minutes (BotTrade): goods
+    /// that went unsold are then tried again, as NPCs come back.
+    /// </summary>
+    internal static void Refresh(BotBrain brain, PlayerMobile bot, BotCrafterState state, Func<bool> canGather)
+    {
+        if (state.Market != null && Core.TickCount - state.MarketUntil < 0)
+        {
+            return;
+        }
+
+        state.Market = BotTrade.At(bot.Map, brain.Home, brain.BlockedShopkeepers());
+        state.MarketUntil = Core.TickCount + BotTrade.KeepMs;
+        state.CanGather = canGather();
+        state.Unsold.Clear();
+        state.PaysKnown = false;
+    }
+
+    // What the bot can earn at its skill: NothingPays, the groups worth buying and what a unit of each
+    // is worth, and the groups it has a use for at all.
+    private static void WorkOutPays(PlayerMobile bot, CraftSpec spec, BotCrafterState state)
     {
         var system = spec.System();
-        var any = false;
-        paysGroups = 0;
+        var used = 0;
+        var usedInPractice = 0;
+        Span<double> weight = stackalloc double[spec.Materials.Length];
+        weight.Clear();
+        Array.Clear(state.Worth);
+        Array.Clear(state.Fewest);
+        state.PaysGroups = 0;
 
         foreach (var e in Catalogue(spec))
         {
-            var chance = e.Item.GetSuccessChance(bot, TypeRes(system, e.Item), system, false, out var allSkills);
-
-            if (!allSkills || !(chance > 0) ||
-                !(Value(e, Math.Min(chance, 1.0), e.Item.GetExceptionalChance(system, chance, bot)) > 0))
-            {
-                continue;
-            }
-
-            any = true;
-
-            if (state.Unsold.Contains(e.Type))
+            if (!TryValue(bot, system, spec, e, state, CostBasis.Next, out var next, out _))
             {
                 continue;
             }
 
             foreach (var (g, _) in e.Needs)
             {
-                paysGroups |= 1 << g;
+                usedInPractice |= 1 << g;
+                used |= next > 0 ? 1 << g : 0;
+            }
+
+            if (!TryValue(bot, system, spec, e, state, CostBasis.Bought, out var bought, out _) || !(bought > 0))
+            {
+                continue;
+            }
+
+            foreach (var (g, amount) in e.Needs)
+            {
+                state.PaysGroups |= 1 << g;
+
+                // An average by value, as Choose picks: what a unit brings in once the rest is paid for.
+                state.Worth[g] += bought * (bought / amount + UnitCost(spec, state, g, CostBasis.Bought));
+                weight[g] += bought;
+                state.Fewest[g] = state.Fewest[g] == 0 ? amount : Math.Min(state.Fewest[g], amount);
             }
         }
 
-        return any;
+        for (var g = 0; g < weight.Length; g++)
+        {
+            if (weight[g] > 0)
+            {
+                state.Worth[g] /= weight[g];
+            }
+        }
+
+        state.NothingPays = used == 0;
+        state.UsedGroups = used != 0 ? used : usedInPractice;
+        state.PractiseGroups = usedInPractice;
+        state.NoBuyer = usedInPractice == 0;
+    }
+
+    /// <summary>
+    /// May the bot buy material group <paramref name="group"/> at a loss? Only when nothing pays, or no NPC in
+    /// reach sells any material that would (a tailor with no leather seller works on cloth), and only for
+    /// goods an NPC in reach buys.
+    /// </summary>
+    internal static bool MayPractiseOn(PlayerMobile bot, CraftSpec spec, BotCrafterState state, int group)
+    {
+        Practising(bot, spec, state);
+
+        if ((state.PractiseGroups & (1 << group)) == 0)
+        {
+            return false;
+        }
+
+        for (var g = 0; g < spec.Materials.Length; g++)
+        {
+            if ((state.PaysGroups & (1 << g)) != 0 && state.Market?.Asks(spec.Materials[g]) > 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Has the bot a use for material group <paramref name="group"/>: something an NPC in reach buys, that pays if anything does?</summary>
+    internal static bool UsesGroup(PlayerMobile bot, CraftSpec spec, BotCrafterState state, int group)
+    {
+        Practising(bot, spec, state);
+        return (state.UsedGroups & (1 << group)) != 0;
     }
 
     /// <summary>
@@ -1575,11 +1690,9 @@ public static class BotCrafting
             have[g] = pack.GetAmount(spec.Materials[g]);
         }
 
-        var unsoldHeld = UnsoldHeld(bot, spec, state);
-
         foreach (var e in Catalogue(spec))
         {
-            if (MakeableNow(bot, system, e, have, state, unsoldHeld))
+            if (MakeableNow(bot, system, spec, e, have, state))
             {
                 return true;
             }
@@ -1588,51 +1701,10 @@ public static class BotCrafting
         return false;
     }
 
-    // Materials, the caps on goods nobody buys, and the skill to have a chance at all.
-    private static bool MakeableNow(
-        PlayerMobile bot, CraftSystem system, Entry e, Span<int> have, BotCrafterState state, int unsoldHeld
-    )
-    {
-        if (!HasMaterials(e, have) || KeepsEnough(bot, e, state, unsoldHeld))
-        {
-            return false;
-        }
-
-        var chance = e.Item.GetSuccessChance(bot, TypeRes(system, e.Item), system, false, out var allSkills);
-        return allSkills && chance > 0;
-    }
-
-    // An item nobody buys (or that went unsold): not made once the bot holds UnsellableKeep of it,
-    // or UnsoldKeepTotal of all such goods.
-    private static bool KeepsEnough(PlayerMobile bot, Entry e, BotCrafterState state, int unsoldHeld) =>
-        (e.Price == 0 || state?.Unsold.Contains(e.Type) == true) &&
-        (unsoldHeld >= UnsoldKeepTotal || Held(bot, e.Type) >= UnsellableKeep);
-
-    /// <summary>How many of its own goods nobody buys, or that went unsold, the bot holds (pack and bank).</summary>
-    internal static int UnsoldHeld(PlayerMobile bot, CraftSpec spec, BotCrafterState state) =>
-        CountUnsold(bot.Backpack, spec, state) + CountUnsold(bot.FindBankNoCreate(), spec, state);
-
-    private static int CountUnsold(Container box, CraftSpec spec, BotCrafterState state)
-    {
-        if (box == null)
-        {
-            return 0;
-        }
-
-        var count = 0;
-
-        foreach (var item in box.Items)
-        {
-            var type = item.GetType();
-
-            if (item.PlayerConstructed && IsCraftedType(spec, type) && (NpcPays(type) == 0 || state?.Unsold.Contains(type) == true))
-            {
-                count += item.Amount;
-            }
-        }
-
-        return count;
-    }
+    // Materials, an NPC in reach that buys it, the skill to have a chance at all, and no waste of what
+    // it bought to earn with (WorthMaking).
+    private static bool MakeableNow(PlayerMobile bot, CraftSystem system, CraftSpec spec, Entry e, Span<int> have, BotCrafterState state) =>
+        HasMaterials(e, have) && TryValue(bot, system, spec, e, state, CostBasis.Held, out var value, out _) && WorthMaking(e, state, value);
 
     private static bool HasMaterials(Entry e, Span<int> have)
     {
@@ -1646,10 +1718,6 @@ public static class BotCrafting
 
         return true;
     }
-
-    /// <summary>How many of <paramref name="type"/> the bot holds in its pack and bank box.</summary>
-    public static int Held(PlayerMobile bot, Type type) =>
-        (bot.Backpack?.GetAmount(type) ?? 0) + (bot.FindBankNoCreate()?.GetAmount(type) ?? 0);
 
     // The sub-resource the gump would pass (iron, plain leather, plain wood) when the item uses it.
     private static Type TypeRes(CraftSystem system, CraftItem item)
@@ -1736,7 +1804,7 @@ public static class BotCrafting
                 have[g] = bot.Backpack?.GetAmount(spec.Materials[g]) ?? 0;
             }
 
-            if (MakeableNow(bot, spec.System(), last, have, state, UnsoldHeld(bot, spec, state)))
+            if (MakeableNow(bot, spec.System(), spec, last, have, state))
             {
                 state.Repeats--;
                 return last;

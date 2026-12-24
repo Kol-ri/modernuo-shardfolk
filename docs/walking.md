@@ -11,11 +11,21 @@ A bot walks with ModernUO's own NPC pathfinder. Walks longer than `walkLegTiles`
 go in legs, each checked with the pathfinder first. A walk that gets no closer for
 `walkStuckSeconds` gives up: the first time the bot sidesteps 3–6 tiles and tries again; the
 second time the goal is blocked for that bot for `walkBlockMinutes` and it plans something
-else. Three blocked walks in a row and it is rescued: moved home (or to a spawn point), once nobody
+else. A walk that runs out of time (`walkTimeoutSeconds`) before the bot is 12 tiles from where it
+started (or as far as the goal was, if that is nearer) says nothing about the goal: a shopkeeper it
+was going to is not skipped. Three blocked or such walks in a row and it is rescued: moved home (or to a spawn point), once nobody
 can see it.
 A walk that gives up within a few tiles of its goal counts as arrived, but only if it got
 closer on the way; a bot that never moved is stuck. A bot at a goal's X/Y but more than 10 Z
 above or below it (another floor, a roof) has not arrived.
+
+**Shopkeepers it cannot get to.** A shopkeeper behind a locked door, or with no free tile near it
+that has a way out, is skipped by the bot that failed, and only that shopkeeper: the shop next door
+stays open to it. The first time for `walkBlockMinutes`, then three times as long after each
+further failure in a row, up to four hours; getting there once clears it, and a restart forgets it.
+A walk that ended because of a fight, a flight, a player's request, a party, a pause or a player
+watching blocks no shopkeeper. The log names each such shopkeeper once (`cannot get to ...`): move
+it, or open the way, to have bots shop there.
 
 A bot leading a player (`Shardfolk.Mind`) walks the last `walkLegTiles` (at least 15) tiles by
 rules of its own: straight to a tile within 2 of the goal and in sight of it, or, with no way
@@ -136,6 +146,13 @@ route (from inside a building with its doors shut, say) is made again after the 
 - `[BotRoads route` draws the route from you to a target with markers that disappear after 60 s
   (and at the next start-up), `[BotRoads info` shows what is loaded, `[BotRoads tile` the land
   tile under you. `[BotRoads info` also counts each facet's unlinked waypoints.
+- **Which places a home is joined to.** Crafters use only shops, forges and trees the road joins to
+  their home, never one across the sea. A home is on the largest piece with a node within 24 tiles
+  that the bot can walk to, through doors it may open; so a node alone in a shop or on a roof beside
+  it does not cut it off, and an island close to the shore stays cut off. This is tried once per home
+  and remembered until the road graph changes, one home at a time: after a restart a crafter may
+  stand around for a few seconds first. `[BotRoads info` shows how many walks were tested and the
+  time they took.
 
 ## Walk log
 
@@ -154,8 +171,11 @@ With `walkLog` on, each event is one line, with the step in brackets:
 | `blocked` | Second give-up: the goal (or NPC) is skipped for `walkBlockMinutes`. |
 | `arrived (fast travel, goal crowded)` | Other mobiles filled every tile in range of the goal: the bot stands up to 3 tiles further out. |
 | `blocked (goal crowded)` | Not even that was free (but the goal is standable): the goal is skipped for `walkBlockMinutes`, with no "outdated waypoint" warning. |
+| `blocked (no way to the shopkeeper)` | No tile a bot could stand on, and leave again, near the shopkeeper: skipped (see above). |
+| `dropped (shop watched too long)` | Players stayed by the shop for `walkTimeoutSeconds`; the bot plans something else, and the shopkeeper is not blocked. |
 | `blocked (goal recently unreachable)` | The plan went to a blocked goal; dropped. |
-| `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. |
+| `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. A shopkeeper it was going to is skipped, unless a player was near either end. |
+| `gave up (timeout, never got clear of its start)` | The same, but the bot stayed close to where it started: the shopkeeper is not skipped, and the walk counts towards a rescue. |
 | `fast-travel cancelled (bot watched)` | A player saw the bot standing in for a fast trip. |
 | `out of sight, fast travelling` | A bot that walked because it was seen is now unseen. |
 | `no headway while watched, leaving sight`, `stuck while watched, leaving sight` | Heading away from the nearest player instead of toward the goal. |

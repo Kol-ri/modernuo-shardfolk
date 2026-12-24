@@ -799,7 +799,7 @@ public static class BotWaypoints
                 return $"out in the wild: no guarded town within {TreeGuardTiles} tiles";
             }
 
-            if (!BotRoads.Connected(map, town, p))
+            if (!BotRoads.Joined(map, town, p))
             {
                 return "no road route from the guarded town next to it";
             }

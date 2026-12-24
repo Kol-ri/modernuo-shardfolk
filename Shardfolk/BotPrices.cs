@@ -188,6 +188,12 @@ public static class BotPrices
         }
     }
 
+    private static readonly Dictionary<Type, int> _nothing = new();
+
+    /// <summary>What one vendor's sell list pays per type (plain items); empty for a list that cannot be read.</summary>
+    internal static Dictionary<Type, int> ListedPrices(IShopSellInfo sellInfo) =>
+        sellInfo is GenericSellInfo generic && _sellTable?.GetValue(generic) is Dictionary<Type, int> listed ? listed : _nothing;
+
     private static void AddSellInfo(IShopSellInfo sellInfo, Dictionary<Type, int> table)
     {
         if (sellInfo is not GenericSellInfo generic)
