@@ -15,6 +15,7 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 - Fix: a crafter short of gold in its pack walked to the shop and came back with nothing while its bank had the gold. It now withdraws what it needs at a banker near home first, and keeps the gold for its next load when it banks its takings. One with no more than its reserve no longer stands idle: it buys materials that pay for themselves.
 - Fix: a tailor bought more hides than its pack could take, and they went to its bank. It now buys what it can carry.
 - Fix: tinkers with plenty of ingots but no boards went mining again and again. Crafters now gather only the material they are short of.
+- Fix: a bot seen by a player could pace up and down a closed room for minutes. It tried two doors only, and the two halves of a double door it could not get to used up both; after its first give-up it walked back and forth between the same spots. It now counts a double door as one, tries up to four doors, and does not walk back to where a leg started, so it runs out of ways and takes the door. It still backs out of a dead end.
 - `[BotStats` shows what crafters spend on materials and on practice, their trips to buy material and how many came back empty, and crafters with nobody to sell to.
 
 ## v2.18.0 (2026-12-23)
