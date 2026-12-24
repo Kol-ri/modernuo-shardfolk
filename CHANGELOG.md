@@ -17,6 +17,7 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 - Fix: tinkers with plenty of ingots but no boards went mining again and again. Crafters now gather only the material they are short of.
 - Fix: a bot seen by a player could pace up and down a closed room for minutes. It tried two doors only, and the two halves of a double door it could not get to used up both; after its first give-up it walked back and forth between the same spots. It now counts a double door as one, tries up to four doors, and does not walk back to where a leg started, so it runs out of ways and takes the door. It still backs out of a dead end.
 - Fix: an adventurer or mage that reached a dungeon's waypoint but not its gate, more than 3 tiles on, chose the same dungeon again every few seconds and earned nothing. A dungeon it cannot get into is now skipped, longer after each failure in a row, by the rule for shopkeepers, and the bot goes to the nearest other one in range that suits it, however much farther it is (`waypointSpreadTiles` no longer counts from a dungeon it skips). Getting in clears it.
+- Fix (`Shardfolk.Market`): a crafter or merchant living inside a shop, or next to a road node joined to nothing, could find no plot for its shop house. Plots now go by the same rule as shops and forges. One on an island is still refused.
 - `[BotStats` shows what crafters spend on materials and on practice, their trips to buy material and how many came back empty, and crafters with nobody to sell to.
 
 ## v2.18.0 (2026-12-23)

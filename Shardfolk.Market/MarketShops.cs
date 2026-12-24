@@ -692,6 +692,7 @@ public static class MarketShops
     private static BaseHouse DevPlaceHouse(PlayerMobile bot, Point3D near)
     {
         var search = new ShopPlotSearch(bot.Map, near);
+        BotRoads.PieceOf(bot.Map, near); // Known from here on, so the search never waits for it (HomeReady).
 
         while (!search.Done)
         {

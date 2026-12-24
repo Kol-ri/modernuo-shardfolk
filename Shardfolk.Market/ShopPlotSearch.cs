@@ -41,6 +41,13 @@ internal sealed class ShopPlotSearch(Map map, Point3D home, ShopHouse house = nu
     /// </summary>
     public bool Next(PlayerMobile bot, int checks, out Point3D site)
     {
+        // The home must be walked from first and another was a moment ago: no spot is tried yet.
+        if (!BotRoads.HomeReady(map, home))
+        {
+            site = default;
+            return false;
+        }
+
         var deed = _house.NewDeed(bot.Serial.Value);
 
         try
@@ -67,7 +74,7 @@ internal sealed class ShopPlotSearch(Map map, Point3D home, ShopHouse house = nu
 
                 site = new Point3D(x, y, map.GetAverageZ(x, y));
 
-                if (Allowed(bot, deed, site) && !BotWaypoints.AnyNear(map, site, gap) && BotRoads.Connected(map, home, site))
+                if (Allowed(bot, deed, site) && !BotWaypoints.AnyNear(map, site, gap) && BotRoads.Joined(map, home, site))
                 {
                     return true;
                 }
