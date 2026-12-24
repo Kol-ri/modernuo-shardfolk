@@ -93,7 +93,8 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   where it lands counts too, and that is the dungeon's way in. A dungeon with no hostile spawn
   found is "not rated": its danger is unknown, not nil. An adventurer or mage goes to a rated
   dungeon whose typical spawn rates below `huntMaxDanger` for its own power; with none in
-  range, to a dungeon that is not rated; with none of those, to the least dangerous rated one. With
+  range, to a dungeon that is not rated; with none of those, to the least dangerous rated one. One it
+  recently [could not get into](walking.md#walking) is left out. With
   `Shardfolk.Mind`, a bot may now and then make one trip to a harder one (see
   [Goals](../Shardfolk.Mind/README.md#goals)). `[BotStats fights` lists every rating and way in;
   `[BotWatch <name>` shows the bot's power against the dungeon it last chose.

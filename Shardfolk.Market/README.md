@@ -227,9 +227,9 @@ A crafter or merchant with no house, and with goods to sell, saves up for one:
   in 2 hours of running (time paused by `pauseWhenEmpty` does not count), or has the gold but
   nothing to sell, gives its place to another and may try again 6 hours later. So does one with no
   plot near its home (a small island may have none). `[BotWatch` and `[BotMarket shops` say why.
-- **Plot**: the nearest within 120 tiles of its home that ModernUO's placement rules allow, on the
-  road network, and more than 10 tiles from any waypoint (more for a bigger house). No
-  `BuildSite` waypoint is needed. It walks there, pays and places the house. The gold is taken
+- **Plot**: the nearest within 120 tiles of its home that ModernUO's placement rules allow, joined to
+  its home by road (through doors it may open; never on an island), and more than 10 tiles from any
+  waypoint (more for a bigger house). No `BuildSite` waypoint is needed. It walks there, pays and places the house. The gold is taken
   only if the house stands. The shop opens at once.
 - **Size**: once it has enough for a small house, the bot settles on that or holds out for a bigger
   one. The price follows ModernUO's deed prices, with `shopHouseCost` for a small house:

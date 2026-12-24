@@ -1904,7 +1904,7 @@ public sealed partial class BotBrain
                 CountFailedWalk(bot);
             }
             // A watched bot walks what it would otherwise fast-travel: too slow, not shut out.
-            else if (IsShopkeeper(step.TargetMobile) && !WatchedAtEitherEnd(bot, step))
+            else if (KeepsOpenWhenWatched(step) && !WatchedAtEitherEnd(bot, step))
             {
                 BlockGoal(bot.Map, step.Target, true);
             }
@@ -2340,6 +2340,13 @@ public sealed partial class BotBrain
                 else
                 {
                     BadGoal(step.Target, map);
+
+                    // Blocked for the same reason; the waypoint itself may be fine.
+                    if (step.ToGate)
+                    {
+                        BlockGoal(map, step.Target, true);
+                        LogWalk(bot, "blocked (no way to the dungeon gate)");
+                    }
                 }
 
                 AbortPlan();
@@ -2587,10 +2594,10 @@ public sealed partial class BotBrain
         }
         else if (Core.TickCount - _goalWatchedSince >= BotConfig.WalkTimeoutSeconds * 1000L)
         {
-            // Players by a shop say nothing about the way to it: the shopkeeper is not blocked.
-            if (IsShopkeeper(step.TargetMobile))
+            // Players by a shop or a dungeon's gate say nothing about the way to it: it is not blocked.
+            if (KeepsOpenWhenWatched(step))
             {
-                LogWalk(bot, "dropped (shop watched too long)");
+                LogWalk(bot, step.ToGate ? "dropped (dungeon gate watched too long)" : "dropped (shop watched too long)");
             }
             else
             {
@@ -2843,6 +2850,9 @@ public sealed partial class BotBrain
 
         if (_goalGiveUps++ == 0 && TrySidestep(bot, out var side))
         {
+            // It may be in a dead end: it may go back the way it came, once. New leg starts still count,
+            // so in a closed room it runs out of legs and looks for a door (ChooseLeg).
+            _legStarts.Clear();
             _sidestepping = true;
             _legOnRoute = false;
             SetLeg(bot, side);
@@ -2851,7 +2861,8 @@ public sealed partial class BotBrain
             return WalkResult.Walking;
         }
 
-        BlockGoal(bot.Map, goal, true);
+        // Shut in where it began: a gate it never set out for may be open to it.
+        BlockGoal(bot.Map, goal, _current?.ToGate != true || GotClearOfStart(goal));
         LogWalk(bot, "blocked");
 
         CountFailedWalk(bot);
@@ -2930,9 +2941,9 @@ public sealed partial class BotBrain
         return bot.Move(d) ? MoveResult.Success : MoveResult.Blocked;
     }
 
-    // Door legs: how far to look for a door, and how many doors get a pathfinder check.
+    // Door legs: how far to look for a door, and how many doors get a pathfinder check. A double door is one.
     private const int DoorSearchTiles = 12;
-    private const int MaxDoorPathChecks = 2;
+    private const int MaxDoorPathChecks = 4;
 
     // Door legs one walk may take: enough for an outer and an inner door and a wrong guess.
     private const int MaxDoorLegs = 4;
@@ -2973,8 +2984,9 @@ public sealed partial class BotBrain
     /// goal within twice that) that the bot may open and can walk
     /// up to, on the way to <paramref name="goal"/> (least bot-to-door plus door-to-goal, so
     /// the shop's own door beats a nearer one behind the bot), and the first tile beside it the
-    /// bot can get to; at most MaxDoorPathChecks doors are checked. The door is opened when the
-    /// leg is reached.
+    /// bot can get to; at most MaxDoorPathChecks doors are checked, the two halves of a double door
+    /// as one, with at most three pathfinder runs each (two for a door in a wall). The door is opened
+    /// when the leg is reached.
     /// </summary>
     private bool TryChooseDoorLeg(PlayerMobile bot, Point3D goal, out Point3D leg, out BaseDoor door)
     {
@@ -2989,8 +3001,8 @@ public sealed partial class BotBrain
         }
 
         var from = bot.Location;
-        BaseDoor tried = null;
-        Span<Point3D> sides = stackalloc Point3D[DoorSides.Length];
+        Span<Point3D> tried = stackalloc Point3D[MaxDoorPathChecks];
+        Span<Point3D> sides = stackalloc Point3D[2 * DoorSides.Length];
 
         // A goal near enough: search the doors around both ends, as a shop's outer door can be
         // just out of reach of the bot (an upstairs shop behind a street door and its own).
@@ -3009,8 +3021,8 @@ public sealed partial class BotBrain
                 var way = BotDoors.Doorway(d);
                 var dist = BotEconomy.Distance(from, way) + BotEconomy.Distance(way, goal);
 
-                if (d != tried && dist < nearestDist && Math.Abs(way.Z - from.Z) <= ArriveZ &&
-                    (d.Open ? BotDoors.IsCrowded(bot, d) : BotDoors.MayOpen(bot, d)))
+                if (dist < nearestDist && Math.Abs(way.Z - from.Z) <= ArriveZ && !PartOfAny(tried[..check], way) &&
+                    (d.Open ? BotDoors.IsCrowded(bot, d) : BotDoors.MayOpen(bot, d) && !StandsOpen(bot, OtherHalf(d))))
                 {
                     nearest = d;
                     nearestDist = dist;
@@ -3022,7 +3034,7 @@ public sealed partial class BotBrain
                 return false;
             }
 
-            tried = nearest;
+            tried[check] = BotDoors.Doorway(nearest);
 
             // Open, with someone in the way: a wall to the pathfinder, though a bot may walk past them.
             // The way is into the doorway (the pathfinder ignores who stands on the goal), then out of
@@ -3046,19 +3058,13 @@ public sealed partial class BotBrain
 
             // The sides of the door a bot can stand on, nearest the bot first; on a tie the one
             // farther from the goal, which is the outside of a shop. The first it can get to wins.
-            var count = 0;
+            var half = OtherHalf(nearest);
+            var other = half is { Open: false } && BotDoors.MayOpen(bot, half) ? half : null;
+            var count = AddDoorSides(map, nearest, sides, 0);
 
-            for (var i = 0; i < DoorSides.Length; i++)
+            if (other != null)
             {
-                var x = nearest.X;
-                var y = nearest.Y;
-                Movement.Movement.Offset(DoorSides[i], ref x, ref y);
-
-                // Outside a shop door the street is often a step or two below the doorway.
-                if (map.CanSpawnMobile(x, y, nearest.Z - ArriveZ, nearest.Z + 2, false, false, out var z))
-                {
-                    sides[count++] = new Point3D(x, y, z);
-                }
+                count = AddDoorSides(map, other, sides, count);
             }
 
             if (count == 0)
@@ -3074,22 +3080,105 @@ public sealed partial class BotBrain
                 }
             );
 
+            var failed = 0;
+
             for (var i = 0; i < count; i++)
             {
-                // MovementPath finds no path to a tile next to the start (nothing to plan): a step does.
-                if ((BotEconomy.Distance(from, sides[i]) <= 1 && Math.Abs(sides[i].Z - from.Z) <= ArriveZ) ||
-                    new MovementPath(bot, sides[i]).Success)
+                var side = sides[i];
+
+                // Next to a side with no path to it (sides[..failed]): there is none to this one either.
+                if (NextToAny(sides[..failed], side))
                 {
-                    leg = sides[i];
-                    door = nearest;
+                    continue;
+                }
+
+                // MovementPath finds no path to a tile next to the start (nothing to plan): a step does.
+                if ((BotEconomy.Distance(from, side) <= 1 && Math.Abs(side.Z - from.Z) <= ArriveZ) ||
+                    new MovementPath(bot, side).Success)
+                {
+                    leg = side;
+                    door = other != null && Beside(other.Location, side) ? other : nearest;
                     return true;
                 }
+
+                sides[failed++] = side;
             }
 
             Watch?.Add($"door at {nearest.Location}: no path to any of its {count} sides");
         }
 
         return false;
+    }
+
+    // One step north, east, south or west of each other.
+    private static bool Beside(Point3D a, Point3D b) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) == 1;
+
+    // Is this doorway one of these, or the other half of one?
+    private static bool PartOfAny(ReadOnlySpan<Point3D> doorways, Point3D way)
+    {
+        foreach (var d in doorways)
+        {
+            if (Math.Abs(d.Z - way.Z) <= ArriveZ && (d.X == way.X && d.Y == way.Y || Beside(d, way)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool NextToAny(ReadOnlySpan<Point3D> tiles, Point3D p)
+    {
+        foreach (var t in tiles)
+        {
+            if (BotEconomy.Distance(t, p) <= 1)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The other half of a double door, open or shut; null for a single one.</summary>
+    private static BaseDoor OtherHalf(BaseDoor door)
+    {
+        var way = BotDoors.Doorway(door);
+
+        // An open door has swung to a tile beside its doorway.
+        foreach (var d in door.Map.GetItemsInRange<BaseDoor>(way, 2))
+        {
+            var next = BotDoors.Doorway(d);
+
+            if (Beside(next, way) && Math.Abs(next.Z - way.Z) <= ArriveZ)
+            {
+                return d;
+            }
+        }
+
+        return null;
+    }
+
+    // The way through is free already: opening the other half as well leads nowhere new.
+    private static bool StandsOpen(PlayerMobile bot, BaseDoor half) => half is { Open: true } && !BotDoors.IsCrowded(bot, half);
+
+    // Adds the tiles beside the door a bot can stand on; returns how many there are now.
+    private static int AddDoorSides(Map map, BaseDoor door, Span<Point3D> sides, int count)
+    {
+        foreach (var d in DoorSides)
+        {
+            var x = door.X;
+            var y = door.Y;
+            Movement.Movement.Offset(d, ref x, ref y);
+
+            // Outside a shop door the street is often a step or two below the doorway.
+            if (map.CanSpawnMobile(x, y, door.Z - ArriveZ, door.Z + 2, false, false, out var z))
+            {
+                sides[count++] = new Point3D(x, y, z);
+            }
+        }
+
+        return count;
     }
 
     /// <summary>
@@ -3202,8 +3291,7 @@ public sealed partial class BotBrain
                 }
 
                 // A leg counts as reached within 2 tiles, so a nearer one would not move the bot.
-                // After a give-up the bot may go back the way it came: it may be in a dead end.
-                if (BotEconomy.Distance(from, leg) < 3 || (_goalGiveUps == 0 && NearEarlierLegStart(leg)))
+                if (BotEconomy.Distance(from, leg) < 3 || NearEarlierLegStart(leg))
                 {
                     continue;
                 }
@@ -3702,7 +3790,8 @@ public sealed partial class BotBrain
 
     /// <summary>
     /// Blocks <paramref name="goal"/>, and the mobile the current step walks to, if any. A shopkeeper is
-    /// blocked alone, not what stands around it; <paramref name="unreachable"/>: see BlockShopkeeper.
+    /// blocked alone, not what stands around it, and a dungeon's gate with its dungeon;
+    /// <paramref name="unreachable"/>: see BlockShopkeeper.
     /// </summary>
     private void BlockGoal(Map map, Point3D goal, bool unreachable = false)
     {
@@ -3711,6 +3800,12 @@ public sealed partial class BotBrain
         if (_current?.TargetMobile is { } npc && IsShopkeeper(npc))
         {
             BlockShopkeeper(npc, unreachable && !WatchedAtEitherEnd(Body, _current));
+            return;
+        }
+
+        if (_current?.ToGate == true)
+        {
+            BlockGate(map, goal, unreachable && !WatchedAtEitherEnd(Body, _current));
             return;
         }
 

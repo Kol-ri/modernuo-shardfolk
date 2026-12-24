@@ -31,7 +31,7 @@ existing bots keep theirs. `[BotCreate "First Last" <job>` picks one.
 | Job | Weight | Main skills (±10) | What it does |
 |---|---|---|---|
 | crafter | 20 | By speciality (see [Crafters](#crafters)) | Buys materials and a tool from NPCs (or gathers its own), crafts with the real craft system, sells to NPCs |
-| adventurer | 20 | Swords 70, Tactics 70, Anatomy 60, Healing 60, Parry 50 | Travels to a dungeon waypoint, hunts for gold and gems, sells the gems |
+| adventurer | 20 | Swords 70, Tactics 70, Anatomy 60, Healing 60, Parry 50 | Travels to a dungeon waypoint, hunts for gold and gems, sells the gems. Skips a dungeon it [cannot get into](walking.md#walking) |
 | merchant | 15 | Item ID 60, Arms Lore 55 | Browses player vendors and buys what it wants; sells leftovers to NPCs |
 | miner | 10 | Mining 75, Lumberjacking 50 | Mines ore, smelts it at a forge, sells the ingots |
 | mage | 10 | Magery 75, Eval Int 70, Meditation 65, Resisting Spells 50, Wrestling 40 | Hunts like an adventurer but casts, uses up reagents, and restocks them (`mageReagentsWanted` of each) at an NPC shop that sells them |

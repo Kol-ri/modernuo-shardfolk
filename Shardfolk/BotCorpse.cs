@@ -148,7 +148,7 @@ public static class BotCorpse
 
         if (BotDungeons.SiteInside(map, p) is { } site && !BotDungeons.IsInside(site, bot.Map, bot.Location))
         {
-            plan.Enqueue(BotStep.WalkTo("going back for its corpse", site.Map, site.Gate, 1));
+            plan.Enqueue(BotStep.WalkToGate("going back for its corpse", site));
             plan.Enqueue(BotStep.Do("entering the dungeon", b => BotDungeons.Enter(b, site)));
 
             // Only once the gate took it in: a walk to another facet would otherwise just move it there.

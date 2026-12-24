@@ -27,6 +27,14 @@ A walk that ended because of a fight, a flight, a player's request, a party, a p
 watching blocks no shopkeeper. The log names each such shopkeeper once (`cannot get to ...`): move
 it, or open the way, to have bots shop there.
 
+**Dungeons it cannot get into.** A dungeon is a waypoint and, a few tiles on, a gate (the teleporter
+that leads in). A bot that reaches the waypoint but not the gate (one on a ledge, behind a wall)
+skips that dungeon by the same rule: longer after each failure, up to four hours, until it gets in
+once or the shard restarts. The same things do not count, and neither does a walk that never got
+clear of its start. Meanwhile it goes to the nearest other dungeon in range that suits it; with none
+left it strolls and chats, as when every dungeon waypoint is blocked. To see which dungeon, turn
+on `walkLog` and look for `blocked (walking into the dungeon)`: move the gate or open the way to it.
+
 A bot leading a player (`Shardfolk.Mind`) walks the last `walkLegTiles` (at least 15) tiles by
 rules of its own: straight to a tile within 2 of the goal and in sight of it, or, with no way
 there, to the closed door nearest the goal, which it opens; if there is no way on from there, the
@@ -90,7 +98,10 @@ bots open doors like players (`openDoors`): a step blocked by a closed door open
 through, and a bot that finds no path (also to a shop or house a few steps away) walks to
 the closed door on its way that it may open (least walk to the door plus the door to the
 goal, within 12 tiles of it or of either end), stands on the near side, opens it and goes on;
-an upstairs shop gets its street door first, then its own. Bots never open a locked door.
+an upstairs shop gets its street door first, then its own. With no way to that door it tries the
+next, up to four; a double door counts as one. In a closed room a bot soon runs out of legs, as it
+does not walk back to where a leg started, and looks for a door; after its first give-up it forgets
+the starts so far, once, so that it can back out of a dead end. Bots never open a locked door.
 They open a house door in a house they own or co-own and, from AOS on, in a public house (a
 shop) they are not banned from, if the door's access level lets them. Doors close again on
 their own; when one shuts on a bot's path, the bot opens it again itself after a second or so.
@@ -172,10 +183,12 @@ With `walkLog` on, each event is one line, with the step in brackets:
 | `arrived (fast travel, goal crowded)` | Other mobiles filled every tile in range of the goal: the bot stands up to 3 tiles further out. |
 | `blocked (goal crowded)` | Not even that was free (but the goal is standable): the goal is skipped for `walkBlockMinutes`, with no "outdated waypoint" warning. |
 | `blocked (no way to the shopkeeper)` | No tile a bot could stand on, and leave again, near the shopkeeper: skipped (see above). |
+| `blocked (no way to the dungeon gate)` | Nowhere to stand near the gate: the dungeon is skipped (see above). |
+| `dropped (dungeon gate watched too long)` | Players stayed by the gate for `walkTimeoutSeconds`; the bot plans anew, and the dungeon is not blocked. |
 | `dropped (shop watched too long)` | Players stayed by the shop for `walkTimeoutSeconds`; the bot plans something else, and the shopkeeper is not blocked. |
 | `blocked (goal recently unreachable)` | The plan went to a blocked goal; dropped. |
-| `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. A shopkeeper it was going to is skipped, unless a player was near either end. |
-| `gave up (timeout, never got clear of its start)` | The same, but the bot stayed close to where it started: the shopkeeper is not skipped, and the walk counts towards a rescue. |
+| `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. A shopkeeper or dungeon gate it was going to is skipped, unless a player was near either end. |
+| `gave up (timeout, never got clear of its start)` | The same, but the bot stayed close to where it started: the shopkeeper or dungeon is not skipped, and the walk counts towards a rescue. |
 | `fast-travel cancelled (bot watched)` | A player saw the bot standing in for a fast trip. |
 | `out of sight, fast travelling` | A bot that walked because it was seen is now unseen. |
 | `no headway while watched, leaving sight`, `stuck while watched, leaving sight` | Heading away from the nearest player instead of toward the goal. |
