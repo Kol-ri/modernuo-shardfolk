@@ -40,6 +40,7 @@ public sealed class PvpFight
 
     internal const int StepMs = 200;
     internal const int StayMs = 5 * 60 * 1000;
+    internal const string AtLine = "stopped at the guard line";
 
     private const int PureMageCastMs = 1500;
     private const int HybridCastMs = 6000;
@@ -331,7 +332,7 @@ public sealed class PvpFight
             return;
         }
 
-        if (now - _hurtAt < 1000 && now - _closeAt >= HelplessMs && IsStruckBy(bot, foe))
+        if (!_brain.Rooted && now - _hurtAt < 1000 && now - _closeAt >= HelplessMs && IsStruckBy(bot, foe))
         {
             _state.AvoidMap = bot.Map;
             _state.AvoidAt = foe.Location;
@@ -360,6 +361,7 @@ public sealed class PvpFight
         {
             _engaged = true;
             _brain.Watch?.Add($"pvp: attacks {BotCombat.Describe(foe)}");
+            PvpScene.Of(_brain)?.Attacks(bot, foe, Defending);
         }
 
         if (TryCastAttack(bot, foe, now))
@@ -386,6 +388,17 @@ public sealed class PvpFight
 
     private void Chase(PlayerMobile bot, Mobile foe, int range, long now)
     {
+        // Held in place by a test scene: it waits for the foe, and lets go of one that left.
+        if (_brain.Rooted)
+        {
+            if (!bot.InRange(foe, LostTiles))
+            {
+                End("they got away");
+            }
+
+            return;
+        }
+
         if (!_chasing)
         {
             _chasing = true;
@@ -422,6 +435,7 @@ public sealed class PvpFight
             return;
         }
 
+        PvpScene.Of(_brain)?.Chases(bot, foe);
         Step(bot, foe, range, now);
 
         if (!_atLine)
@@ -441,15 +455,22 @@ public sealed class PvpFight
                 _path = null;
                 PvpStats.Dives++;
                 _brain.Watch?.Add("pvp: follows past the guard line");
+                PvpScene.Of(_brain)?.Note($"{bot.Name} follows past the guard line");
                 return;
             }
         }
 
-        Retreat(bot, "stopped at the guard line");
+        Retreat(bot, AtLine);
     }
 
     private bool CheckLosing(PlayerMobile bot, Mobile foe, long now)
     {
+        // It has nowhere to run: it fights on.
+        if (_brain.Rooted)
+        {
+            return false;
+        }
+
         var mine = bot.Hits * 100 / Math.Max(1, bot.HitsMax);
         var theirs = foe.Hits * 100 / Math.Max(1, foe.HitsMax);
 
@@ -506,6 +527,7 @@ public sealed class PvpFight
         _path = null;
         _closeAt = now;
         _brain.Watch?.Add($"pvp: turns to {BotCombat.Describe(other)}");
+        PvpScene.Of(_brain)?.TurnsTo(bot, other);
     }
 
     private bool TryCastAttack(PlayerMobile bot, Mobile foe, long now)
@@ -590,6 +612,12 @@ public sealed class PvpFight
             return;
         }
 
+        if (_brain.Rooted)
+        {
+            End(why);
+            return;
+        }
+
         Mood = PvpMood.Retreat;
         _retreatAt = _lastMoveAt = Core.TickCount;
         _lastAt = bot.Location;
@@ -605,6 +633,7 @@ public sealed class PvpFight
 
         _brain.SetActivity("getting away");
         _brain.Watch?.Add($"pvp: gets away ({why})");
+        PvpScene.Of(_brain)?.RunsAway(bot, why);
     }
 
     private void Run(PlayerMobile bot, long now)
@@ -761,6 +790,7 @@ public sealed class PvpFight
 
         var bot = Bot;
         _brain.Watch?.Add($"pvp: over ({why})");
+        PvpScene.Of(_brain)?.Note($"over: {_state.Profile.Name} ({why})");
 
         if (bot is not { Deleted: false })
         {

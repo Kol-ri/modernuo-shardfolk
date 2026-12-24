@@ -42,6 +42,7 @@ public static class PvpMurders
         }
 
         PvpTargets.NoteDeath(victim);
+        PvpScene.Current?.Died(victim);
 
         var own = PvpRoles.Get(victim);
 
@@ -109,6 +110,7 @@ public static class PvpMurders
 
     private static void Added(PvpState state, PlayerMobile bot, int kills, int shortTerm, int pingPongs)
     {
+        PvpScene.Of(BotManager.GetBrain(bot))?.Note($"murder count now {bot.Kills}: {bot.Name}");
         state.Given += Math.Max(0, bot.Kills - kills);
         state.GivenShort += Math.Max(0, bot.ShortTermMurders - shortTerm);
         state.GivenPingPongs += Math.Max(0, bot.PingPongs - pingPongs);
@@ -132,6 +134,7 @@ public static class PvpMurders
         state.LyingLow = true;
         state.Keep();
         BotManager.GetBrain(bot)?.Watch?.Add($"pvp: lies low, {why}");
+        PvpScene.Of(BotManager.GetBrain(bot))?.Note($"{bot.Name} lies low ({why})");
     }
 
     private static int ComesOutBelow(PlayerMobile bot) => Math.Min(RedAt, PvpTargets.Limit(bot.Map));
@@ -245,7 +248,7 @@ public static class PvpMurders
     }
 
     // ModernUO notes who took something from a corpse. The bot itself, coming back for it, is no looter.
-    private static void CheckLooted(PvpState state, PlayerMobile bot)
+    internal static void CheckLooted(PvpState state, PlayerMobile bot)
     {
         if (state.Corpse is not { } corpse)
         {
@@ -260,6 +263,7 @@ public static class PvpMurders
                 {
                     state.Corpse = null;
                     PvpStats.Looted++;
+                    PvpScene.Of(BotManager.GetBrain(bot))?.Looted(bot, m);
 
                     if (state.Role == PvpRole.Killer)
                     {

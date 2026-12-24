@@ -1433,6 +1433,12 @@ public sealed partial class BotBrain
         }
     }
 
+    /// <summary>
+    /// For an add-on: the bot takes no step while this is set; it can still turn, fight and cast. Only in memory,
+    /// never on the body: ModernUO saves Mobile.CantWalk with the world.
+    /// </summary>
+    internal bool Rooted;
+
     // ---- Fleeing as fast as a player ---------------------------------------------------
 
     private const int FleeStepMs = 200;
@@ -1749,6 +1755,33 @@ public sealed partial class BotBrain
         _deathNote = null;
         PauseFor(TimeSpan.FromSeconds(5));
         PlanCorpseReturn(bot);
+    }
+
+    /// <summary>Staff's test help: alive and dressed again at once, where it is, with no trip to its corpse.</summary>
+    internal void ReviveNow(PlayerMobile bot)
+    {
+        if (bot.Alive)
+        {
+            return;
+        }
+
+        BotManager.ResurrectAndDress(bot);
+
+        if (!bot.Alive)
+        {
+            return; // A region refused it: the ordinary revive goes on.
+        }
+
+        _deadSince = 0;
+        _diedAt = default;
+        _deathNote = null;
+        _dressBack = false;
+        CorpseTripDone();
+
+        if (BotDeathRobe.WasRobed(bot.Serial) || BotDeathRobe.IsRobed(bot))
+        {
+            BotDeathRobe.Dress(bot, Profile);
+        }
     }
 
     /// <summary>The outfit goes back on (BotDeathRobe.Dress) this many seconds from now, if the bot is still in its death robe.</summary>
@@ -3094,7 +3127,7 @@ public sealed partial class BotBrain
     /// </summary>
     internal MoveResult StepOrOpenDoor(PlayerMobile bot, Direction d)
     {
-        if (_request != null && !RequestAllowsStep(bot, d))
+        if (Rooted || _request != null && !RequestAllowsStep(bot, d))
         {
             return MoveResult.Blocked;
         }

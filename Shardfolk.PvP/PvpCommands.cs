@@ -24,6 +24,7 @@ public static class PvpCommands
         if (BotConfig.DevCommands)
         {
             CommandSystem.Register("BotPvpTest", AccessLevel.GameMaster, BotPvpTest_OnCommand);
+            EventSink.Shutdown += PvpScene.OnShutdown;
         }
     }
 
@@ -113,10 +114,10 @@ public static class PvpCommands
     }
 
     private const string TestUsage =
-        "Usage: [BotPvpTest killer|hunter|none|attack <bot name> | murders <bot name> <counts> | fast | normal";
+        $"Usage: [BotPvpTest scene <{PvpScene.Names}> | hurt | back | done | killer|hunter|none|attack <bot name> | murders <bot name> <counts> | fast | normal";
 
-    [Usage("BotPvpTest killer|hunter|none|attack <bot name> | murders <bot name> <counts> | fast | normal")]
-    [Description("Testing PvP by bots. killer, hunter, none: gives a bot that role, for good. murders: that many murder counts. fast: an hour lasts a minute for the counts, until restart. attack: click a target and the bot goes for it; every safety rule still counts, and it says which one stops it. Only with devCommands.")]
+    [Usage("BotPvpTest scene <name> | hurt | back | done | killer|hunter|none|attack <bot name> | murders <bot name> <counts> | fast | normal")]
+    [Description("Testing PvP by bots. scene: brings a fitting bot to the one player character near you and, after a countdown, plays attack, hunter, red, friend or bots; hurt, back and done go with it.killer, hunter, none: gives a bot that role, for good. murders: that many murder counts. fast: an hour lasts a minute for the counts, until restart. attack: click a target and the bot goes for it; every safety rule still counts, and it says which one stops it. Only with devCommands.")]
     private static void BotPvpTest_OnCommand(CommandEventArgs e)
     {
         var from = e.Mobile;
@@ -127,6 +128,30 @@ public static class PvpCommands
             PvpMurders.Fast = what == "fast";
             BotReply.Send(from, $"Murder counts: an hour of running lasts {(PvpMurders.Fast ? "a minute, until restart" : "an hour")}.");
             return;
+        }
+
+        switch (what)
+        {
+            case "scene" when e.Length == 2:
+                {
+                    PvpScene.Start(from, e.GetString(1).ToLowerInvariant());
+                    return;
+                }
+            case "hurt" when e.Length == 1:
+                {
+                    PvpScene.Hurt(from);
+                    return;
+                }
+            case "back" when e.Length == 1:
+                {
+                    PvpScene.Back(from);
+                    return;
+                }
+            case "done" when e.Length == 1:
+                {
+                    PvpScene.Done(from);
+                    return;
+                }
         }
 
         var counts = 0;
@@ -184,23 +209,43 @@ public static class PvpCommands
             return "That bot is gone.";
         }
 
+        return TryAttack(brain, target, out var outcome) ? $"{bot.Name} goes for {target.Name}; {outcome}." : $"{bot.Name} {outcome}.";
+    }
+
+    /// <summary>The same with the outcome apart: how it rates itself, or why it does not.</summary>
+    internal static bool TryAttack(BotBrain brain, Mobile target, out string outcome)
+    {
+        if (brain.Body is not { Deleted: false } bot)
+        {
+            outcome = "is gone";
+            return false;
+        }
+
         var state = PvpRoles.Get(brain);
 
         if (PvpTargets.WhyNotSelf(state, brain, bot) is { } self)
         {
-            return $"{bot.Name} attacks nobody: {self}.";
+            outcome = $"attacks nobody: {self}";
+            return false;
         }
 
         if (PvpTargets.WhyNotStart(state, brain, bot, target) is { } why)
         {
-            return $"{bot.Name} does not attack: {why}.";
+            outcome = $"does not attack: {why}";
+            return false;
         }
 
         var person = (PlayerMobile)target;
         var ratio = PvpTargets.Ratio(bot, person);
 
-        return PvpFight.Start(state, brain, bot, person, false) == null
-            ? $"{bot.Name} could not start."
-            : $"{bot.Name} goes for {target.Name}; it rates itself {ratio:F2} to 1{(PvpTargets.CanWin(bot, person, BotTraits.Of(brain.Profile)) ? "" : ", and would not have dared on its own")}.";
+        if (PvpFight.Start(state, brain, bot, person, false) == null)
+        {
+            outcome = "could not start";
+            return false;
+        }
+
+        outcome =
+            $"it rates itself {ratio:F2} to 1{(PvpTargets.CanWin(bot, person, BotTraits.Of(brain.Profile)) ? "" : ", and would not have dared on its own")}";
+        return true;
     }
 }

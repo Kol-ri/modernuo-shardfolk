@@ -66,6 +66,7 @@ public sealed class PvpAddon : IBotAddon
             return;
         }
 
+        PvpScene.PutBackLeftovers();
         var cleared = PvpMurders.ClearAll();
 
         if (cleared > 0)
@@ -82,6 +83,7 @@ public sealed class PvpAddon : IBotAddon
     public void OnStarted()
     {
         PvpFacets.Load(PvpConfig.Facets);
+        PvpScene.PutBackLeftovers();
         PvpRoles.Load();
         PvpRoles.Assign(true);
         Timer.StartTimer(System.TimeSpan.FromMinutes(AssignEveryMinutes), System.TimeSpan.FromMinutes(AssignEveryMinutes), () => PvpRoles.Assign());
@@ -110,6 +112,12 @@ public sealed class PvpAddon : IBotAddon
         if (state.Fight != null)
         {
             return true;
+        }
+
+        // A test scene decides when its bot attacks; struck, the bot defends itself as ever.
+        if (PvpScene.Of(brain) is { } scene)
+        {
+            return scene.Waits(brain) || state.Active && Defends(state, brain, bot);
         }
 
         return state.Active && (Defends(state, brain, bot) || Attacks(state, brain, bot));
@@ -170,6 +178,8 @@ public sealed class PvpAddon : IBotAddon
 
     public void OnBrainStopped(BotBrain brain)
     {
+        PvpScene.Of(brain)?.End($"{brain.Profile.Name} is gone");
+
         if (PvpRoles.Get(brain) is not { } state)
         {
             return;

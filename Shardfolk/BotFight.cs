@@ -829,7 +829,7 @@ public sealed class BotFight
 
     private void MoveToward(PlayerMobile bot, IPoint3D goal, int range)
     {
-        if (bot.Spell is Spell { IsCasting: true })
+        if (bot.Spell is Spell { IsCasting: true } || BotManager.GetBrain(bot)?.Rooted == true)
         {
             return;
         }

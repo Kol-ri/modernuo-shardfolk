@@ -266,14 +266,10 @@ public static class PvpTargets
             return "has not moved or acted for 10 minutes";
         }
 
-        if (Within(_revived, person, now, RevivedMs) || _dead.Contains(person))
+        // A test scene lifts these two, for its own bot and the player it plays with.
+        if (!PvpScene.LiftsRest(brain, person) && WhyResting(person, now) is { } resting)
         {
-            return "was revived in the last 5 minutes";
-        }
-
-        if (Within(_killedByBot, person, now, PvpConfig.VictimRestMinutes * 60_000L))
-        {
-            return $"was killed by a bot in the last {PvpConfig.VictimRestMinutes} minutes";
+            return resting;
         }
 
         if (other == null && BotStanding.IsFriend(BotAddons.StandingOf(brain, person)))
@@ -299,8 +295,13 @@ public static class PvpTargets
         return PvpFight.AttackersOf(person) >= PvpConfig.MaxAttackersPerTarget ? "enough bots are on them" : null;
     }
 
+    internal static string WhyResting(PlayerMobile person, long now) =>
+        Within(_revived, person, now, RevivedMs) || _dead.Contains(person) ? "was revived in the last 5 minutes" :
+        Within(_killedByBot, person, now, PvpConfig.VictimRestMinutes * 60_000L) ? $"was killed by a bot in the last {PvpConfig.VictimRestMinutes} minutes" :
+        null;
+
     // A bot has no connection, so Mobile.HasTrade never says so: a player it deals with does.
-    private static bool IsServing(BotBrain other)
+    internal static bool IsServing(BotBrain other)
     {
         foreach (var player in BotManager.OnlinePlayers)
         {
@@ -328,7 +329,7 @@ public static class PvpTargets
         return false;
     }
 
-    private static bool IsIdle(PlayerMobile person, long now) =>
+    internal static bool IsIdle(PlayerMobile person, long now) =>
         now - person.LastMoveTime >= IdleMs && !Within(_acted, person, now, IdleMs) && person.Combatant == null;
 
     private static bool Within(Dictionary<uint, long> when, Mobile m, long now, long ms) =>

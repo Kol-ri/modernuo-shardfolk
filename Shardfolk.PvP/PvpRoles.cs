@@ -141,6 +141,21 @@ public static class PvpRoles
 
     internal static void Forget(uint serial) => _states.Remove(serial);
 
+    /// <summary>Back to what was kept with the bot earlier (null or "": nothing).</summary>
+    internal static void Restore(BotProfile profile, string kept)
+    {
+        _states.GetValueOrDefault(profile.Serial)?.Fight?.End("its record was put back");
+        _states.Remove(profile.Serial);
+        profile.SetAddonData(PvpAddon.DataName, kept);
+
+        if (PvpState.Read(profile) is { } state)
+        {
+            _states[profile.Serial] = state;
+        }
+
+        BotManager.SaveProfiles();
+    }
+
     internal static void ClearForTests() => _states.Clear();
 
     /// <summary>An adventurer or mage above novice.</summary>

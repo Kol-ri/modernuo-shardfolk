@@ -101,6 +101,37 @@ all the same.
 | `[BotPvpTest murders <bot> <counts>` | GameMaster, `devCommands` | Sets its murder counts. Fewer takes off only those the add-on gave. |
 | `[BotPvpTest fast\|normal` | GameMaster, `devCommands` | An hour of running lasts a minute for the murder counts, until restart. |
 
+### Test scenes (`devCommands`)
+
+For one GameMaster and one player character, anywhere on a facet that is on. A scene brings a fitting
+bot to the player, so nobody has to look for one or run after it.
+
+| Command | What it does |
+|---|---|
+| `[BotPvpTest scene <name>` | Takes the one player character within 12 tiles of you, brings a bot to about 6 tiles from them, heals and restocks it, and holds it for a countdown of 10 seconds. Then the scene starts. |
+| `[BotPvpTest hurt` | The scene's bot drops to 10% health, so that it runs. |
+| `[BotPvpTest back` | Brings it back beside the player: its fight ended, healed. It starts nothing until the next scene. |
+| `[BotPvpTest done` | Ends the scene and puts everything back. |
+
+| Scene | What happens |
+|---|---|
+| `attack` | A killer attacks the player, by the same checks as `[BotPvpTest attack`. Never one that got a murder count for this player in the last 10 minutes, so a kill counts. |
+| `hunter` | A hunter tries the player and refuses; 10 seconds later the scene flags the player criminal and it tries again. |
+| `red` | A killer gets 6 murder counts, stands at half health and takes no step; it fights back when struck. To kill and loot. |
+| `friend` | A fighter that joins players waits 2 minutes for your party invitation. |
+| `bots` | A killer attacks an ordinary bot before the player's eyes. |
+
+- **Refused:** nothing happens if the player is dead, Young, hidden, idle, trading, in a house or
+  within reach of guards, and you are told which. A scene lifts no protection but the rest times (just
+  revived, killed by a bot lately) between its own bot and that player.
+- **Told:** each thing that happens is one line to you and one in the console log, with `PvP test:`
+  before it. A real player is never named.
+- **Put back:** place, role, murder counts and the criminal flag it gave the player, at `done`, at the next
+  scene, and when the player logs out, PvP is switched off or the shard stops. A companion the player
+  invited stays when `attack` comes next, to help, and goes home before any other scene. A world save in
+  the middle of a scene does no harm: the next start puts its bots back. What a bot lost on its corpse is
+  not given back.
+
 `[BotWatch <bot>` shows its role, its counts, and why it attacks nobody just now. `[BotStats` counts
 roles, fights, kills, deaths and murder counts.
 

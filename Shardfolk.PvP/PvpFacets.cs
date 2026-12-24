@@ -154,6 +154,7 @@ public static class PvpFacets
 
         _on.Remove(map);
         PvpFight.EndAll(map, "PvP by bots was switched off here");
+        PvpScene.OnSwitchedOff(map);
         PvpRoles.OnSwitchedOff(map);
     }
 
