@@ -61,6 +61,7 @@ public static class PvpMurders
         }
 
         var aggressors = victim.Aggressors;
+        var counted = false;
 
         for (var i = 0; i < aggressors.Count; i++)
         {
@@ -70,12 +71,17 @@ public static class PvpMurders
                 BotManager.GetBrain(bot) is { IsControlled: false })
             {
                 info.CanReportMurder = false;
-                Give(state, bot, victim);
+                counted |= Give(state, bot, victim) && bot == victim.LastKiller;
             }
         }
 
         if (victim.LastKiller is PlayerMobile killer && PvpRoles.Get(killer) is { Active: true } by)
         {
+            if (!counted)
+            {
+                PvpScene.Current?.NoCount(killer, victim);
+            }
+
             if (BotManager.IsBot(victim))
             {
                 PvpStats.KillsOfBots++;
@@ -94,18 +100,19 @@ public static class PvpMurders
     }
 
     // Through ModernUO, and noted, so that exactly this can be taken back.
-    private static void Give(PvpState state, PlayerMobile bot, PlayerMobile victim)
+    private static bool Give(PvpState state, PlayerMobile bot, PlayerMobile victim)
     {
         var (kills, shortTerm, pingPongs) = (bot.Kills, bot.ShortTermMurders, bot.PingPongs);
 
         if (!PlayerMurderSystem.ReportMurder(victim, bot))
         {
-            return;
+            return false;
         }
 
         Added(state, bot, kills, shortTerm, pingPongs);
         PvpStats.Murders++;
         BotManager.GetBrain(bot)?.Watch?.Add($"pvp: a murder count, {bot.Kills} now");
+        return true;
     }
 
     private static void Added(PvpState state, PlayerMobile bot, int kills, int shortTerm, int pingPongs)

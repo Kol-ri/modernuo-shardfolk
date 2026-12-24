@@ -1300,14 +1300,18 @@ public sealed class BotsPanel : DynamicGump
             y += 20;
         }
 
-        BuildSwitches(ref b, y, admin);
-
-        Label(ref b, X0, Height - 43, "Changes are saved to modernuo.json and apply at the next restart.");
+        Label(ref b, X0, Height - 43, ModulesNote(BuildSwitches(ref b, y, admin)));
     }
 
-    // Add-ons' own switches (IBotAddon.Switches), two to a row under the modules, as many as fit.
-    private void BuildSwitches(ref DynamicGumpBuilder b, int y, bool admin)
+    internal static string ModulesNote(bool switches) =>
+        switches
+            ? "Saved to modernuo.json. Modules: at the next restart. Switches under them: at once."
+            : "Changes are saved to modernuo.json and apply at the next restart.";
+
+    // Add-ons' own switches (IBotAddon.Switches), two to a row under the modules, as many as fit. False if none is shown.
+    private bool BuildSwitches(ref DynamicGumpBuilder b, int y, bool admin)
     {
+        var top = y;
         const int half = ContentWidth / 2;
         const int bottom = Height - 48;
         var id = 0;
@@ -1349,6 +1353,8 @@ public sealed class BotsPanel : DynamicGump
                 }
             }
         }
+
+        return y > top;
     }
 
     private static void ModuleRow(ref DynamicGumpBuilder b, int y, string name, bool installed, string state, int stateHue, string summary)

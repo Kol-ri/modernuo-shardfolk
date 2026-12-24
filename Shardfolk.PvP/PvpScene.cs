@@ -183,6 +183,19 @@ public sealed class PvpScene
         }
     }
 
+    /// <summary>A killer's kill gave no murder count: staff would look for one.</summary>
+    internal void NoCount(PlayerMobile killer, PlayerMobile victim)
+    {
+        if (victim == _player && PvpRoles.Get(killer) is { Role: PvpRole.Killer })
+        {
+            Note(
+                PlayerMurderSystem.IsRecentlyReported(victim, killer)
+                    ? $"no murder count for {killer.Name}: it had one for the player in the last 10 minutes"
+                    : $"no murder count for {killer.Name}: the player was a criminal or murderer when it attacked, or struck first"
+            );
+        }
+    }
+
     internal static void OnSwitchedOff(Map map)
     {
         if (Current is { } scene && scene._player.Map == map)
@@ -252,6 +265,13 @@ public sealed class PvpScene
         if (actor.Body is not { Alive: true } bot)
         {
             BotReply.Send(staff, 33, $"{actor.Name} is dead.");
+            return;
+        }
+
+        // Hurt now, it would refuse to attack when the countdown ends.
+        if (scene.Waits(actor.Brain))
+        {
+            BotReply.Send(staff, 33, $"The countdown still runs: {actor.Name} would not attack hurt. Hurt it once it fights.");
             return;
         }
 
@@ -802,6 +822,12 @@ public sealed class PvpScene
 
         foreach (var actor in _actors)
         {
+            if (actor.Body == null)
+            {
+                End($"{actor.Name} was deleted");
+                return;
+            }
+
             Follow(actor);
         }
 
@@ -953,6 +979,7 @@ public sealed class PvpScene
         }
 
         var names = new List<string>();
+        var gone = new List<string>();
         var stays = "";
 
         foreach (var actor in _actors)
@@ -964,21 +991,27 @@ public sealed class PvpScene
                 continue;
             }
 
-            names.Add(actor.Name);
-
-            if (actor.Body is { } bot)
+            if (actor.Body is not { } bot)
             {
-                LeaveParty(bot);
-                Settle(actor);
-                LetGo(actor);
-                actor.Brain.StayInWorld(0);
-                Refresh(bot);
+                gone.Add(actor.Name);
+                actor.Brain.Profile.SetAddonData(UndoName, null);
+                BotManager.SaveProfiles();
+                continue;
             }
 
+            names.Add(actor.Name);
+            LeaveParty(bot);
+            Settle(actor);
+            LetGo(actor);
+            actor.Brain.StayInWorld(0);
+            Refresh(bot);
             PutBack(actor.Brain.Profile);
         }
 
-        Note($"scene {_name} is over ({why}){(names.Count > 0 ? $"; back as before: {string.Join(", ", names)}" : "")}{stays}");
+        Note(
+            $"scene {_name} is over ({why}){(names.Count > 0 ? $"; back as before: {string.Join(", ", names)}" : "")}" +
+            $"{(gone.Count > 0 ? $"; deleted, so not put back: {string.Join(", ", gone)}" : "")}{stays}"
+        );
 
         if (Current == this)
         {
