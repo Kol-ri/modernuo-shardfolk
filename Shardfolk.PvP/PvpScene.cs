@@ -767,12 +767,15 @@ public sealed class PvpScene
         return best;
     }
 
-    /// <summary>The weakest: one player has to kill it.</summary>
+    /// <summary>
+    /// The weakest, as one player has to kill it; but first one whose set has a weapon (a mage may wear no more than
+    /// gloves), so that there is something of each kind to loot, then one that has its set already.
+    /// </summary>
     private BotBrain PickRed()
     {
         BotBrain best = null;
         var weakest = double.MaxValue;
-        var bestWhole = false;
+        var bestRank = -1;
 
         foreach (var state in PvpRoles.All)
         {
@@ -782,12 +785,14 @@ public sealed class PvpScene
             }
 
             var strength = PvpTargets.Strength(bot);
+            var armed = PvpGear.Needs(state, bot).Exists(need => need.Best.IsSubclassOf(typeof(BaseWeapon)));
+            var rank = (armed ? 2 : 0) + (whole ? 1 : 0);
 
-            if (whole && !bestWhole || whole == bestWhole && strength < weakest)
+            if (rank > bestRank || rank == bestRank && strength < weakest)
             {
                 best = brain;
                 weakest = strength;
-                bestWhole = whole;
+                bestRank = rank;
             }
         }
 

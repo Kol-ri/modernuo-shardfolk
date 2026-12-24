@@ -186,7 +186,8 @@ internal sealed class PvpSceneGoods
 
         for (var i = corpse.Items.Count - 1; i >= 0; i--)
         {
-            if (i < corpse.Items.Count && corpse.Items[i] is { Movable: true } item)
+            // On its own stacks first; a pack that refuses it takes it all the same, it was in there.
+            if (i < corpse.Items.Count && corpse.Items[i] is { Movable: true } item && !pack.TryDropItem(bot, item, false))
             {
                 pack.DropItem(item);
             }
@@ -459,6 +460,22 @@ internal sealed class PvpSceneGoods
 
         for (var i = 0; i < SupplyTypes.Length; i++)
         {
+            // What a player looted comes back first, whatever is left of what the scene lent: else the player keeps
+            // supplies that came from nowhere.
+            var theirs = _suppliesLost[i] > 0 ? (World.FindMobile((Serial)_lostTo) as PlayerMobile)?.Backpack : null;
+            var back = Math.Min(_suppliesLost[i], theirs?.GetAmount(SupplyTypes[i]) ?? 0);
+
+            if (back > 0 && theirs!.ConsumeTotal(SupplyTypes[i], back))
+            {
+                var item = SupplyTypes[i].CreateInstance<Item>();
+                item.Amount = back;
+
+                if (!pack.TryDropItem(bot, item, false))
+                {
+                    pack.DropItem(item);
+                }
+            }
+
             var have = pack.GetAmount(SupplyTypes[i]);
 
             if (have > _supplies[i])
@@ -467,22 +484,7 @@ internal sealed class PvpSceneGoods
             }
             else if (have < _supplies[i])
             {
-                var lacks = _supplies[i] - have;
-                var theirs = (World.FindMobile((Serial)_lostTo) as PlayerMobile)?.Backpack;
-                var back = Math.Min(Math.Min(lacks, _suppliesLost[i]), theirs?.GetAmount(SupplyTypes[i]) ?? 0);
-
-                if (back > 0 && theirs!.ConsumeTotal(SupplyTypes[i], back))
-                {
-                    var item = SupplyTypes[i].CreateInstance<Item>();
-                    item.Amount = back;
-                    pack.DropItem(item);
-                    lacks -= back;
-                }
-
-                if (lacks > 0)
-                {
-                    missing.Add($"{lacks} {PvpGear.NameOf(SupplyTypes[i])} of {bot.Name}'s, used up or looted");
-                }
+                missing.Add($"{_supplies[i] - have} {PvpGear.NameOf(SupplyTypes[i])} of {bot.Name}'s, used up or looted");
             }
 
             foreach (var item in pack.Items)
@@ -517,7 +519,7 @@ internal sealed class PvpSceneGoods
         }
         else if (pack < want && Banker.Withdraw(bot, want - pack))
         {
-            bot.Backpack?.DropItem(new Gold(want - pack));
+            BotEconomy.GiveGold(bot, want - pack);
         }
     }
 
