@@ -1904,7 +1904,7 @@ public sealed partial class BotBrain
                 CountFailedWalk(bot);
             }
             // A watched bot walks what it would otherwise fast-travel: too slow, not shut out.
-            else if (IsShopkeeper(step.TargetMobile) && !WatchedAtEitherEnd(bot, step))
+            else if (KeepsOpenWhenWatched(step) && !WatchedAtEitherEnd(bot, step))
             {
                 BlockGoal(bot.Map, step.Target, true);
             }
@@ -2340,6 +2340,13 @@ public sealed partial class BotBrain
                 else
                 {
                     BadGoal(step.Target, map);
+
+                    // Blocked for the same reason; the waypoint itself may be fine.
+                    if (step.ToGate)
+                    {
+                        BlockGoal(map, step.Target, true);
+                        LogWalk(bot, "blocked (no way to the dungeon gate)");
+                    }
                 }
 
                 AbortPlan();
@@ -2587,10 +2594,10 @@ public sealed partial class BotBrain
         }
         else if (Core.TickCount - _goalWatchedSince >= BotConfig.WalkTimeoutSeconds * 1000L)
         {
-            // Players by a shop say nothing about the way to it: the shopkeeper is not blocked.
-            if (IsShopkeeper(step.TargetMobile))
+            // Players by a shop or a dungeon's gate say nothing about the way to it: it is not blocked.
+            if (KeepsOpenWhenWatched(step))
             {
-                LogWalk(bot, "dropped (shop watched too long)");
+                LogWalk(bot, step.ToGate ? "dropped (dungeon gate watched too long)" : "dropped (shop watched too long)");
             }
             else
             {
@@ -2854,7 +2861,8 @@ public sealed partial class BotBrain
             return WalkResult.Walking;
         }
 
-        BlockGoal(bot.Map, goal, true);
+        // Shut in where it began: a gate it never set out for may be open to it.
+        BlockGoal(bot.Map, goal, _current?.ToGate != true || GotClearOfStart(goal));
         LogWalk(bot, "blocked");
 
         CountFailedWalk(bot);
@@ -3782,7 +3790,8 @@ public sealed partial class BotBrain
 
     /// <summary>
     /// Blocks <paramref name="goal"/>, and the mobile the current step walks to, if any. A shopkeeper is
-    /// blocked alone, not what stands around it; <paramref name="unreachable"/>: see BlockShopkeeper.
+    /// blocked alone, not what stands around it, and a dungeon's gate with its dungeon;
+    /// <paramref name="unreachable"/>: see BlockShopkeeper.
     /// </summary>
     private void BlockGoal(Map map, Point3D goal, bool unreachable = false)
     {
@@ -3791,6 +3800,12 @@ public sealed partial class BotBrain
         if (_current?.TargetMobile is { } npc && IsShopkeeper(npc))
         {
             BlockShopkeeper(npc, unreachable && !WatchedAtEitherEnd(Body, _current));
+            return;
+        }
+
+        if (_current?.ToGate == true)
+        {
+            BlockGate(map, goal, unreachable && !WatchedAtEitherEnd(Body, _current));
             return;
         }
 

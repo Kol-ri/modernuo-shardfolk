@@ -1304,7 +1304,7 @@ public static class BotJobs
         // Through the entrance to where the spawn is; the cycles below then run (and hunt) there.
         if (site?.HasInside == true && !BotDungeons.IsInside(site, bot.Map, bot.Location))
         {
-            plan.Enqueue(BotStep.WalkTo("walking into the dungeon", bot.Map, site.Gate, 1));
+            plan.Enqueue(BotStep.WalkToGate("walking into the dungeon", site));
             plan.Enqueue(BotStep.Do("entering the dungeon", b => BotDungeons.Enter(b, site)));
 
             // Every bot lands on the teleporter's one destination tile: step off it to a spot of
@@ -1840,6 +1840,16 @@ public static class BotJobs
     )
     {
         var map = bot.Map;
+        var unfit = unsuitable;
+        Predicate<Point3D> blocked = p => brain.IsGoalBlocked(map, p);
+
+        // A dungeon it cannot get into is as good as missing: the next one in range takes its place, however
+        // much farther (waypointSpreadTiles), or the bot would do nothing for as long as the block lasts.
+        if (kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase))
+        {
+            unsuitable = BotDungeons.OrBlocked(brain, map, unsuitable);
+            blocked = null;
+        }
 
         // Waypoints where this bot died lately, or many bots did (BotDanger), count as missing
         // first, so a safer one is chosen; with nothing else left, the dangerous one is used.
@@ -1847,20 +1857,20 @@ public static class BotJobs
         {
             Predicate<Point3D> both = unsuitable == null ? avoid : p => unsuitable(p) || avoid(p);
 
-            if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), both, out point, BotConfig.SpotSpread, maxDistance))
+            if (BotWaypoints.TryFind(kind, map, brain.Home, blocked, both, out point, BotConfig.SpotSpread, maxDistance))
             {
                 allBlocked = false;
                 return true;
             }
         }
 
-        if (BotWaypoints.TryFind(kind, map, brain.Home, p => brain.IsGoalBlocked(map, p), unsuitable, out point, BotConfig.SpotSpread, maxDistance))
+        if (BotWaypoints.TryFind(kind, map, brain.Home, blocked, unsuitable, out point, BotConfig.SpotSpread, maxDistance))
         {
             allBlocked = false;
             return true;
         }
 
-        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, null, unsuitable, out _, false, maxDistance);
+        allBlocked = BotWaypoints.TryFind(kind, map, brain.Home, null, unfit, out _, false, maxDistance);
         return false;
     }
 

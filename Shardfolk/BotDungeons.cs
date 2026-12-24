@@ -239,12 +239,16 @@ public static class BotDungeons
     /// <summary>Takes the bot through the entrance teleporter of <paramref name="site"/>, if it stands by it. True if it is inside.</summary>
     internal static bool Enter(PlayerMobile bot, Rating site)
     {
-        if (!site.HasInside || bot.Map != site.Map || !bot.InRange(site.Gate, 3))
+        if (site.HasInside && bot.Map == site.Map && bot.InRange(site.Gate, 3))
         {
-            return bot.Map == site.InsideMap && bot.InRange(site.Inside, SpawnRange);
+            Teleport(bot, site.Map, site.Gate, site.InsideMap, site.Inside);
+        }
+        else if (bot.Map != site.InsideMap || !bot.InRange(site.Inside, SpawnRange))
+        {
+            return false;
         }
 
-        Teleport(bot, site.Map, site.Gate, site.InsideMap, site.Inside);
+        BotManager.GetBrain(bot)?.GatePassed(site.Map, site.Gate);
         return true;
     }
 
@@ -505,6 +509,10 @@ public static class BotDungeons
         return p => Get(map, p).Threat / power >= limit;
     }
 
+    /// <summary>Matches what <paramref name="unfit"/> (null = nothing) does, and every dungeon this bot recently could not get to or into.</summary>
+    internal static Predicate<Point3D> OrBlocked(BotBrain brain, Map map, Predicate<Point3D> unfit) =>
+        p => unfit?.Invoke(p) == true || brain.IsDungeonBlocked(map, p);
+
     /// <summary>This bot's huntMaxDanger, tuned by add-ons (IBotAddon.Tune). Read once per decision.</summary>
     internal static double HuntLimit(PlayerMobile bot) =>
         BotAddons.Tune(BotManager.GetBrain(bot), BotKnob.HuntMaxDanger, BotConfig.HuntMaxDanger);
@@ -522,7 +530,7 @@ public static class BotDungeons
         foreach (var wp in BotWaypoints.All)
         {
             if (!wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map) ||
-                BotEconomy.Distance(brain.Home, wp.Location) > BotConfig.MaxWorkDistance || brain.IsGoalBlocked(map, wp.Location))
+                BotEconomy.Distance(brain.Home, wp.Location) > BotConfig.MaxWorkDistance || brain.IsDungeonBlocked(map, wp.Location))
             {
                 continue;
             }
@@ -575,7 +583,7 @@ public static class BotDungeons
         foreach (var wp in BotWaypoints.All)
         {
             if (!wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase) || !wp.AppliesTo(map) ||
-                BotEconomy.Distance(brain.Home, wp.Location) > BotConfig.MaxWorkDistance || brain.IsGoalBlocked(map, wp.Location) ||
+                BotEconomy.Distance(brain.Home, wp.Location) > BotConfig.MaxWorkDistance || brain.IsDungeonBlocked(map, wp.Location) ||
                 avoid?.Invoke(wp.Location) == true)
             {
                 continue;
@@ -633,16 +641,15 @@ public static class BotDungeons
     // an unrated one (0: nothing is known of it), else the least dangerous.
     private static double UsualThreat(BotBrain brain, PlayerMobile bot, Map map)
     {
-        Predicate<Point3D> blocked = p => brain.IsGoalBlocked(map, p);
         var hardest = 0.0;
-        var fits = BotWaypoints.Picks("Dungeon", map, brain.Home, blocked, NoFitFor(bot, map));
+        var fits = BotWaypoints.Picks("Dungeon", map, brain.Home, null, OrBlocked(brain, map, NoFitFor(bot, map)));
 
         foreach (var p in fits)
         {
             hardest = Math.Max(hardest, Get(map, p).Threat);
         }
 
-        if (fits.Count > 0 || BotWaypoints.Picks("Dungeon", map, brain.Home, blocked, IsRated(map)).Count > 0)
+        if (fits.Count > 0 || BotWaypoints.Picks("Dungeon", map, brain.Home, null, OrBlocked(brain, map, IsRated(map))).Count > 0)
         {
             return hardest;
         }

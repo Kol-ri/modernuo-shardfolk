@@ -78,6 +78,9 @@ public sealed class BotStep
     // on purpose (a request: BotBrainRequests).
     internal bool OnFoot;
 
+    /// <summary>This walk goes to the gate of a dungeon. One that fails blocks the dungeon (BotBrain.IsDungeonBlocked).</summary>
+    public bool ToGate;
+
     // Runs if the plan is dropped (BotBrain.AbortPlan) before this step is done: the first
     // such step of the dropped plan, current or queued, runs it.
     internal Action<PlayerMobile> OnDropped;
@@ -120,6 +123,14 @@ public sealed class BotStep
             Kind = StepKind.Walk, Description = description, Map = map, Target = target.Location, Range = range,
             TargetMobile = target
         };
+
+    /// <summary>Walk to the gate of <paramref name="site"/>, which has one.</summary>
+    internal static BotStep WalkToGate(string description, BotDungeons.Rating site)
+    {
+        var step = WalkTo(description, site.Map, site.Gate, 1);
+        step.ToGate = true;
+        return step;
+    }
 
     /// <summary>
     /// This walk ends on a spot of its own around its target (BotSpots), when spotSpread is on;

@@ -707,7 +707,7 @@ public static class MindGoals
         }
 
         // It could not get there a moment ago: its usual work until it may try again.
-        if (brain.IsGoalBlocked(bot.Map, s.Dungeon))
+        if (brain.IsDungeonBlocked(bot.Map, s.Dungeon))
         {
             return null;
         }
