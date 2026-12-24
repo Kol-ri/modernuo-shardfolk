@@ -48,7 +48,7 @@ public static class PvpMurders
 
         if (own is { Active: true })
         {
-            own.Corpse = victim.Corpse as Corpse;
+            PvpLoot.NoteCorpse(own, victim.Corpse as Corpse);
 
             if (BotDeeds.PlayerBehind(victim.LastKiller, out _) != null)
             {
@@ -262,30 +262,48 @@ public static class PvpMurders
             return;
         }
 
+        if (corpse.Deleted)
+        {
+            state.Corpse = null;
+            return;
+        }
+
+        if (LooterOf(corpse) is not { } looter)
+        {
+            // What is gone went to another bot, not to a player.
+            PvpLoot.NoteCorpse(state, corpse);
+            return;
+        }
+
+        if (!state.Looted)
+        {
+            state.Looted = true;
+            PvpStats.Looted++;
+            PvpScene.Of(BotManager.GetBrain(bot))?.Looted(bot, looter);
+
+            if (state.Role == PvpRole.Killer)
+            {
+                LieLow(state, bot, "a player looted it");
+            }
+        }
+
+        PvpLoot.CountLost(state, corpse, looter);
+    }
+
+    private static PlayerMobile LooterOf(Corpse corpse)
+    {
         if (corpse.Looters != null)
         {
             foreach (var m in corpse.Looters)
             {
-                if (m is PlayerMobile { AccessLevel: AccessLevel.Player } && !BotManager.IsBot(m))
+                if (m is PlayerMobile { AccessLevel: AccessLevel.Player } player && !BotManager.IsBot(m))
                 {
-                    state.Corpse = null;
-                    PvpStats.Looted++;
-                    PvpScene.Of(BotManager.GetBrain(bot))?.Looted(bot, m);
-
-                    if (state.Role == PvpRole.Killer)
-                    {
-                        LieLow(state, bot, "a player looted it");
-                    }
-
-                    return;
+                    return player;
                 }
             }
         }
 
-        if (corpse.Deleted)
-        {
-            state.Corpse = null;
-        }
+        return null;
     }
 
     /// <summary>
@@ -315,6 +333,11 @@ public static class PvpMurders
                 }
 
                 cleared++;
+            }
+
+            if (PvpState.Read(profile) is { Bought.Count: > 0 } killer)
+            {
+                PvpGear.Release(killer);
             }
 
             profile.SetAddonData(PvpAddon.DataName, null);

@@ -177,12 +177,15 @@ public static class BotDeathRobe
         BotOutfits.AfterResurrect(bot, profile);
     }
 
-    /// <summary>Gives a revived bot enough bandages to have reviveBandages; returns how many were given.</summary>
+    /// <summary>
+    /// Gives a revived bot enough bandages to have reviveBandages; returns how many were given. None for one that
+    /// buys its own (<see cref="BotAddons.BuysOwnKit(PlayerMobile)"/>).
+    /// </summary>
     internal static int TopUpBandages(PlayerMobile bot)
     {
         var wanted = BotConfig.ReviveBandages;
 
-        if (wanted <= 0 || bot.Backpack is not { } pack)
+        if (wanted <= 0 || bot.Backpack is not { } pack || BotAddons.BuysOwnKit(bot))
         {
             return 0;
         }

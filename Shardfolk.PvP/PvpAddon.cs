@@ -9,12 +9,16 @@
 //    PvpRoles      who                            PvpReactions  human delays, traits
 //    PvpTargets    whom, and why not              PvpGuards     guard lines, where to flee
 //    PvpMurders    counts, and lying low          PvpStats, PvpCommands  for staff
+//    PvpGear       a killer's own armour          PvpShopping   where it buys it
+//    PvpLoot       what it carries and takes      PvpScene, PvpSceneGoods  test scenes
 //
 //  It needs no change to ModernUO and makes no LLM request.
 // =====================================================================================
 
+using System;
 using System.Collections.Generic;
 using ModernUO.CodeGeneratedEvents;
+using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
 
@@ -47,6 +51,7 @@ public sealed class PvpAddon : IBotAddon
         BotAddons.Register(Instance);
         PvpCommands.Register();
         EventSink.AggressiveAction += OnAggressiveAction;
+        BotEvents.CorpseReached += OnCorpseReached;
     }
 
     public static void Initialize()
@@ -97,6 +102,11 @@ public sealed class PvpAddon : IBotAddon
                     map.Name, PvpRoles.Count(map, PvpRole.Killer), PvpRoles.Count(map, PvpRole.Hunter)
                 );
             }
+        }
+
+        if (PvpFacets.AnyOn)
+        {
+            logger.Information("Shardfolk.PvP: {Gear}", PvpGear.Overview());
         }
     }
 
@@ -202,6 +212,45 @@ public sealed class PvpAddon : IBotAddon
 
     // A few killers would otherwise empty a dungeon of every bot.
     public bool DeathMarksPlace(BotBrain brain, Mobile killer) => PvpRoles.Get(killer) is not { Active: true };
+
+    // ---- What a killer owns (PvpGear, PvpShopping, PvpLoot) --------------------------------
+
+    public bool BuysOwnKit(BotProfile profile) => PvpGear.Applies(PvpRoles.Get(profile));
+
+    public int? CarriedGold(BotBrain brain, PlayerMobile bot) => PvpGear.Applies(PvpRoles.Get(brain)) ? PvpLoot.Carried(bot) : null;
+
+    public int SavingFor(BotBrain brain) =>
+        PvpRoles.Get(brain) is { } state && PvpGear.Applies(state) && brain.Body is { } bot ? PvpGear.SavingFor(state, bot) : 0;
+
+    public bool HoldsItem(BotBrain brain, Item item) =>
+        PvpRoles.Get(brain) is { } state && PvpGear.Applies(state) && PvpGear.IsOwn(state, item);
+
+    public bool PlanGoal(BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    {
+        if (PvpRoles.Get(brain) is not { } state || !PvpGear.Applies(state))
+        {
+            return false;
+        }
+
+        if (PvpScene.Of(brain) is { } scene)
+        {
+            return scene.PlansTrip(state, brain, bot, plan);
+        }
+
+        return PvpShopping.Plan(state, brain, bot, plan) || PvpLoot.PlanBank(state, brain, bot, plan);
+    }
+
+    public int ShopDemand(Map map, Point3D shop, Type type) => PvpGear.Demand(map, shop, type);
+
+    // Before it takes its things back: what is missing by now a player has.
+    private static void OnCorpseReached(BotBrain brain, Corpse corpse)
+    {
+        if (PvpRoles.Get(brain) is { } state && state.Corpse == corpse && brain.Body is { } bot)
+        {
+            PvpMurders.CheckLooted(state, bot);
+            state.Corpse = null;
+        }
+    }
 
     public BotSwitchGroup Switches()
     {

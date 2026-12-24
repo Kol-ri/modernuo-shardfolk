@@ -40,6 +40,9 @@ public sealed class PvpState
 
     public bool LyingLow;
 
+    /// <summary>The armour, shields and weapons it paid for (item serials), while it is a killer (PvpGear).</summary>
+    public readonly HashSet<uint> Bought = new();
+
     // ---- Not saved ----------------------------------------------------------------
 
     public readonly BotProfile Profile;
@@ -59,6 +62,26 @@ public sealed class PvpState
     /// <summary>Its last corpse, until it is known whether a player looted it.</summary>
     public Corpse Corpse;
 
+    /// <summary>A player took something from it. What lay on it at the last look: gold, and gear it had bought.</summary>
+    public bool Looted;
+    public int CorpseGold;
+    public List<Item> CorpseGear;
+
+    /// <summary>When it looks for a missing piece again, the failures in a row, and why it bought none, for [BotWatch.</summary>
+    public long NextGearAt = Core.TickCount;
+    public int GearFails;
+    public string GearWhy;
+
+    /// <summary>Places in its set where it takes a lesser piece now: how many steps down.</summary>
+    public Dictionary<Layer, int> SettleFor;
+
+    public long NextBankAt = Core.TickCount;
+
+    /// <summary>The price of a whole new set, and when that was worked out.</summary>
+    public bool SavingKnown;
+    public long SavingAt;
+    public int Saving;
+
     public bool Dived;
     public long DivedAt;
 
@@ -72,7 +95,7 @@ public sealed class PvpState
     /// <summary>It has a role, and its facet is on.</summary>
     public bool Active => Role != PvpRole.None && PvpFacets.IsHomeOn(Profile);
 
-    private bool IsBlank => Role == PvpRole.None && !Forced && Given <= 0 && GivenShort <= 0 && GivenPingPongs <= 0;
+    private bool IsBlank => Role == PvpRole.None && !Forced && Given <= 0 && GivenShort <= 0 && GivenPingPongs <= 0 && Bought.Count == 0;
 
     /// <summary>Keeps it with the bot; the next world save writes it.</summary>
     public void Keep()
@@ -84,7 +107,7 @@ public sealed class PvpState
     internal string Write() =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"{Role};{(Forced ? 1 : 0)};{Given};{GivenShort};{GivenPingPongs};{Worn:F5};{(LyingLow ? 1 : 0)}"
+            $"{Role};{(Forced ? 1 : 0)};{Given};{GivenShort};{GivenPingPongs};{Worn:F5};{(LyingLow ? 1 : 0)}{(Bought.Count > 0 ? ";" : "")}{string.Join(',', Bought)}"
         );
 
     /// <summary>What was kept with the bot, or null if there is nothing (or nothing readable).</summary>
@@ -101,7 +124,7 @@ public sealed class PvpState
             return null;
         }
 
-        return new PvpState(profile)
+        var state = new PvpState(profile)
         {
             Role = role,
             Forced = parts[1] == "1",
@@ -111,6 +134,16 @@ public sealed class PvpState
             Worn = double.IsFinite(worn) ? Math.Clamp(worn, 0, 1) : 0,
             LyingLow = parts[6] == "1"
         };
+
+        foreach (var part in parts.Length > 7 ? parts[7].Split(',') : [])
+        {
+            if (uint.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var serial))
+            {
+                state.Bought.Add(serial);
+            }
+        }
+
+        return state;
     }
 }
 
@@ -122,6 +155,8 @@ public static class PvpRoles
     public static Dictionary<uint, PvpState>.ValueCollection All => _states.Values;
 
     public static PvpState Get(BotBrain brain) => brain == null ? null : _states.GetValueOrDefault(brain.Profile.Serial);
+
+    public static PvpState Get(BotProfile profile) => profile == null ? null : _states.GetValueOrDefault(profile.Serial);
 
     public static PvpState Get(Mobile bot) => bot == null ? null : _states.GetValueOrDefault(bot.Serial.Value);
 
@@ -135,6 +170,12 @@ public static class PvpRoles
             if (PvpState.Read(profile) is { } state)
             {
                 _states[profile.Serial] = state;
+
+                // Its facet was taken out of the settings while the shard was down.
+                if (state.Bought.Count > 0 && !PvpGear.Applies(state))
+                {
+                    PvpGear.Release(state);
+                }
             }
         }
     }
@@ -308,9 +349,17 @@ public static class PvpRoles
             state.LyingLow = false;
         }
 
+        var wasKiller = state.Role == PvpRole.Killer;
         state.Role = role;
         state.Forced = forced;
         state.Keep();
+
+        // After the change: from now on the core treats its gear as it does any other bot's.
+        if (wasKiller && role != PvpRole.Killer)
+        {
+            PvpGear.Release(state);
+        }
+
         return state;
     }
 
@@ -335,7 +384,17 @@ public static class PvpRoles
     {
         foreach (var state in _states.Values)
         {
-            if (map.Name.InsensitiveEquals(state.Profile.HomeMap) && World.FindMobile((Serial)state.Profile.Serial) is { } body)
+            if (!map.Name.InsensitiveEquals(state.Profile.HomeMap))
+            {
+                continue;
+            }
+
+            if (state.Role == PvpRole.Killer)
+            {
+                PvpGear.Release(state);
+            }
+
+            if (World.FindMobile((Serial)state.Profile.Serial) is { } body)
             {
                 BotManager.GetBrain(body)?.StayInWorld(0);
             }

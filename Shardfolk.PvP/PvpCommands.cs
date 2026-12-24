@@ -80,6 +80,11 @@ public static class PvpCommands
             );
         }
 
+        if (PvpFacets.AnyOn)
+        {
+            lines.Add(PvpGear.Overview());
+        }
+
         if (!ServerFeatureFlags.PvPCombat)
         {
             lines.Add("The server's pvp_combat flag is off: bots attack nobody.");
@@ -117,7 +122,7 @@ public static class PvpCommands
         $"Usage: [BotPvpTest scene <{PvpScene.Names}> | hurt | back | done | killer|hunter|none|attack <bot name> | murders <bot name> <counts> | fast | normal";
 
     [Usage("BotPvpTest scene <name> | hurt | back | done | killer|hunter|none|attack <bot name> | murders <bot name> <counts> | fast | normal")]
-    [Description("Testing PvP by bots. scene: brings a fitting bot to the one player character near you and, after a countdown, plays attack, hunter, red, friend or bots; hurt, back and done go with it. killer, hunter, none: gives a bot that role, for good. murders: that many murder counts. fast: an hour lasts a minute for the counts, until restart. attack: click a target and the bot goes for it; every safety rule still counts, and it says which one stops it. Only with devCommands.")]
+    [Description("Testing PvP by bots. scene: brings a fitting bot to the one player character near you and, after a countdown, plays attack, hunter, red, loot, shop, friend or bots; hurt, back and done go with it. killer, hunter, none: gives a bot that role, for good. murders: that many murder counts. fast: an hour lasts a minute for the counts, until restart. attack: click a target and the bot goes for it; every safety rule still counts, and it says which one stops it. Only with devCommands.")]
     private static void BotPvpTest_OnCommand(CommandEventArgs e)
     {
         var from = e.Mobile;

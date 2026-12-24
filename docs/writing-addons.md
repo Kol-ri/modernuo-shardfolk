@@ -138,6 +138,10 @@ walks that list at each call site.
 | `RunsFrom(brain, foe)` | Each think of a fleeing bot. | True: `foe` runs after it at a player's pace, so it steps every 200 ms instead of once a think. | `false` | any true wins |
 | `DeathMarksPlace(brain, killer)` | A bot died near a waypoint. | False: this death does not count towards marking the place dangerous for every bot. | `true` | any false wins |
 | `Switches()` | Drawing the `[Bots` panel's Modules page. | The add-on's own switches that work at once (`BotSwitchGroup` of `BotSwitch`: label, state, on, the command its button runs, which checks the access itself), or null. | `null` | all shown, while there is room |
+| `BuysOwnKit(profile)` | Through `BotAddons.BuysOwnKit`, for every bot that is dressed, revived or buys: keep it cheap. | True: the bot buys its armour, shield, weapon and bandages itself. The core gives it none free on any path, buys it no outfit upgrades and leaves what it wears alone; clothes and a mage's spellbook are still given (PvP's killers). | `false` | any true wins |
+| `CarriedGold(brain, bot)` | The bot deals with its gold at a bank. | The gold it keeps in its pack in place of the usual amount, or null. It then banks and draws gold only beside a banker, and pays NPC shops from pack and bank. | `null` | first non-null wins |
+| `ShopDemand(map, shop, type)` | Through `BotAddons.ShopDemand`, when a bot's shop is stocked. | How many of `type` bots that live near this place lack and would buy there. | `0` | the sum |
+| `ShopPrice(brain, type)` | A crafter picks what to make, for each item it could. | What its own shop would ask for one `type` that bots nearby lack, or 0 without a shop or with enough of them (Market). The crafter makes the best paid of these first, if it earns by it. | `0` | first above 0 wins |
 | `Order` | When the add-on registers. | Its place among the add-ons. One that reads ordinary speech goes after those with commands of their own (Mind: 100). | `0` | lowest first |
 
 Because `Describe`, `Greeting` and `CannedLine` take the first answer, return null whenever the
@@ -192,6 +196,7 @@ bot's think.
 | `PartyChanged` | `(BotBrain brain, Mobile player, bool joined)` | an add-on, with `BotEvents.RaisePartyChanged` | A bot joined (`true`) or left (`false`) a player's party. Parties raises it. |
 | `FightEnded` | `(BotBrain brain, Mobile foe, BotFightOutcome outcome, bool killed)` | core, and add-ons with `BotEvents.RaiseFightEnded` | A fight is over. The core raises `Defended`, `Hunted` or `Fled`; Parties raises `Controlled` for its companions. |
 | `Died` | `(BotBrain brain, Mobile killer, string place)` | core | A bot died. `killer` may be null; `place` is text such as "at Britain Mine". Not raised for a controlled bot. |
+| `CorpseReached` | `(BotBrain brain, Corpse corpse)` | core | A bot stands at its own corpse and is about to take its belongings back: what is missing now, somebody took. |
 | `PlayerDeed` | `(BotBrain brain, PlayerMobile player, BotPlayerDeed deed)` | core, and add-ons with `BotEvents.RaisePlayerDeed` | A real player did something to or for the bot. `deed.Kind`: `Attacked` (struck first, once per fight), `Killed` (after an attack; both by the player's pet too: `ByPet`), `Healed`, `Resurrected` (these two need the ModernUO patches), `Traded` (`What` in words) or `GaveGold` (`Gold`). Market raises the last two. An add-on that handles its bots' deaths itself calls `BotDeeds.NoteDeath`, as Parties does. |
 
 Only those three `Raise` methods are public; the core raises the other events. Social

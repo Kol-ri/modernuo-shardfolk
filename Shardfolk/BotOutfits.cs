@@ -416,6 +416,53 @@ public static class BotOutfits
     /// <summary>Any free outfit item, worn or put away: never sold, banked, crafted with or counted as goods.</summary>
     public static bool IsOutfitItem(Item item) => IsOutfit(item) || IsStowedOutfit(item);
 
+    /// <summary>Armour, a shield or a weapon: what a bot that buys its own kit (<see cref="BotAddons.BuysOwnKit(BotProfile)"/>) never gets free.</summary>
+    public static bool IsGear(Item item) => item is BaseArmor or BaseWeapon and not Fists;
+
+    // The class behind an outfit's type name; false for clothes, tools and spellbooks.
+    private static bool IsGearType(string type) =>
+        Rules != null && Types.TryGetValue(type, out var t) && (t.IsSubclassOf(typeof(BaseArmor)) || t.IsSubclassOf(typeof(BaseWeapon)));
+
+    /// <summary>The class of an outfit piece, or null.</summary>
+    public static Type TypeOf(string piece) => Rules == null ? null : Types.GetValueOrDefault(piece);
+
+    /// <summary>
+    /// What <paramref name="body"/> would wear at <paramref name="level"/> (-1: what its skills give), as a fighter or a mage
+    /// whatever its job; only armour, shield and weapon. For an add-on whose bots buy these themselves.
+    /// </summary>
+    public static List<OutfitPiece> GearFor(PlayerMobile body, BotProfile p, int level)
+    {
+        var req = RequestFor(body, p, level);
+        req.Role = req.Role == OutfitRole.Mage ? OutfitRole.Mage : OutfitRole.Fighter;
+        req.Clothes = false;
+        req.Tools = false;
+
+        var pieces = BotOutfitBuilder.Build(req, Rules).Pieces;
+        pieces.RemoveAll(piece => !IsGearType(piece.Type));
+        pieces.Sort((a, b) => Priority(a.Layer).CompareTo(Priority(b.Layer)));
+        return pieces;
+    }
+
+    /// <summary>
+    /// What a bot that bought its own armour and weapon wears becomes its outfit, like any other bot's: blessed and
+    /// fixed. Call when it stops buying its own kit. Returns how many pieces.
+    /// </summary>
+    public static int Adopt(PlayerMobile bot)
+    {
+        var adopted = 0;
+
+        foreach (var item in bot.Items)
+        {
+            if (IsGear(item) && item.Movable && item.LootType == LootType.Regular)
+            {
+                MakeOutfit(item, item.Layer, 0);
+                adopted++;
+            }
+        }
+
+        return adopted;
+    }
+
     internal static OutfitRequest RequestFor(PlayerMobile body, BotProfile p, int forceLevel = -1) =>
         new()
         {
@@ -509,6 +556,7 @@ public static class BotOutfits
     internal static void ClearOldClothes(PlayerMobile body)
     {
         var pack = body.Backpack;
+        var ownKit = BotAddons.BuysOwnKit(body);
 
         for (var i = body.Items.Count - 1; i >= 0; i--)
         {
@@ -519,7 +567,7 @@ public static class BotOutfits
 
             var item = body.Items[i];
 
-            if (!item.Movable || item.Layer is Layer.Backpack or Layer.Bank or Layer.Hair or Layer.FacialHair or Layer.Mount)
+            if (!item.Movable || ownKit && IsGear(item) || item.Layer is Layer.Backpack or Layer.Bank or Layer.Hair or Layer.FacialHair or Layer.Mount)
             {
                 continue;
             }
@@ -537,14 +585,19 @@ public static class BotOutfits
         }
     }
 
-    /// <summary>Puts an outfit on a body. Returns how many pieces were given.</summary>
+    /// <summary>
+    /// Puts an outfit on a body. Returns how many pieces were given. Everything free goes through here: a bot that buys
+    /// its own kit gets clothes and a spellbook only, and keeps the free gear it still wears until it has bought its own.
+    /// </summary>
     internal static int Apply(PlayerMobile body, OutfitResult result, DressMode mode)
     {
+        var ownKit = BotAddons.BuysOwnKit(body);
+
         if (mode == DressMode.Full)
         {
             for (var i = body.Items.Count - 1; i >= 0; i--)
             {
-                if (i < body.Items.Count && body.Items[i] is var item && IsOutfit(item) &&
+                if (i < body.Items.Count && body.Items[i] is var item && IsOutfit(item) && !(ownKit && IsGear(item)) &&
                     !result.Pieces.Exists(p => p.Layer == item.Layer))
                 {
                     item.Delete();
@@ -568,6 +621,11 @@ public static class BotOutfits
 
         foreach (var piece in result.Pieces)
         {
+            if (ownKit && IsGearType(piece.Type))
+            {
+                continue;
+            }
+
             var worn = body.FindItemOnLayer(piece.Layer);
 
             if (worn != null)
@@ -700,6 +758,14 @@ public static class BotOutfits
 
         var req = RequestFor(bot, p);
         var level = BotOutfitBuilder.LevelFor(req);
+
+        // It buys what its level asks for by itself, and what is bought here would not drop.
+        if (BotAddons.BuysOwnKit(p))
+        {
+            p.OutfitWanted.Clear();
+            p.OutfitTier = Math.Max(p.OutfitTier, level);
+            return;
+        }
         var levelUp = level > p.OutfitTier;
         var switched = !levelUp && WeaponSkillChanged(bot, p, req, out _);
 
@@ -863,6 +929,11 @@ public static class BotOutfits
 
         var next = TakeStowed(pack, tool);
         var made = next == null;
+
+        if (made && IsGearType(tool) && BotAddons.BuysOwnKit(p))
+        {
+            return;
+        }
 
         if (made)
         {
@@ -1294,7 +1365,16 @@ public static class BotOutfits
     /// if the new one cannot go on, the old one goes back and the new one stays in the pack as
     /// ordinary goods. Returns true if the new piece is worn.
     /// </summary>
-    internal static bool WearBought(PlayerMobile bot, BotProfile p, Item item, string typeName)
+    internal static bool WearBought(PlayerMobile bot, BotProfile p, Item item, string typeName) => Wear(bot, p, item, typeName, false, null);
+
+    /// <summary>
+    /// The same for a bot that buys its own kit: the piece stays an ordinary item, which drops when it dies. A free piece
+    /// it replaces goes to <paramref name="takenOff"/>, or is deleted without one; an ordinary piece goes into the pack.
+    /// </summary>
+    public static bool WearOwn(PlayerMobile bot, BotProfile p, Item item, Action<Item> takenOff = null) =>
+        Wear(bot, p, item, item.GetType().Name, true, takenOff);
+
+    private static bool Wear(PlayerMobile bot, BotProfile p, Item item, string typeName, bool own, Action<Item> takenOff)
     {
         if (!Rules.TryGet(typeName, out var rule) ||
             !BotOutfitBuilder.Fits(rule, new OutfitRequest { Str = bot.Str, Female = bot.Female }))
@@ -1326,7 +1406,9 @@ public static class BotOutfits
         // one-handed weapon.
         var other = item is BaseWeapon ? bot.FindItemOnLayer(item.Layer == Layer.OneHanded ? Layer.TwoHanded : Layer.OneHanded) : null;
 
-        if (other is not BaseWeapon || !IsOutfit(other))
+        var otherWasOutfit = IsOutfit(other);
+
+        if (other is not BaseWeapon || !otherWasOutfit && !own)
         {
             other = null;
         }
@@ -1336,23 +1418,42 @@ public static class BotOutfits
             bot.Backpack.DropItem(old);
         }
 
-        other?.Internalize();
+        if (otherWasOutfit)
+        {
+            other?.Internalize();
+        }
+        else if (other != null)
+        {
+            bot.Backpack.DropItem(other);
+        }
 
-        MakeOutfit(item, rule.Layer, hue);
+        if (!own)
+        {
+            MakeOutfit(item, rule.Layer, hue);
+        }
 
         if (bot.EquipItem(item))
         {
+            takenOff ??= free => free.Delete();
+
             if (oldWasOutfit)
             {
-                old.Delete();
+                takenOff(old);
             }
 
-            other?.Delete();
+            if (otherWasOutfit && other != null)
+            {
+                takenOff(other);
+            }
+
             return true;
         }
 
-        item.LootType = LootType.Regular;
-        item.Movable = true;
+        if (!own)
+        {
+            item.LootType = LootType.Regular;
+            item.Movable = true;
+        }
 
         if (old != null)
         {

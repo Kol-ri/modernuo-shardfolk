@@ -23,8 +23,38 @@ public static class PvpStats
     public static int Murders;
     public static int Looted;
 
-    internal static void Clear() =>
+    // Gold and bought gear players took off bodies, and gold killers took off bodies.
+    public static long GoldLost;
+    public static int GearLost;
+    public static long GoldFromPlayers;
+    public static long GoldFromBots;
+
+    // What killers paid for gear.
+    public static int PiecesFromBots;
+    public static long GoldAtBots;
+    public static int PiecesFromNpcs;
+    public static long GoldAtNpcs;
+
+    internal static void Bought(bool atBot, int price)
+    {
+        if (atBot)
+        {
+            PiecesFromBots++;
+            GoldAtBots += price;
+        }
+        else
+        {
+            PiecesFromNpcs++;
+            GoldAtNpcs += price;
+        }
+    }
+
+    internal static void Clear()
+    {
         Searches = Fights = GaveUp = Dives = KillsOfPlayers = KillsOfBots = DeathsByPlayers = DeathsByBots = Murders = Looted = 0;
+        GearLost = PiecesFromBots = PiecesFromNpcs = 0;
+        GoldLost = GoldFromPlayers = GoldFromBots = GoldAtBots = GoldAtNpcs = 0;
+    }
 
     /// <summary>For [BotStats; nothing while no facet is on.</summary>
     internal static void AddLines(List<string> lines)
@@ -53,6 +83,9 @@ public static class PvpStats
         lines.Add($"PvP fights: {Fights} since start-up, {GaveUp} given up when losing, {Searches} looks for a target, {Dives} past the guard line");
         lines.Add($"PvP kills: {KillsOfPlayers} players, {KillsOfBots} bots; murder counts given: {Murders}");
         lines.Add($"PvP deaths: {DeathsByPlayers} by players, {DeathsByBots} by bots; {Looted} looted by a player");
+        lines.Add($"PvP loot: {GoldLost} gold and {GearLost} pieces of gear lost to players; {GoldFromPlayers} gold taken from players, {GoldFromBots} from bots");
+        lines.Add($"PvP gear bought: {PiecesFromBots} pieces for {GoldAtBots} gold at bots' shops, {PiecesFromNpcs} for {GoldAtNpcs} gold at NPCs");
+        lines.Add(PvpGear.Overview());
     }
 
     /// <summary>For [BotWatch.</summary>
@@ -84,6 +117,17 @@ public static class PvpStats
         else
         {
             lines.Add($"PvP: attacks nobody now: {PvpTargets.WhyNotSelf(state, brain, bot) ?? state.Why ?? "it has not looked yet"}");
+        }
+
+        if (state.Role == PvpRole.Killer)
+        {
+            var missing = PvpGear.Missing(state, bot);
+            var needs = PvpGear.Needs(state, bot).Count;
+            var why = missing.Count == 0 ? "" : $"; lacks {PvpGear.NamesOf(missing)}{(state.GearWhy == null ? "" : $": {state.GearWhy}")}";
+            lines.Add(
+                $"PvP: {needs - missing.Count} of the {needs} pieces of its set are its own{why}; " +
+                $"it carries {BotEconomy.PackGold(bot)} of its {PvpGear.Gold(bot)} gold (its share: {PvpLoot.Carried(bot)})"
+            );
         }
 
         if (brain.MustStay)

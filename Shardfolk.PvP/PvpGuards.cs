@@ -34,6 +34,11 @@ public static class PvpGuards
     /// <summary>In a guarded region, or within <see cref="LineTiles"/> of one.</summary>
     public static bool NearLine(Map map, Point3D p) => BotPlaces.NearGuarded(map, p, LineTiles);
 
+    /// <summary>False for a murderer, or a criminal, where the guards would strike it down.</summary>
+    internal static bool MayGo(Mobile bot, Map map, Point3D p) =>
+        !IsGuarded(map, p) || !bot.Criminal &&
+        (!bot.Murderer || Region.Find(p, map).GetRegion<GuardedRegion>() is not { AllowReds: false });
+
     /// <summary>True if every guarded region of the facet lets murderers in.</summary>
     public static bool RedsAllowed(Map map)
     {

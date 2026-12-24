@@ -199,6 +199,7 @@ public static class BotCorpse
             return false;
         }
 
+        BotEvents.RaiseCorpseReached(brain, corpse);
         var before = corpse.Items.Count;
         var banked = 0;
 
@@ -229,7 +230,9 @@ public static class BotCorpse
                 continue;
             }
 
-            if (!pack.TryDropItem(bot, item, false) && bot.BankBox?.TryDropItem(bot, item, false) == true)
+            // Gear it buys itself never goes to the bank: what does not fit stays on the corpse.
+            if (!pack.TryDropItem(bot, item, false) && !(BotOutfits.IsGear(item) && BotAddons.BuysOwnKit(bot)) &&
+                bot.BankBox?.TryDropItem(bot, item, false) == true)
             {
                 banked++;
                 BotStats.Add(BotStat.ItemsBankedFromAfar);

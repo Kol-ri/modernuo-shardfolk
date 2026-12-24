@@ -261,6 +261,28 @@ public interface IBotAddon
     /// </summary>
     bool DeathMarksPlace(BotBrain brain, Mobile killer) => true;
 
+    /// <summary>
+    /// Game loop: true if this bot buys its armour, shield, weapon and bandages itself: the core then gives it none
+    /// free on any path, buys it no outfit upgrades and leaves what it wears alone. Clothes and a mage's spellbook
+    /// are still given. Asked for every bot that is dressed or revived: keep it cheap.
+    /// </summary>
+    bool BuysOwnKit(BotProfile profile) => false;
+
+    /// <summary>
+    /// Game loop, when the bot deals with its gold at a bank: the gold it keeps in its pack, in place of the usual
+    /// amount, or null. With an answer it banks and draws gold only beside a banker, and pays NPC shops from pack and bank.
+    /// </summary>
+    int? CarriedGold(BotBrain brain, PlayerMobile bot) => null;
+
+    /// <summary>Game loop: how many of <paramref name="type"/> bots that live near this shop lack and would buy there, or 0.</summary>
+    int ShopDemand(Map map, Point3D shop, Type type) => 0;
+
+    /// <summary>
+    /// Game loop, when a crafter picks what to make: what its own shop would ask for one <paramref name="type"/> that
+    /// bots nearby lack (<see cref="ShopDemand"/>), or 0 if it has no shop or that has enough of them.
+    /// </summary>
+    int ShopPrice(BotBrain brain, Type type) => 0;
+
     /// <summary>Game loop, drawing the [Bots panel's Modules page: switches of the add-on's own that work at once, or null.</summary>
     BotSwitchGroup Switches() => null;
 
@@ -366,6 +388,80 @@ public static class BotAddons
         }
 
         return true;
+    }
+
+    /// <summary>True if the bot buys its own armour, weapon and bandages (<see cref="IBotAddon.BuysOwnKit"/>).</summary>
+    public static bool BuysOwnKit(BotProfile profile)
+    {
+        if (profile == null)
+        {
+            return false;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.BuysOwnKit(profile))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The same for a body.</summary>
+    public static bool BuysOwnKit(PlayerMobile bot) =>
+        _addons.Count > 0 && bot != null && BuysOwnKit(BotManager.ProfileOf(bot.Serial.Value));
+
+    /// <summary>The gold the first add-on has the bot carry (<see cref="IBotAddon.CarriedGold"/>), or null.</summary>
+    internal static int? CarriedGold(PlayerMobile bot)
+    {
+        if (_addons.Count == 0 || BotManager.GetBrain(bot) is not { } brain)
+        {
+            return null;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.CarriedGold(brain, bot) is { } gold)
+            {
+                return Math.Max(0, gold);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>What bots near a shop lack of this type, over all add-ons (<see cref="IBotAddon.ShopDemand"/>).</summary>
+    public static int ShopDemand(Map map, Point3D shop, Type type)
+    {
+        var demand = 0;
+
+        foreach (var addon in _addons)
+        {
+            demand += addon.ShopDemand(map, shop, type);
+        }
+
+        return demand;
+    }
+
+    /// <summary>What the crafter's own shop would ask for one of these now (<see cref="IBotAddon.ShopPrice"/>), or 0.</summary>
+    internal static int ShopPrice(BotBrain brain, Type type)
+    {
+        if (brain == null)
+        {
+            return 0;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.ShopPrice(brain, type) is var price and > 0)
+            {
+                return price;
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>

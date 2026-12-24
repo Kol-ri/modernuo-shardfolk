@@ -8,6 +8,7 @@
 //
 //    Notice  it has picked a target, or was struck: nothing yet, for a reaction's time
 //    Fight   weapon, spells, bandages and the chase, all by the game's own rules
+//    Loot    a killer at the body of whom it killed (PvpLoot); whoever strikes it stops it
 //    Retreat away from the foe: it is losing, the foe is where it cannot go, or the deed is done
 //            and it does not stay to be found
 //
@@ -31,6 +32,7 @@ public enum PvpMood
 {
     Notice,
     Fight,
+    Loot,
     Retreat
 }
 
@@ -113,6 +115,11 @@ public sealed class PvpFight
     private bool _atLine;
     private bool _wonIt;
 
+    private PvpLooting _looting;
+    private long _reachBy;
+    private bool _atBody;
+    private bool _disturbed;
+
     private PathFollower _path;
     private IPoint3D _pathGoal;
     private IPoint3D _runTo;
@@ -175,7 +182,7 @@ public sealed class PvpFight
 
         foreach (var fight in _all)
         {
-            if (fight.Foe == target && !fight.Defending && fight.Mood != PvpMood.Retreat)
+            if (fight.Foe == target && !fight.Defending && fight.Mood is PvpMood.Notice or PvpMood.Fight)
             {
                 n++;
             }
@@ -251,6 +258,12 @@ public sealed class PvpFight
         }
 
         _lastHits = bot.Hits;
+
+        if (Mood == PvpMood.Loot)
+        {
+            Loot(bot, now);
+            return;
+        }
 
         if (Foe is not { Deleted: false } || !Foe.Alive)
         {
@@ -741,7 +754,27 @@ public sealed class PvpFight
         _wonIt = Foe?.LastKiller == bot;
         _brain.Watch?.Add(_wonIt ? $"pvp: killed {BotCombat.Describe(Foe)}" : "pvp: the foe is dead or gone");
 
-        // It does not stay by the body.
+        if (_wonIt && BotFight.CurrentAttacker(bot) == null && PvpLoot.Begin(_state, bot, Foe) is { } looting &&
+            (!_brain.Rooted || bot.InRange(looting.Corpse, PvpLooting.ReachTiles)))
+        {
+            var now = Core.TickCount;
+            Tell();
+            Mood = PvpMood.Loot;
+            _looting = looting;
+            _actAt = now + PvpReactions.Delay(_traits);
+            _reachBy = _actAt + PvpLooting.ReachMs;
+            _caster.Clear();
+            BotCombat.Disengage(bot);
+            _brain.SetActivity("going through somebody's belongings");
+            return;
+        }
+
+        GoFromBody(bot, "won");
+    }
+
+    // It does not stay by the body.
+    private void GoFromBody(PlayerMobile bot, string why)
+    {
         if (bot.Criminal || bot.Murderer)
         {
             Tell();
@@ -749,7 +782,56 @@ public sealed class PvpFight
         }
         else
         {
-            End("won");
+            End(why);
+        }
+    }
+
+    private void Loot(PlayerMobile bot, long now)
+    {
+        // Struck: it gets up after a reaction's time, and what it does next is as for anybody who is struck.
+        if (BotFight.CurrentAttacker(bot) is { Alive: true })
+        {
+            if (!_disturbed)
+            {
+                _disturbed = true;
+                _actAt = now + PvpReactions.Delay(_traits);
+            }
+
+            if (now - _actAt >= 0)
+            {
+                PvpScene.Of(_brain)?.Note($"{bot.Name} was struck and leaves the body");
+                End("struck at the body");
+            }
+
+            return;
+        }
+
+        if (now - _actAt < 0)
+        {
+            return;
+        }
+
+        var corpse = _looting.Corpse;
+
+        if (corpse.Deleted || corpse.Map != bot.Map || !_atBody && now - _reachBy >= 0)
+        {
+            GoFromBody(bot, "could not get to the body");
+            return;
+        }
+
+        if (!bot.InRange(corpse, PvpLooting.ReachTiles))
+        {
+            Step(bot, corpse, PvpLooting.ReachTiles, now);
+            return;
+        }
+
+        _atBody = true;
+
+        if (_looting.Tick(bot, now))
+        {
+            _brain.Watch?.Add($"pvp: took {_looting.Gold} gold from the body");
+            PvpScene.Of(_brain)?.LeavesBody(bot, corpse);
+            GoFromBody(bot, "won");
         }
     }
 

@@ -124,6 +124,11 @@ public static class PvpTargets
             {
                 return $"it has {bot.Kills} murder counts and stops at {limit}";
             }
+
+            if (PvpGear.WhyNotReady(state, bot) is { } gear)
+            {
+                return gear;
+            }
         }
 
         if (bot.Hits * 100 < bot.HitsMax * StartHealthPercent)

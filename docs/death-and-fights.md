@@ -10,7 +10,8 @@ chat (LLM or canned), refuses party invites and takes no party orders. After
 is none), with `reviveGoldLossPercent` of its pack gold taken (usually none: the gold is on the
 corpse), and given bandages to have `reviveBandages`. Its bank is untouched, so its job carries
 on. Resurrected any other way (staff `[res`, a player's spell or bandage, a healer NPC), it gets the
-same at its next think. With the [bot resurrection patch](../patches/README.md#bot-resurrection-patch),
+same at its next think. (With `Shardfolk.PvP`, a killer bot's armour, shield and weapon are its own purchases: they
+drop to its corpse, and it gets no bandages or gear when it is revived.) With the [bot resurrection patch](../patches/README.md#bot-resurrection-patch),
 a bot ghost accepts a resurrection offered to it (the Resurrection spell, a bandage, a healer NPC it
 passes, Noble Sacrifice) a second later, as a player clicking CONTINUE would, paying a healer's fee
 from its bank; without the patch nobody can resurrect a bot and it waits for its own revive.

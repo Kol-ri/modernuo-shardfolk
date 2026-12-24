@@ -119,6 +119,19 @@ public static class BotEconomy
             return false;
         }
 
+        if (!TakeListing(bot, vendor, chosen, price))
+        {
+            return false;
+        }
+
+        profile.RecordSpend(now, price);
+        profile.Remember($"Bought {chosen.Item.GetType().Name} for {price}gp from {vendor.Name}'s shop.");
+        return true;
+    }
+
+    // The payment and the hand-over; the caller has checked everything else.
+    private static bool TakeListing(PlayerMobile bot, PlayerVendor vendor, VendorItem chosen, int price)
+    {
         // Pay before taking the item, so a failed payment leaves it on the vendor.
         if (!TryPay(bot, price))
         {
@@ -134,14 +147,43 @@ public static class BotEconomy
         }
 
         vendor.HoldGold += price; // The vendor holds the owner's takings.
-        profile.RecordSpend(now, price);
         BotStats.Add(BotStat.GoldPlayerVendors, price);
         NoteShopping(bot, vendor, $"bought {chosen.Item.Amount} {chosen.Item.GetType().Name} for {price} gp");
-
-        profile.Remember($"Bought {chosen.Item.GetType().Name} for {price}gp from {vendor.Name}'s shop.");
         BotEvents.RaiseVendorBought(BotManager.GetBrain(bot), vendor, vendor.Owner, BotPrompt.Words(chosen.Item.GetType().Name), chosen.Item.Amount, price);
         BotEvents.RaiseItemBought(BotManager.GetBrain(bot), vendor, vendor.Owner, chosen.Item, price);
         return true;
+    }
+
+    /// <summary>
+    /// For an add-on with a use of its own for one listing (a piece of armour the bot lacks): what it asks now, or 0 if
+    /// it is not for sale, listed less than a minute ago, or not an ordinary item.
+    /// </summary>
+    public static int ListingPrice(PlayerVendor vendor, Item item) =>
+        vendor?.GetVendorItem(item) is { IsForSale: true, Valid: true, Price: > 0 } vi && vi.Created + TimeSpan.FromMinutes(1.0) <= Core.Now &&
+        item is { Movable: true, LootType: LootType.Regular }
+            ? vi.Price
+            : 0;
+
+    /// <summary>
+    /// Buys exactly <paramref name="item"/> from another bot's shop at the asking price, never above
+    /// <paramref name="most"/>, and only if the bot has <paramref name="reserve"/> left. This one purchase is not bound
+    /// by <see cref="PlayerVendorPriceCap"/>, the want list or the hourly spending; a player's own vendor is refused.
+    /// The shop fee applies as for any sale. Returns what it paid, or 0.
+    /// </summary>
+    public static int BuyListing(PlayerMobile bot, PlayerVendor vendor, Item item, int most, int reserve)
+    {
+        if (vendor?.Backpack == null || vendor.Deleted || bot.Backpack == null || vendor.IsOwner(bot) ||
+            vendor.Owner == null || BotManager.ProfileOf(vendor.Owner.Serial.Value) == null || !vendor.CanInteractWith(bot, false))
+        {
+            return 0;
+        }
+
+        var price = ListingPrice(vendor, item);
+
+        return price > 0 && price <= most && (long)PackGold(bot) + Banker.GetBalance(bot) - price >= reserve &&
+               bot.Backpack.CheckHold(bot, item, false, true) && TakeListing(bot, vendor, vendor.GetVendorItem(item), price)
+            ? price
+            : 0;
     }
 
     private const string NotWanted = "not on its want list";
@@ -961,7 +1003,9 @@ public static class BotEconomy
                 continue;
             }
 
-            var afford = (PackGold(bot) - keepGold) / g.Price;
+            // One that carries only its share pays the rest from the bank.
+            var purse = BotAddons.CarriedGold(bot) != null ? (long)PackGold(bot) + Banker.GetBalance(bot) : PackGold(bot);
+            var afford = (int)Math.Min(int.MaxValue, (purse - keepGold) / g.Price);
             var count = Math.Min(Math.Min(wanted, g.Amount), afford);
 
             if (count <= 0)
@@ -974,7 +1018,7 @@ public static class BotEconomy
                 return 0;
             }
 
-            if (!bot.Backpack.ConsumeTotal(typeof(Gold), count * g.Price))
+            if (!TryPay(bot, count * g.Price))
             {
                 item.Delete();
                 return 0;
@@ -1062,9 +1106,24 @@ public static class BotEconomy
         return null;
     }
 
-    /// <summary>Moves gold above <paramref name="keep"/> from the pack into the bank box.</summary>
+    /// <summary>
+    /// Moves gold above <paramref name="keep"/> from the pack into the bank box. A bot with a share of its own to
+    /// carry (<see cref="IBotAddon.CarriedGold"/>) keeps that instead, draws what is missing from it, and does
+    /// either only beside a banker.
+    /// </summary>
     public static void DepositExtraGold(PlayerMobile bot, int keep)
     {
+        if (BotAddons.CarriedGold(bot) is { } own)
+        {
+            if (FindBanker(bot.Map, bot.Location, BankerRange) is not { } banker)
+            {
+                return;
+            }
+
+            keep = own;
+            WithdrawAt(bot, banker, keep - PackGold(bot));
+        }
+
         var extra = PackGold(bot) - keep;
 
         if (extra <= 0 || bot.Backpack == null)

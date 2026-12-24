@@ -8,6 +8,7 @@
 // =====================================================================================
 
 using System;
+using Server.Items;
 using Server.Logging;
 using Server.Mobiles;
 
@@ -99,6 +100,17 @@ public static class BotEvents
         if (brain != null && Died != null)
         {
             Run(() => Died(brain, killer, place));
+        }
+    }
+
+    /// <summary>A bot stands at its own corpse and is about to take its belongings back: (brain, corpse).</summary>
+    public static event Action<BotBrain, Corpse> CorpseReached;
+
+    internal static void RaiseCorpseReached(BotBrain brain, Corpse corpse)
+    {
+        if (brain != null && CorpseReached != null)
+        {
+            Run(() => CorpseReached(brain, corpse));
         }
     }
 

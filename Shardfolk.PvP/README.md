@@ -46,7 +46,36 @@ Never attacked:
 - anybody `maxAttackersPerTarget` bots are already on
 
 A killer also stays its hand while it is hurt, a mage low on mana or reagents, in its death robe,
-on its way to its corpse, busy with a player, in a party, or lying low.
+on its way to its corpse, busy with a player, in a party, or lying low. And it attacks nobody before
+it wears a whole set of gear it bought.
+
+## Gear and gold
+
+A killer's armour, shield and weapon are ordinary items it paid for, so a player who kills it can take
+them. Its clothes and a mage's spellbook stay on: they were free. Killers get nothing else free, not
+when they are revived either: no gear and no bandages.
+
+- **The first set.** A new killer keeps its free outfit, which never drops, and works at its job until
+  it can pay for the whole set and still have its reserve. Each bought piece replaces a free one, which
+  is deleted. What it finds or is given does not count.
+- **Buying.** One piece at a time: at another bot's shop if that asks less than the NPCs, else at an
+  NPC (`gearFrom`). Never from a player's own vendor. The nearest shop first, then further by road up
+  to `gearSearchTiles`. A trip that fails is tried again after 10 minutes, then after twice as long
+  each time, up to 2 hours; after three failures the next best piece will do. Red and criminal killers
+  keep out of guarded towns where the guards would kill them.
+- **No farming.** A killer wears nothing that an NPC buys for as much as NPCs sell it.
+- **Shops.** Crafters with a shop (`Shardfolk.Market`) make what killers near them lack and can pay
+  for, if it earns them something: at most two of a kind, and never more than are wanted.
+- **Gold.** Each killer carries its own fixed share of its gold, between `carryGoldMinPercent` and
+  `carryGoldMaxPercent`, and at most `carryGoldCap`. The rest is in the bank. It moves gold only at a
+  banker. Living costs and other shopping leave it the price of what it lacks.
+- **Looting.** From somebody it killed it takes gold up to `lootGoldMax`, reagents and bandages, and
+  nothing else; from a Young player nothing. It is flagged for it as a player would be. It takes 3 to 8
+  seconds, a greedy one up to 15, and an attack stops it. Then it leaves; it does not wait at the body
+  or chase ghosts. The loot stays in its pack until it walks to a bank.
+
+When a bot stops being a killer (role, facet or add-on switched off) its bought gear becomes its
+ordinary outfit, which does not drop. If it becomes one again it has to buy a new set first.
 
 ## The fight
 
@@ -94,7 +123,7 @@ all the same.
 
 | Command | Access | What it does |
 |---|---|---|
-| `[BotPvp` | GameMaster | Each facet: on, off or blocked, its killers and hunters; and which are red or lying low, for how long. |
+| `[BotPvp` | GameMaster | Each facet: on, off or blocked, its killers and hunters; which are red or lying low, for how long; and how many killers have a whole set of gear, can pay for one, or still save. |
 | `[BotPvp <facet> on\|off` | Administrator | Switches a facet at once and saves it to `modernuo.json` (backed up first). |
 | `[BotPvpTest killer\|hunter\|none <bot>` | GameMaster, `devCommands` | Gives a bot that role, for good; `none` keeps it from getting one. |
 | `[BotPvpTest attack <bot>` | GameMaster, `devCommands` | Click a target: the bot goes for it, or says which rule stops it. Every safety rule counts; its own doubts (too strong, the dice) do not. |
@@ -117,7 +146,9 @@ bot to the player, so nobody has to look for one or run after it.
 |---|---|
 | `attack` | A killer attacks the player, by the same checks as `[BotPvpTest attack`. Never one that got a murder count for this player in the last 10 minutes, so a kill counts. |
 | `hunter` | A hunter tries the player and refuses; 10 seconds later the scene flags the player criminal and it tries again. |
-| `red` | A killer gets 6 murder counts, stands at half health and takes no step; it fights back when struck. To kill and loot. |
+| `red` | A killer gets 6 murder counts, stands at half health and takes no step; it fights back when struck. To kill and loot: it wears a set it bought (its own, or bought for the scene at NPC prices with its own gold) and carries its share of gold. |
+| `loot` | A killer attacks the player, who must carry loose gold or reagents. If it wins you are told what it takes from the body and what it leaves. |
+| `shop` | A killer lacks one piece, as if it had been looted, and is done lying low. After the countdown it walks to a shop and buys it: which shop, bot or NPC, the piece and the price. Needs such a shop near the player. |
 | `friend` | A fighter that joins players waits 2 minutes for your party invitation. |
 | `bots` | A killer attacks an ordinary bot before the player's eyes. |
 
@@ -126,14 +157,16 @@ bot to the player, so nobody has to look for one or run after it.
   revived, killed by a bot lately) between its own bot and that player.
 - **Told:** each thing that happens is one line to you and one in the console log, with `PvP test:`
   before it. A real player is never named.
-- **Put back:** place, role, murder counts and the criminal flag it gave the player, at `done`, at the next
+- **Put back:** place, role, murder counts, gear, gold and supplies (also what the player looted, taken
+  from their pack), what it took from the player, purchases, and the criminal flag it gave the player. What
+  cannot be put back is named (`not put back: ...`). It happens at `done`, at the next
   scene, and when the player logs out, PvP is switched off or the shard stops. A companion the player
   invited stays when `attack` comes next, to help, and goes home before any other scene. A world save in
-  the middle of a scene does no harm: the next start puts its bots back. What a bot lost on its corpse is
-  not given back.
+  the middle of a scene does no harm: the next start puts its bots back.
 
-`[BotWatch <bot>` shows its role, its counts, and why it attacks nobody just now. `[BotStats` counts
-roles, fights, kills, deaths and murder counts.
+`[BotWatch <bot>` shows its role, its counts, why it attacks nobody just now, the gear it lacks and
+why, and the gold it carries. `[BotStats` counts roles, fights, kills, deaths and murder counts, gold
+and gear lost to players, gold taken from them, and what was paid for gear at bots' shops and at NPCs.
 
 ## Settings (`shardfolk.pvp.*`)
 
@@ -154,3 +187,9 @@ Values in `modernuo.json` are quoted strings. All but `facets` are read at start
 | `murderDecayHours` | `40` | A murder count wears off per this many hours the bot runs. |
 | `lieLowDecayHours` | `2` | The same while it lies low. |
 | `maxMurders` | `10` | A killer with this many counts lies low. |
+| `carryGoldMinPercent` | `5` | The smallest share of its gold a killer carries. |
+| `carryGoldMaxPercent` | `10` | The largest. Never below the smallest. |
+| `carryGoldCap` | `0` | Never more gold than this; 0 = no limit. |
+| `gearFrom` | `both` | Where killers buy gear: `both`, `bots` (bots' shops only) or `npc`. |
+| `gearSearchTiles` | `0` | How far from home by road; 0 = `shardfolk.maxWorkDistance`. |
+| `lootGoldMax` | `1000` | The most gold a killer takes from one body; 0 = none. |

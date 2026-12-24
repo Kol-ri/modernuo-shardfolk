@@ -9,10 +9,10 @@
 //  Only with devCommands. Without a scene the rest of the add-on asks one null reference
 //  (PvpScene.Of) and nothing else.
 //
-//  Putting back: what a borrowed bot was (place, role, counts) is kept with its profile while
-//  the scene lasts. ModernUO does not save the world when it stops, so after a save in the middle
-//  of a scene the next start finds that record and puts the bot back (PutBackLeftovers). The hold
-//  itself is only in memory (BotBrain.Rooted).
+//  Putting back: what a borrowed bot was (place, role, counts) and owned (PvpSceneGoods: gold,
+//  gear, supplies) is kept with its profile while the scene lasts. ModernUO does not save the world
+//  when it stops, so after a save in the middle of a scene the next start finds that record and
+//  puts the bot back (PutBackLeftovers). The hold itself is only in memory (BotBrain.Rooted).
 // =====================================================================================
 
 using System;
@@ -34,7 +34,7 @@ public sealed class PvpScene
     /// <summary>The key of a borrowed bot's record in BotProfile.GetAddonData.</summary>
     internal const string UndoName = "pvp-scene";
 
-    internal const string Names = "attack, hunter, red, friend, bots";
+    internal const string Names = "attack, hunter, red, loot, shop, friend, bots";
 
     internal const int StaffTiles = 12;
     internal const int CountdownMs = 10_000;
@@ -72,6 +72,12 @@ public sealed class PvpScene
         /// <summary>It is in the player's party, under the control of whoever runs companions.</summary>
         public bool Joined;
 
+        /// <summary>It goes shopping by itself and is not kept in place meanwhile.</summary>
+        public bool OnTrip;
+
+        /// <summary>What it owned before the scene.</summary>
+        public PvpSceneGoods Goods;
+
         public PlayerMobile Body => Brain.Body is { Deleted: false } body ? body : null;
 
         public string Name => Brain.Profile.Name;
@@ -98,6 +104,9 @@ public sealed class PvpScene
     private bool _chased;
     private long _chasedAt;
     private readonly HashSet<Serial> _helpers = new();
+
+    // scene shop: the purchase it sets out for.
+    private PvpShopping.Offer? _offer;
 
     private PvpScene(Mobile staff, PlayerMobile player, string name)
     {
@@ -167,7 +176,65 @@ public sealed class PvpScene
     internal void RunsAway(PlayerMobile bot, string why) =>
         Note(why == PvpFight.AtLine ? $"{bot.Name} stopped at the guard line and turns back" : $"{bot.Name} runs away ({why})");
 
-    internal void Looted(PlayerMobile bot, Mobile looter) => Note($"{bot.Name} was looted by {Who(looter)}");
+    internal void Looted(PlayerMobile bot, Mobile looter)
+    {
+        Find(BotManager.GetBrain(bot))?.Goods.LostTo(looter, 0);
+        Note($"{bot.Name} was looted by {Who(looter)}");
+    }
+
+    /// <summary>A purchase during the scene, which is undone at its end.</summary>
+    internal void Bought(PlayerMobile bot, Item item, int price, Mobile vendor) =>
+        Find(BotManager.GetBrain(bot))?.Goods.Bought(item, price, vendor);
+
+    /// <summary>Where a free piece goes that a bought one replaces: it is not deleted, as it goes back on at the end.</summary>
+    internal Action<Item> TakenOff(PlayerMobile bot) =>
+        Find(BotManager.GetBrain(bot)) is { Goods: { } goods } ? item => goods.PutAside(bot, item) : null;
+
+    /// <summary>The bot took this from a body.</summary>
+    internal void Took(PlayerMobile bot, PlayerMobile victim, Type type, int amount)
+    {
+        Find(BotManager.GetBrain(bot))?.Goods.Took(victim, type, amount);
+        Note($"{bot.Name} took {amount} {PvpGear.NameOf(type)} from {Who(victim)}'s body");
+    }
+
+    internal void LeavesBody(PlayerMobile bot, Corpse corpse)
+    {
+        var left = new List<string>();
+
+        foreach (var item in corpse.Items)
+        {
+            if (item.Movable)
+            {
+                left.Add(item.Amount > 1 ? $"{item.Amount} {PvpGear.NameOf(item.GetType())}" : PvpGear.NameOf(item.GetType()));
+            }
+        }
+
+        Note($"{bot.Name} is done at the body; it left there: {(left.Count > 0 ? string.Join(", ", left) : "nothing")}");
+    }
+
+    /// <summary>A player took gold or gear off the body of one of its bots.</summary>
+    internal void TookFrom(BotProfile profile, Mobile looter, int gold, List<Item> gear)
+    {
+        if (_actors.Find(a => a.Brain.Profile == profile) is not { } actor)
+        {
+            return;
+        }
+
+        actor.Goods.LostTo(looter, gold);
+        var what = new List<string>();
+
+        if (gold > 0)
+        {
+            what.Add($"{gold} gold");
+        }
+
+        foreach (var item in gear ?? [])
+        {
+            what.Add(PvpGear.NameOf(item.GetType()));
+        }
+
+        Note($"{Who(looter)} took {string.Join(", ", what)} from {actor.Name}'s body");
+    }
 
     internal void Died(PlayerMobile victim)
     {
@@ -177,8 +244,9 @@ public sealed class PvpScene
         {
             Note(BotManager.IsBot(killer) ? $"{killer.Name} killed the player" : $"the player died (killed by {Who(killer)})");
         }
-        else if (BotManager.GetBrain(victim) is { } brain && Find(brain) != null)
+        else if (BotManager.GetBrain(victim) is { } brain && Find(brain) is { } actor)
         {
+            actor.Goods.NoteBody(victim.Corpse as Corpse);
             Note($"{victim.Name} was killed by {Who(killer)}");
         }
     }
@@ -211,7 +279,7 @@ public sealed class PvpScene
     /// <summary>[BotPvpTest scene name.</summary>
     internal static void Start(Mobile staff, string name)
     {
-        if (name is not ("attack" or "hunter" or "red" or "friend" or "bots"))
+        if (Array.IndexOf(Names.Split(", "), name) < 0)
         {
             BotReply.Send(staff, 33, $"There is no scene \"{name}\". Scenes: {Names}.");
             return;
@@ -223,7 +291,7 @@ public sealed class PvpScene
             return;
         }
 
-        if (WhyNotPlayer(player) is { } why)
+        if (WhyNotPlayer(player, name) is { } why)
         {
             Tell(staff, $"scene {name} not started: the player character {why}");
             return;
@@ -371,15 +439,30 @@ public sealed class PvpScene
         return player == null ? $"there is no player character within {StaffTiles} tiles of you" : null;
     }
 
-    private static string WhyNotPlayer(PlayerMobile player) =>
+    // Nobody fights in scene shop, and shops are in towns.
+    private static string WhyNotPlayer(PlayerMobile player, string scene) =>
         !player.Alive ? "is dead" :
         player.Young ? "is Young" :
         player.Hidden ? "is hidden" :
         BaseHouse.FindHouseAt(player) != null ? "is in a house" :
         PvpTargets.IsIdle(player, Core.TickCount) ? "has not moved, spoken or fought for 10 minutes: let it take a few steps" :
-        PvpGuards.NearLine(player.Map, player.Location) ? $"is within reach of guards ({PvpGuards.LineTiles} tiles)" :
+        scene == "loot" && !CarriesLoot(player) ? "carries no loose gold and no reagents: put some in its pack, and something a killer must not take" :
+        scene != "shop" && PvpGuards.NearLine(player.Map, player.Location) ? $"is within reach of guards ({PvpGuards.LineTiles} tiles)" :
         player.HasTrade ? "is in a trade" :
         PvpTargets.WhyOff(player) is { } off ? $"is where no bot fights: {off}" : null;
+
+    private static bool CarriesLoot(PlayerMobile player)
+    {
+        foreach (var item in player.Backpack?.Items ?? [])
+        {
+            if (item is Gold or BaseReagent && PvpLoot.IsLoot(item))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     // ---- Picking ------------------------------------------------------------------------------
 
@@ -389,9 +472,17 @@ public sealed class PvpScene
         switch (_name)
         {
             case "attack":
+            case "loot":
                 {
-                    return Bring(PickAttacker(PvpRole.Killer), "killer that is free (or each has a murder count for this player from the last 10 minutes)") ??
-                        Then(CountdownMs, "then it attacks the player", () => Attack(_player));
+                    return Bring(
+                            PickAttacker(PvpRole.Killer),
+                            $"killer that is free{_poor} (or each has a murder count for this player from the last 10 minutes)"
+                        ) ??
+                        Then(CountdownMs, $"then it attacks the player{(_name == "loot" ? ": let it win, and watch the body" : "")}", () => Attack(_player));
+                }
+            case "shop":
+                {
+                    return PrepareShop();
                 }
             case "hunter":
                 {
@@ -400,7 +491,7 @@ public sealed class PvpScene
                 }
             case "red":
                 {
-                    var refusal = Bring(PickRed(), $"killer that is free with fewer than {RedCounts} murder counts");
+                    var refusal = Bring(PickRed(), $"killer that is free with fewer than {RedCounts} murder counts{_poor}");
 
                     if (refusal != null)
                     {
@@ -430,7 +521,7 @@ public sealed class PvpScene
                     var killer = PickAttacker(PvpRole.Killer, false);
                     var victim = killer == null ? null : PickVictim(killer);
 
-                    return killer == null ? "there is no killer that is free" :
+                    return killer == null ? $"there is no killer that is free{_poor}" :
                         Bring(killer, null, Part.Main, victim) ??
                         Then(CountdownMs, $"then {killer.Profile.Name} attacks {victim!.Profile.Name}", () => Attack(victim.Body));
                 }
@@ -443,6 +534,188 @@ public sealed class PvpScene
         _nextAt = Core.TickCount + ms;
         Note($"countdown: {ms / 1000} seconds, {what}");
         return null;
+    }
+
+    // ---- scene shop ------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A killer, one with a whole set of its own if there is one, lacks a piece that a shop near the player sells and goes to buy it.
+    /// </summary>
+    private string PrepareShop()
+    {
+        BotBrain best = null;
+        var bestWhole = false;
+
+        foreach (var state in PvpRoles.All)
+        {
+            if (!IsFree(state, PvpRole.Killer, out var brain, out var bot) || bot.Murderer)
+            {
+                continue;
+            }
+
+            var missing = PvpGear.Missing(state, bot);
+            var whole = missing.Count == 0;
+
+            if (best != null && (bestWhole || !whole))
+            {
+                continue;
+            }
+
+            var wanted = whole ? PvpGear.Needs(state, bot) : missing;
+            var budget = PvpShopping.Budget(state, bot);
+            wanted.RemoveAll(need => !BotPrices.TryGetNpcPrice(need.Best, out var price) || price > budget);
+
+            if (wanted.Count > 0 && PvpShopping.FindOffer(brain, bot, _player.Location, wanted, wanted.ConvertAll(need => need.Best)) is { } offer)
+            {
+                best = brain;
+                bestWhole = whole;
+                _offer = offer;
+            }
+        }
+
+        if (Bring(
+                best,
+                $"killer that is free, not red, can pay for a piece of its set and has a shop for it within {PvpShopping.SearchTiles} tiles of the player by road"
+            ) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var main = Main;
+        var trip = _offer!.Value;
+        var name = PvpGear.NameOf(trip.Type);
+        var role = PvpRoles.Get(best);
+
+        if (PvpGear.Find(role, main.Body, trip.Need) is { } own)
+        {
+            main.Goods.PutAside(main.Body, own);
+            Note($"{main.Name} lacks its {name}, as if a player had looted it, and is done lying low");
+        }
+        else
+        {
+            Note($"{main.Name} has not bought its {name} yet; it wears free pieces until then");
+        }
+
+        return Then(CountdownMs, "then it goes shopping: follow it", GoShopping);
+    }
+
+    private void GoShopping()
+    {
+        var main = Main;
+        var offer = _offer!.Value;
+        LetGo(main);
+        main.OnTrip = true;
+        Note(
+            $"{main.Name} sets out for {offer.Vendor.Name}, {(offer.Listing != null ? "a bot's shop" : "an NPC shop")} at {offer.Vendor.X} {offer.Vendor.Y}, " +
+            $"{BotEconomy.Distance(main.Body.Location, offer.Vendor.Location)} tiles away: {PvpGear.NameOf(offer.Type)} for {offer.Price} gold"
+        );
+    }
+
+    /// <summary>Its bot plans what it does next (<see cref="IBotAddon.PlanGoal"/>).</summary>
+    internal bool PlansTrip(PvpState state, BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
+    {
+        if (_offer is not { } offer || Find(brain) is not { Part: Part.Main, OnTrip: true })
+        {
+            return false;
+        }
+
+        _offer = null;
+        PvpShopping.PlanTrip(state, brain, bot, offer, plan);
+        return true;
+    }
+
+    /// <summary>The purchase is made, or came to nothing: it waits there for the end of the scene.</summary>
+    internal void TripOver(string why)
+    {
+        if (Main is not { OnTrip: true } main)
+        {
+            return;
+        }
+
+        main.OnTrip = false;
+
+        if (why != null)
+        {
+            Note(why);
+        }
+    }
+
+    // ---- What a killer needs for a fight -----------------------------------------------------------
+
+    // For a refusal: the killers that were free but too poor.
+    private string _poor = "";
+
+    /// <summary>A killer attacks nobody without a set of its own: it has one, or can pay for what is missing.</summary>
+    private bool HasOrCanBuySet(PvpState state, PlayerMobile bot, out bool whole)
+    {
+        var missing = PvpGear.Missing(state, bot);
+        whole = missing.Count == 0;
+        var lacks = PvpGear.PriceOf(missing) - PvpShopping.Budget(state, bot);
+
+        if (whole || lacks <= 0)
+        {
+            return true;
+        }
+
+        if (_poor.Length == 0 || lacks < _leastLacking)
+        {
+            _leastLacking = lacks;
+            _poor = $" and has, or can pay for, a set of its own (the nearest to it is {bot.Name}, {lacks} gold short)";
+        }
+
+        return false;
+    }
+
+    private long _leastLacking;
+
+    /// <summary>What it lacks of its set, at the NPC price and with its own gold, without the way there; undone at the end.</summary>
+    private void BuySet(Actor actor, PvpState state, PlayerMobile bot)
+    {
+        var names = new List<string>();
+        var paid = 0;
+
+        foreach (var need in PvpGear.Missing(state, bot))
+        {
+            if (!BotPrices.TryGetNpcPrice(need.Best, out var price) || !BotEconomy.TryPay(bot, price))
+            {
+                continue;
+            }
+
+            var item = need.Best.CreateInstance<Item>();
+            bot.Backpack.DropItem(item);
+            PvpGear.NoteBought(state, item);
+            actor.Goods.Bought(item, price, null);
+            BotOutfits.WearOwn(bot, state.Profile, item, TakenOff(bot));
+            names.Add(PvpGear.NameOf(need.Best));
+            paid += price;
+        }
+
+        PvpGear.PutOn(state, bot, TakenOff(bot));
+
+        if (names.Count > 0)
+        {
+            Note($"{bot.Name} bought for the scene, with its own gold: {string.Join(", ", names)} ({paid} gold)");
+        }
+
+        // As after a visit to its bank.
+        var more = PvpLoot.Carried(bot) - BotEconomy.PackGold(bot);
+
+        if (more > 0 && Banker.Withdraw(bot, more))
+        {
+            BotEconomy.GiveGold(bot, more);
+        }
+
+        var worn = new List<string>();
+
+        foreach (var need in PvpGear.Needs(state, bot))
+        {
+            if (PvpGear.Find(state, bot, need) is { } item)
+            {
+                worn.Add(PvpGear.NameOf(item.GetType()));
+            }
+        }
+
+        Note($"{bot.Name} can be looted of: {string.Join(", ", worn)}, and {BotEconomy.PackGold(bot)} gold");
     }
 
     /// <summary>In the world on the player's facet, at nobody's service, and not fighting now or a moment ago.</summary>
@@ -467,21 +740,27 @@ public sealed class PvpScene
     {
         BotBrain best = null;
         var strongest = 0.0;
+        var bestWhole = false;
 
         foreach (var state in PvpRoles.All)
         {
+            var whole = false;
+
             if (!IsFree(state, role, out var brain, out var bot) ||
-                role == PvpRole.Killer && (bot.Kills >= PvpTargets.Limit(bot.Map) || atPlayer && PlayerMurderSystem.IsRecentlyReported(_player, bot)))
+                role == PvpRole.Killer && (bot.Kills >= PvpTargets.Limit(bot.Map) || atPlayer && PlayerMurderSystem.IsRecentlyReported(_player, bot) ||
+                    !HasOrCanBuySet(state, bot, out whole)))
             {
                 continue;
             }
 
             var strength = PvpTargets.Strength(bot);
 
-            if (strength > strongest)
+            // One that has its set already comes first.
+            if (whole && !bestWhole || whole == bestWhole && strength > strongest)
             {
                 best = brain;
                 strongest = strength;
+                bestWhole = whole;
             }
         }
 
@@ -493,13 +772,22 @@ public sealed class PvpScene
     {
         BotBrain best = null;
         var weakest = double.MaxValue;
+        var bestWhole = false;
 
         foreach (var state in PvpRoles.All)
         {
-            if (IsFree(state, PvpRole.Killer, out var brain, out var bot) && bot.Kills < RedCounts && PvpTargets.Strength(bot) < weakest)
+            if (!IsFree(state, PvpRole.Killer, out var brain, out var bot) || bot.Kills >= RedCounts || !HasOrCanBuySet(state, bot, out var whole))
+            {
+                continue;
+            }
+
+            var strength = PvpTargets.Strength(bot);
+
+            if (whole && !bestWhole || whole == bestWhole && strength < weakest)
             {
                 best = brain;
-                weakest = PvpTargets.Strength(bot);
+                weakest = strength;
+                bestWhole = whole;
             }
         }
 
@@ -608,15 +896,22 @@ public sealed class PvpScene
         var bot = brain.Body;
         var actor = new Actor { Brain = brain, Part = part, Held = true };
         KeepRecord(brain, bot);
+        actor.Goods = PvpSceneGoods.Note(brain.Profile, bot);
         _actors.Add(actor);
         Settle(actor);
         Refresh(bot);
-        Restock(bot);
 
         if (PvpRoles.Get(brain) is { } state)
         {
             state.AvoidMap = null;
+
+            if (PvpGear.Applies(state) && _name != "shop")
+            {
+                BuySet(actor, state, bot);
+            }
         }
+
+        Restock(bot);
 
         bot.MoveToWorld(spot, _player.Map);
         bot.Direction = bot.GetDirectionTo(_player);
@@ -716,7 +1011,10 @@ public sealed class PvpScene
 
         if (have < wanted)
         {
-            BotEconomy.GiveItem(bot, create(wanted - have));
+            // Blessed, or a player could loot what the scene lent; apart from its own, or one stack would take that off.
+            var item = create(wanted - have);
+            item.LootType = LootType.Blessed;
+            bot.Backpack!.AddItem(item);
         }
     }
 
@@ -747,7 +1045,7 @@ public sealed class PvpScene
                 );
 
                 if (!BotPopulator.TryFindNearestSpot(map, p, 0, out var spot, bot) || spot == centre ||
-                    taken != default && BotEconomy.Distance(spot, taken) < 3 || PvpGuards.NearLine(map, spot) ||
+                    taken != default && BotEconomy.Distance(spot, taken) < 3 || _name != "shop" && PvpGuards.NearLine(map, spot) ||
                     BaseHouse.FindHouseAt(spot, map, 16) != null ||
                     BotEconomy.Distance(spot, centre) > 1 && !new MovementPath(_player, spot).Success)
                 {
@@ -880,6 +1178,12 @@ public sealed class PvpScene
             Note($"{bot.Name} left the player's party");
         }
 
+        if (actor.OnTrip)
+        {
+            brain.CancelLogout();
+            return;
+        }
+
         // It waits where it is, but for a fight.
         if (actor.Held || !brain.InFight)
         {
@@ -981,15 +1285,21 @@ public sealed class PvpScene
         var names = new List<string>();
         var gone = new List<string>();
         var stays = "";
+        var home = new List<Actor>();
+        var goods = new List<PvpSceneGoods>();
+        var missing = new List<string>();
 
         foreach (var actor in _actors)
         {
             if (heir != null && actor.Joined)
             {
-                heir._actors.Add(new Actor { Brain = actor.Brain, Part = Part.Friend, Joined = true });
+                heir._actors.Add(new Actor { Brain = actor.Brain, Part = Part.Friend, Joined = true, Goods = actor.Goods });
                 stays = $"; {actor.Name} stays with the player";
                 continue;
             }
+
+            goods.Add(actor.Goods);
+            actor.OnTrip = false;
 
             if (actor.Body is not { } bot)
             {
@@ -999,19 +1309,39 @@ public sealed class PvpScene
                 continue;
             }
 
+            if (PvpRoles.Get(actor.Brain) is { } state)
+            {
+                // What a player took a moment ago.
+                PvpMurders.CheckLooted(state, bot);
+                state.Corpse = null;
+            }
+
             names.Add(actor.Name);
+            home.Add(actor);
             LeaveParty(bot);
             Settle(actor);
             LetGo(actor);
             actor.Brain.StayInWorld(0);
             Refresh(bot);
+        }
+
+        // Before the roles: what was bought in the scene is not in the record of before.
+        PvpSceneGoods.PutBack(goods, missing);
+
+        foreach (var actor in home)
+        {
             PutBack(actor.Brain.Profile);
         }
 
         Note(
-            $"scene {_name} is over ({why}){(names.Count > 0 ? $"; back as before: {string.Join(", ", names)}" : "")}" +
+            $"scene {_name} is over ({why}){(names.Count > 0 ? $"; back as before{(missing.Count > 0 ? "" : ", gear and gold too")}: {string.Join(", ", names)}" : "")}" +
             $"{(gone.Count > 0 ? $"; deleted, so not put back: {string.Join(", ", gone)}" : "")}{stays}"
         );
+
+        foreach (var line in missing)
+        {
+            Note($"not put back: {line}");
+        }
 
         if (Current == this)
         {
@@ -1062,6 +1392,24 @@ public sealed class PvpScene
     /// <summary>At start-up: bots of a scene the last run was stopped in, if the world was saved meanwhile.</summary>
     internal static void PutBackLeftovers()
     {
+        var goods = new List<PvpSceneGoods>();
+        var missing = new List<string>();
+
+        foreach (var profile in BotManager.AllBotProfiles)
+        {
+            if (PvpSceneGoods.Read(profile) is { } kept)
+            {
+                goods.Add(kept);
+            }
+        }
+
+        PvpSceneGoods.PutBack(goods, missing);
+
+        foreach (var line in missing)
+        {
+            logger.Information("PvP test: not put back: {Line}", line);
+        }
+
         foreach (var profile in BotManager.AllBotProfiles)
         {
             if (profile.GetAddonData(UndoName) != null)

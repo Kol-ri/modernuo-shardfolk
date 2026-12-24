@@ -62,4 +62,30 @@ public static class PvpConfig
 
     /// <summary>shardfolk.pvp.maxMurders: a killer with this many counts lies low.</summary>
     public static int MaxMurders = Int("maxMurders", 10, 1, 1000);
+
+    /// <summary>shardfolk.pvp.carryGoldMinPercent: a killer carries at least this share of its gold; each has a fixed share of its own.</summary>
+    public static double CarryGoldMinPercent = Double("carryGoldMinPercent", 5, 0, 100);
+
+    /// <summary>shardfolk.pvp.carryGoldMaxPercent: and at most this share. Never below the least.</summary>
+    public static double CarryGoldMaxPercent = Math.Max(CarryGoldMinPercent, Double("carryGoldMaxPercent", 10, 0, 100));
+
+    /// <summary>shardfolk.pvp.carryGoldCap: never more gold than this, whatever its share; 0 = no limit.</summary>
+    public static int CarryGoldCap = Int("carryGoldCap", 0, 0, int.MaxValue);
+
+    /// <summary>shardfolk.pvp.gearFrom: where killers buy: bots, npc, or both (bots' shops first).</summary>
+    public static string GearFrom = Source(ServerConfiguration.GetSetting(Key("gearFrom"), "both"));
+
+    /// <summary>shardfolk.pvp.gearSearchTiles: how far from home a killer goes for a piece; 0 = shardfolk.maxWorkDistance.</summary>
+    public static int GearSearchTiles = Int("gearSearchTiles", 0, 0, 10_000);
+
+    /// <summary>shardfolk.pvp.lootGoldMax: the most gold a killer takes from one body.</summary>
+    public static int LootGoldMax = Int("lootGoldMax", 1000, 0, int.MaxValue);
+
+    internal static string Source(string value) =>
+        value?.Trim().ToLowerInvariant() switch
+        {
+            "bots" => "bots",
+            "npc"  => "npc",
+            _      => "both"
+        };
 }

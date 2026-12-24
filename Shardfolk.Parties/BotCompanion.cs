@@ -1256,7 +1256,7 @@ public sealed partial class BotCompanion
     /// <summary>Restocks bandages, reagents and arrows to a small working amount (PartyConfig.FreeSupplies).</summary>
     private void TopUpSupplies(PlayerMobile bot)
     {
-        if (!PartyConfig.FreeSupplies || bot.Backpack is not { } pack)
+        if (!PartyConfig.FreeSupplies || bot.Backpack is not { } pack || BotAddons.BuysOwnKit(bot))
         {
             return;
         }
@@ -1304,7 +1304,8 @@ public sealed partial class BotCompanion
     /// <summary>Moves gold and loose pack items to the bank so a dead companion isn't a loot piñata.</summary>
     private void StashValuables(PlayerMobile bot)
     {
-        if (bot.Backpack is not { } pack)
+        // One that buys its own kit has to carry what it has, also what it robbed somebody of.
+        if (bot.Backpack is not { } pack || BotAddons.BuysOwnKit(bot))
         {
             return;
         }
