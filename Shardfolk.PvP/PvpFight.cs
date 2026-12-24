@@ -703,18 +703,20 @@ public sealed class PvpFight
 
     private void FoeFell(PlayerMobile bot)
     {
+        if (Mood == PvpMood.Retreat)
+        {
+            Run(bot, Core.TickCount);
+            return;
+        }
+
         _wonIt = Foe?.LastKiller == bot;
         _brain.Watch?.Add(_wonIt ? $"pvp: killed {BotCombat.Describe(Foe)}" : "pvp: the foe is dead or gone");
 
         // It does not stay by the body.
-        if (Mood != PvpMood.Retreat && (bot.Criminal || bot.Murderer))
+        if (bot.Criminal || bot.Murderer)
         {
             Tell();
             Retreat(bot, "the deed is done");
-        }
-        else if (Mood == PvpMood.Retreat)
-        {
-            Run(bot, Core.TickCount);
         }
         else
         {
