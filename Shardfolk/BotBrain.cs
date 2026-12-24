@@ -1699,7 +1699,15 @@ public sealed partial class BotBrain
             }
             else
             {
-                BadGoal(step.Target, map);
+                if (IsShopkeeper(step.TargetMobile))
+                {
+                    NoWayToShopkeeper(step.TargetMobile);
+                }
+                else
+                {
+                    BadGoal(step.Target, map);
+                }
+
                 AbortPlan();
             }
 
@@ -1885,6 +1893,13 @@ public sealed partial class BotBrain
             BotStats.Add(BotStat.WalkGiveUp);
             LogWalk(bot, "gave up (timeout)");
             RejectSpot(step);
+
+            // A watched bot walks what it would otherwise fast-travel: too slow, not shut out.
+            if (IsShopkeeper(step.TargetMobile) && !WatchedAtEitherEnd(bot, step))
+            {
+                BlockGoal(bot.Map, step.Target, true);
+            }
+
             AbortPlan(); // Took far too long: re-plan from scratch.
             return true;
         }
@@ -2306,7 +2321,17 @@ public sealed partial class BotBrain
             {
                 // Nowhere to stand at the goal - e.g. a waypoint now inside a mountain.
                 // Never teleport into it; drop the plan and let the planner pick again.
-                BadGoal(step.Target, map);
+                if (IsShopkeeper(step.TargetMobile))
+                {
+                    // Blocked, or the planner would pick the same one again at once.
+                    NoWayToShopkeeper(step.TargetMobile);
+                    LogWalk(bot, "blocked (no way to the shopkeeper)");
+                }
+                else
+                {
+                    BadGoal(step.Target, map);
+                }
+
                 AbortPlan();
                 PauseFor(TimeSpan.FromSeconds(10));
                 return true;
@@ -2551,8 +2576,17 @@ public sealed partial class BotBrain
         }
         else if (Core.TickCount - _goalWatchedSince >= BotConfig.WalkTimeoutSeconds * 1000L)
         {
-            BlockGoal(bot.Map, step.Target);
-            LogWalk(bot, "blocked (goal watched too long)");
+            // Players by a shop say nothing about the way to it: the shopkeeper is not blocked.
+            if (IsShopkeeper(step.TargetMobile))
+            {
+                LogWalk(bot, "dropped (shop watched too long)");
+            }
+            else
+            {
+                BlockGoal(bot.Map, step.Target);
+                LogWalk(bot, "blocked (goal watched too long)");
+            }
+
             AbortPlan();
             PauseFor(TimeSpan.FromMilliseconds(Utility.RandomMinMax(3000, 5000)));
             return true;
@@ -2567,6 +2601,7 @@ public sealed partial class BotBrain
     {
         BotStats.Add(BotStat.WalkFinished);
         _giveUps = 0;
+        ShopkeeperReached(_current?.TargetMobile);
         LogWalk(bot, result);
         ResetWalk();
     }
@@ -2805,7 +2840,7 @@ public sealed partial class BotBrain
             return WalkResult.Walking;
         }
 
-        BlockGoal(bot.Map, goal);
+        BlockGoal(bot.Map, goal, true);
         LogWalk(bot, "blocked");
 
         if (++_giveUps >= 3)
@@ -3634,10 +3669,25 @@ public sealed partial class BotBrain
         return blocked;
     }
 
-    /// <summary>Blocks <paramref name="goal"/>, and the NPC the current step walks to, if any.</summary>
-    private void BlockGoal(Map map, Point3D goal)
+    // Seen where it stands or where it is going: it walks, waits and hurries as the players' presence
+    // dictates, not as the way does.
+    private static bool WatchedAtEitherEnd(PlayerMobile bot, BotStep step) =>
+        PlayerSees(bot.Map, bot.Location) || PlayerSees(bot.Map, step.Target);
+
+    /// <summary>
+    /// Blocks <paramref name="goal"/>, and the mobile the current step walks to, if any. A shopkeeper is
+    /// blocked alone, not what stands around it; <paramref name="unreachable"/>: see BlockShopkeeper.
+    /// </summary>
+    private void BlockGoal(Map map, Point3D goal, bool unreachable = false)
     {
         BotStats.Add(BotStat.GoalBlocked);
+
+        if (_current?.TargetMobile is { } npc && IsShopkeeper(npc))
+        {
+            BlockShopkeeper(npc, unreachable && !WatchedAtEitherEnd(Body, _current));
+            return;
+        }
+
         _blocked.Add(
             new BlockedGoal(
                 map,

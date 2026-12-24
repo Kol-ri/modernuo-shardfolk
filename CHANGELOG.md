@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix: a shopkeeper a bot cannot get to (behind a locked door, or with no free tile near it) is now skipped by that bot, so it uses another shop. Before, a fast trip to one was planned again ten seconds later, for hours. Only that shopkeeper is skipped, longer after each failure (`walkBlockMinutes`, then up to four hours), until the bot gets there once. Players near a shop no longer make a bot avoid it. The log names each such shopkeeper once.
+
 ## v2.18.0 (2026-12-23)
 
 - New: living costs, a gold sink. For each hour a bot runs it pays `shardfolk.livingCostPercent` (0 = off, 0-25, decimals allowed) of its gold above a free amount, from its bank only. Free are `shardfolk.livingCostFree` (12000), its own reserve, what it saves for a shop house, and a builder's deed until it has one. Nothing is asked for time the bots are paused, logged out or with a player, and never for more than 4 hours at once. See `docs/jobs.md`, "Living costs".

@@ -17,6 +17,14 @@ A walk that gives up within a few tiles of its goal counts as arrived, but only 
 closer on the way; a bot that never moved is stuck. A bot at a goal's X/Y but more than 10 Z
 above or below it (another floor, a roof) has not arrived.
 
+**Shopkeepers it cannot get to.** A shopkeeper behind a locked door, or with no free tile near it
+that has a way out, is skipped by the bot that failed, and only that shopkeeper: the shop next door
+stays open to it. The first time for `walkBlockMinutes`, then three times as long after each
+further failure in a row, up to four hours; getting there once clears it, and a restart forgets it.
+A walk that ended because of a fight, a flight, a player's request, a party, a pause or a player
+watching blocks no shopkeeper. The log names each such shopkeeper once (`cannot get to ...`): move
+it, or open the way, to have bots shop there.
+
 A bot leading a player (`Shardfolk.Mind`) walks the last `walkLegTiles` (at least 15) tiles by
 rules of its own: straight to a tile within 2 of the goal and in sight of it, or, with no way
 there, to the closed door nearest the goal, which it opens; if there is no way on from there, the
@@ -154,6 +162,8 @@ With `walkLog` on, each event is one line, with the step in brackets:
 | `blocked` | Second give-up: the goal (or NPC) is skipped for `walkBlockMinutes`. |
 | `arrived (fast travel, goal crowded)` | Other mobiles filled every tile in range of the goal: the bot stands up to 3 tiles further out. |
 | `blocked (goal crowded)` | Not even that was free (but the goal is standable): the goal is skipped for `walkBlockMinutes`, with no "outdated waypoint" warning. |
+| `blocked (no way to the shopkeeper)` | No tile a bot could stand on, and leave again, near the shopkeeper: skipped (see above). |
+| `dropped (shop watched too long)` | Players stayed by the shop for `walkTimeoutSeconds`; the bot plans something else, and the shopkeeper is not blocked. |
 | `blocked (goal recently unreachable)` | The plan went to a blocked goal; dropped. |
 | `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. |
 | `fast-travel cancelled (bot watched)` | A player saw the bot standing in for a fast trip. |
