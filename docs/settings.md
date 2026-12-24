@@ -78,8 +78,8 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 |---|---|---|
 | `crafterCyclesPerTrip` | `8` | |
 | `crafterIngotsWanted` | `100` | How much of each material a crafter buys at once (ingots, cloth, leather or boards); it buys again when one falls below a quarter of this. |
-| `crafterPractiseGold` | `500` | Gold a day a crafter with nothing that pays at its skill may spend on materials to practise (only above its gold reserve); it then makes the cheapest item it can still gain skill on. 0 = such crafters buy no materials. Counted from server start-up, not saved. |
-| `crafterTrainPercent` | `20` | While a crafter has something that pays, this share of its choices goes to the cheapest item it can still gain skill on (raw success chance 0.5 to 1, an NPC buyer first), so its skill keeps rising. 0 = off. |
+| `crafterPractiseGold` | `500` | Gold a day a crafter with nothing that pays at its skill may spend on materials to practise (only above its gold reserve); it then makes the item that loses least of those it can still gain skill on. 0 = such crafters buy no materials. What is spent is kept in `bots.json`, so a restart does not renew it. |
+| `crafterTrainPercent` | `20` | While a crafter has something that pays, this share of its choices goes to the cheapest item that pays and that it can still gain skill on (raw success chance 0.5 to 1), so its skill keeps rising. 0 = off. |
 | `crafterSpecialities` | `true` | Crafters have a speciality (see [Crafters](jobs.md#crafters)). This is a rollout switch, not an undo: off, new crafters are blacksmiths and crafters without a speciality are not upgraded, but crafters that already have one keep it, with their moved skills. |
 | `crafterMix` | `blacksmith:35,tailor:25,carpenter:20,tinker:12,bowyer:8` | How often each speciality is rolled, for new crafters and at the one-time upgrade: `name:weight` pairs, weights relative. Trades whose tool no NPC within `maxWorkDistance` of a crafter's home, reachable by road, sells weigh 0 for that crafter (blacksmith never does). A bad value falls back to the default, with a warning in the log. |
 

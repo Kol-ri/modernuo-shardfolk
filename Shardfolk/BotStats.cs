@@ -890,6 +890,14 @@ public static class BotStats
         ToolsBought,
         GoldIn,
         GoldOut,
+
+        /// <summary>The part of GoldOut for materials to earn with; what is neither this nor GoldPractice went on tools.</summary>
+        GoldMaterials,
+        GoldPractice,
+
+        /// <summary>Times it stood at a shop to buy material, and times it got none.</summary>
+        BuyTrips,
+        EmptyTrips,
     }
 
     private static readonly int CrafterStatCount = Enum.GetValues<CrafterStat>().Length;
@@ -1009,6 +1017,17 @@ public static class BotStats
             }
         }
 
+        var noBuyer = new int[SpecCount];
+
+        foreach (var brain in BotManager.AllBrains)
+        {
+            if (brain.Crafter is { PaysKnown: true, NoBuyer: true } && BotCrafting.IsCrafter(brain.Profile) &&
+                BotCrafting.Find(brain.Profile.Speciality) is { } s)
+            {
+                noBuyer[(int)s.Id]++;
+            }
+        }
+
         lines.Add(
             $"Crafters (specialities {(BotConfig.CrafterSpecialities ? "on" : "off")}): {(waiting > 0 ? $"{waiting} without a speciality (work as blacksmiths){(BotConfig.CrafterSpecialities ? ", waiting for their upgrade" : "")}" : "all have a speciality")}"
         );
@@ -1018,6 +1037,9 @@ public static class BotStats
             var id = spec.Id;
             lines.Add(
                 $"  {spec.Name} {count[(int)id]}: made {CrafterPair(id, CrafterStat.Made)} (exceptional {CrafterPair(id, CrafterStat.Exceptional)}), failed {CrafterPair(id, CrafterStat.Failed)}, refused {CrafterPair(id, CrafterStat.Refused)}, tools bought {CrafterPair(id, CrafterStat.ToolsBought)}; gold in {CrafterPair(id, CrafterStat.GoldIn)}, out {CrafterPair(id, CrafterStat.GoldOut)}, net last 60 min {CrafterLastHour(id, CrafterStat.GoldIn) - CrafterLastHour(id, CrafterStat.GoldOut)}"
+            );
+            lines.Add(
+                $"    gold out on materials {CrafterPair(id, CrafterStat.GoldMaterials)}, practice {CrafterPair(id, CrafterStat.GoldPractice)}, the rest on tools; trips to buy material {CrafterPair(id, CrafterStat.BuyTrips)}, came back empty {CrafterPair(id, CrafterStat.EmptyTrips)}; with no NPC in reach buying what they make {noBuyer[(int)id]}"
             );
         }
 

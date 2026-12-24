@@ -385,6 +385,18 @@ public static class BotEconomy
         return true;
     }
 
+    /// <summary>At a banker: moves <paramref name="amount"/> gold, or what there is, from the bank to the pack.</summary>
+    internal static void WithdrawAt(PlayerMobile bot, Banker banker, int amount)
+    {
+        amount = Math.Min(amount, Banker.GetBalance(bot));
+
+        if (amount > 0 && bot.Backpack != null && banker is { Deleted: false } && banker.Map == bot.Map &&
+            bot.InRange(banker.Location, BankerRange) && Banker.Withdraw(bot, amount))
+        {
+            GiveGold(bot, amount);
+        }
+    }
+
     /// <summary>Gives back gold taken by <see cref="TryPay"/>: to the bank, else the pack.</summary>
     public static void Refund(PlayerMobile bot, int amount)
     {

@@ -76,6 +76,22 @@ public sealed partial class BotBrain
         }
     }
 
+    /// <summary>The mobiles this bot skips now because it could not get to them, or null.</summary>
+    internal List<Serial> BlockedShopkeepers()
+    {
+        List<Serial> blocked = null;
+
+        foreach (var b in _blocked)
+        {
+            if (b.Mobile != Serial.Zero && Core.TickCount - b.Until < 0)
+            {
+                (blocked ??= new List<Serial>()).Add(b.Mobile);
+            }
+        }
+
+        return blocked;
+    }
+
     // It got there after all: the way is open, whatever failed before.
     private void ShopkeeperReached(Mobile npc)
     {

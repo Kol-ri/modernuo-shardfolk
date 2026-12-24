@@ -7,6 +7,14 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 ## Unreleased
 
 - Fix: a shopkeeper a bot cannot get to (behind a locked door, or with no free tile near it) is now skipped by that bot, so it uses another shop. Before, a fast trip to one was planned again ten seconds later, for hours. Only that shopkeeper is skipped, longer after each failure (`walkBlockMinutes`, then up to four hours), until the bot gets there once. Players near a shop no longer make a bot avoid it. The log names each such shopkeeper once.
+- Fix: crafters earn gold. They now reckon with what the NPCs they can reach really pay and ask, instead of the best price on any NPC's list:
+  - goods no NPC in reach buys are no longer made (they went to the bank), and training no longer costs an earning crafter gold;
+  - a sale goes to the NPC that pays most for the load, and further away by road when the load is worth the walk;
+  - materials are bought where the load earns most for the walk, never a handful from far away, and never stock another bot is already on its way to buy.
+- Fix: a crafter short of gold in its pack walked to the shop and came back with nothing while its bank had the gold. It now withdraws what it needs at a banker near home first, and keeps the gold for its next load when it banks its takings. One with no more than its reserve no longer stands idle: it buys materials that pay for themselves.
+- Fix: a tailor bought more hides than its pack could take, and they went to its bank. It now buys what it can carry.
+- Fix: tinkers with plenty of ingots but no boards went mining again and again. Crafters now gather only the material they are short of.
+- `[BotStats` shows what crafters spend on materials and on practice, their trips to buy material and how many came back empty, and crafters with nobody to sell to.
 
 ## v2.18.0 (2026-12-23)
 

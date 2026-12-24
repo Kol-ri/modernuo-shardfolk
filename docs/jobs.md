@@ -186,21 +186,25 @@ own house.
 own craft code: the real success chance (a failure uses up materials, as for a player), the
 real exceptional chance, real skill and stat gains, and tool wear. It leaves out recipes, items
 that need heat, an oven or a mill, items of a later expansion, and items that need materials of
-another speciality. It picks what to make by expected NPC price against material cost, at
-random among the profitable items, else among the three least bad. Items no NPC buys, or that
-went unsold on its last trip, it makes only while it holds fewer than 3 of that item and fewer
-than 10 such goods in all (pack and bank), so they never pile up. A crafter with nothing that pays at its skill
-practises: it makes the cheapest item it can still gain skill on (one an NPC buys first), and buys
-materials for it only within `crafterPractiseGold` a day (kept in `bots.json`, so a restart does
-not renew it). If it can gain on nothing it has the
-materials for, it makes the item that loses least, one an NPC buys first. While something
-does pay, `crafterTrainPercent` of its choices (default 20%) go to the cheapest item it can still
-gain skill on with a raw success chance of 0.5 or more (an NPC buyer first): items far below its
-skill pay best but, as for a player, give no gain. A crafter that trains for its next level
-(`Shardfolk.Mind`, see [Goals](../Shardfolk.Mind/README.md#goals)) does so more often, the extra only
-with items that earn gold. Like a
-player using "make last", it makes the same item up to 5 times in a row while it still can,
-then chooses again.
+another speciality. It picks what to make by the expected sale against the material cost, at
+random among the profitable items, the better ones more often.
+
+**Prices in reach.** What counts is what the NPCs it can walk to really pay and ask, not the best
+price on any NPC's list: the best payer within `vendorSearchRange` of home, else one within
+`maxWorkDistance` by road, for four fifths of its price (the walk). Material it bought costs what it
+paid; material it gathered counts as what an NPC would give for it. Prices are looked up again every ten
+minutes. An item no NPC in reach buys, or that went unsold on its last trip, is not made, so such
+goods do not pile up in the bank; a crafter with nobody to sell anything to does no work.
+
+**Practice.** While something pays, `crafterTrainPercent` of its choices (default 20%) go to the
+cheapest item that pays and that it can still gain skill on with a raw success chance of 0.5 or
+more: items far below its skill pay best but, as for a player, give no gain. A crafter that trains
+for its next level (`Shardfolk.Mind`, see [Goals](../Shardfolk.Mind/README.md#goals)) does so more
+often. A crafter with nothing that pays practises at a loss: it makes the item that loses least
+among those it can gain on, and buys materials for it only within `crafterPractiseGold` a day (kept
+in `bots.json`, so a restart does not renew it), only above its gold reserve and only from a shop
+within four times `vendorSearchRange`. Like a player using "make last", it makes the same item up to
+5 times in a row while it still can, then chooses again.
 
 **Tools and materials are bought.** A crafter buys its tool from an NPC, and a new one when it
 wears out; with no NPC selling one within `vendorSearchRange` of home it goes up to four times
@@ -210,40 +214,49 @@ It uses its most worn tool first (as a player uses up the old one before the new
 the pack are worn out before it buys another, and it keeps at most one spare: further tools of
 its trade go with its goods to an NPC or the bank. A tool breaks on the craft that uses its last
 use (ModernUO's own wear).
-Materials come from NPC shops at their real prices (the nearest shop with them in stock, as far as
-for a tool; twice that, if none nearer has them, only for a crafter that cannot gather its own,
-since near shops run out of ingots when many smiths and tinkers share them, and a town may have
-one shop of 20 boards). While something pays at its skill, it restocks only the materials that go
-into what pays and has not gone unsold: a tailor that can make leather goods that pay buys hides
-and leather, and no cloth (no cloth item pays at NPC prices), as what it made of the cloth would only
-lose. Only if no shop in reach sells what pays does it buy the rest, out of the daily
-`crafterPractiseGold`, as while it practises; and never while an add-on has it saving for
-something (a house, say). Only a shop
-with a road route from home counts (the road graph, where the facet has one): never one on an
+Materials come from NPC shops at their real prices. It buys only what goes into goods that pay even
+at the shop's price: a tailor that can make leather goods that pay buys hides and leather, and no
+cloth (no cloth item pays at NPC prices). It picks the shop where the load earns most for the walk,
+within `maxWorkDistance` by road, or twice that if it cannot gather its own. What counts is what the
+shop has left once other bots on their way there are served, what the bot can pay, and what it can carry
+and still work (hides weigh 5 stones each). Beyond `vendorSearchRange` it goes only for 10 units or
+more, and one more for every 40 tiles past 400. If no shop in reach sells what pays, it practises
+on the rest (see above), but never while an add-on has it saving for something (a house, say). Only a
+shop with a road route from home counts (the road graph, where the facet has one): never one on an
 island such as Skara Brae. A shop refills
 for bots as it does for players: an hour after its last refill, and an item that sold out comes
-back doubled, up to 999 (ModernUO's own restock), so supply grows where bots buy most. Buying
-happens only while the bot has more gold than its reserve (pack and bank): gold paid to NPCs
-leaves the economy. Without the gold or a
-shop in stock, smiths and tinkers mine and smelt their own ingots, carpenters and bowyers chop
+back doubled, up to 999 (ModernUO's own restock), so supply grows where bots buy most.
+
+As a player, a crafter pays for materials from its pack. It keeps a quarter of its gold reserve there;
+if the rest does not cover the load and its bank has the gold, it stops at a banker within
+`vendorSearchRange` of home first and withdraws what it needs. With no banker in reach it buys what
+its pack allows. Gold paid to NPCs leaves the economy.
+
+If nothing it could buy pays, smiths and tinkers mine and smelt their own ingots, carpenters and bowyers chop
 logs at a Tree waypoint (with an axe they bought, held in hand as lumberjacking requires: only one
 by a guarded town, in its guarded area or within 15 tiles of it, that the road graph joins to
 home, since bots chop with no thought of monsters), and
 a tailor waits. Gathering is simulated as for miners: each chop or mining cycle makes one real
 skill check (Lumberjacking or Mining over 0-100, as for ordinary logs and iron ore, with the
-shard's anti-macro limits) for gain, and yields the same either way. They gather only when short of materials: with
-plenty but nothing they may make (see the caps above) more would only fill the pack. Only smiths
+shard's anti-macro limits) for gain, and yields the same either way. They gather only when short of
+that very material and with a use for it: a tinker with ingots and no boards does not go mining. Only smiths
 and tinkers smelt or mine because they hold ore; a full pack of a crafter's own material, more
 than twice `crafterIngotsWanted`, goes to the bank.
 
 **Selling.** It sells its own work (items its speciality makes, made by a craft) to NPCs once it
 has 6 an NPC buys. Never sold: anything worn, its work tool, or a free outfit item (in hand or
-in the pack). A trip goes to the nearest NPC that buys any of them; what that one does not buy
-waits for a trip to another NPC in reach that does, and only goods no NPC in reach buys count as
-unsold (see the caps above). As NPCs buy only empty containers, it empties the boxes and crates
+in the pack). A trip goes to the NPC that pays most for the load, less the walk. One beyond
+`vendorSearchRange` (up to `maxWorkDistance`, by road) it visits only when the load brings a gold
+piece for every 4 tiles more than a near one would, or when its pack is full, and then not again until it
+has worked three times as long as the walk there and back takes. What an NPC does not buy
+waits for a trip to another one in reach that does, and only goods no NPC in reach buys count as
+unsold. When it banks its takings it keeps the gold for its next full load of materials in the
+pack, besides twice its reserve. As NPCs buy only empty containers, it empties the boxes and crates
 it made first: the key a crafted box holds is thrown away with it, anything else goes in the pack
 and is sold too. `[BotStats` shows, per speciality, how many crafters there are, items made,
-exceptional, failed and refused, tools bought, and gold in and out over the last hour.
+exceptional, failed and refused, tools bought, gold in and out (and how much went on materials and
+practice), trips to buy material and how many came back empty, and crafters with no NPC in reach that
+buys what they make.
 
 **Upgrading crafters from before specialities.** Each crafter without a speciality gets one
 once, in the outfit pass (`crafterSpecialities` on): rolled from its serial by `crafterMix`, with
