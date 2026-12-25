@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.20.0 (2026-12-25)
+
 - Bots count a creature's spells and fire breath when they judge how dangerous it is, so an evil mage now rates above an ogre and a dragon above an ogre lord. Hunting, fleeing, dungeon ratings, companions, player killers and news all go by the new rating; plain melee creatures rate as before, and no setting changed. Companions now rate a dragon hopeless (`dangerRefuse`) unless they are close to grandmaster.
 - Fix: bots kept beside the road on long walks, because the road graph's points were at the centre of their squares. Where a road crosses a square its point is now on the road. Needs a `[BotRoads build` on every facet.
 - Fix: `[BotRoads build` left a waypoint out when a crowd filled the tiles round it. Players, bots, NPCs and creatures standing about during the build no longer count; walls and locked doors still do. A build takes a little longer.
