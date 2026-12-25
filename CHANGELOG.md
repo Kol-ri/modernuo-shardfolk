@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix (`Shardfolk.PvP`): killers replace their bought gear with better pieces as they level or get stronger; before, they kept their first set until a player looted it. They buy one piece per trip with their own gold, only when nothing is missing, and keep attacking meanwhile, also when the new level adds a place to their set. The old piece is deleted once the new one is on. `[BotPvp` and `[BotWatch` show upgrades apart from missing pieces, and the new dev scene `[BotPvpTest scene upgrade` plays it.
+
 ## v2.19.0 (2026-12-25)
 
 - New add-on `Shardfolk.PvP`, off by default (`shardfolk.pvp.enabled`): on the facets staff switch on, a share of the adventurers and mages above novice become player killers, and a smaller share hunt criminals and murderers. They attack only where a player character sees them, only whom they think they can beat, and never the Young, hidden, idle, housed, trading, just revived, lately killed or befriended, nor anybody near guards. They fight at a player's pace with human reactions, stay in the world for 5 minutes after a fight, and get real murder counts that wear off while they run. See `Shardfolk.PvP/README.md`.

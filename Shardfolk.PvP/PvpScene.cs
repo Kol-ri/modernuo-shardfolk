@@ -34,7 +34,7 @@ public sealed class PvpScene
     /// <summary>The key of a borrowed bot's record in BotProfile.GetAddonData.</summary>
     internal const string UndoName = "pvp-scene";
 
-    internal const string Names = "attack, hunter, red, loot, shop, friend, bots";
+    internal const string Names = "attack, hunter, red, loot, shop, upgrade, friend, bots";
 
     internal const int StaffTiles = 12;
     internal const int CountdownMs = 10_000;
@@ -105,7 +105,7 @@ public sealed class PvpScene
     private long _chasedAt;
     private readonly HashSet<Serial> _helpers = new();
 
-    // scene shop: the purchase it sets out for.
+    // scene shop and upgrade: the purchase it sets out for.
     private PvpShopping.Offer? _offer;
 
     private PvpScene(Mobile staff, PlayerMobile player, string name)
@@ -186,7 +186,7 @@ public sealed class PvpScene
     internal void Bought(PlayerMobile bot, Item item, int price, Mobile vendor) =>
         Find(BotManager.GetBrain(bot))?.Goods.Bought(item, price, vendor);
 
-    /// <summary>Where a free piece goes that a bought one replaces: it is not deleted, as it goes back on at the end.</summary>
+    /// <summary>Where a piece goes that a bought one replaces: it is not deleted, as it goes back on at the end.</summary>
     internal Action<Item> TakenOff(PlayerMobile bot) =>
         Find(BotManager.GetBrain(bot)) is { Goods: { } goods } ? item => goods.PutAside(bot, item) : null;
 
@@ -439,7 +439,9 @@ public sealed class PvpScene
         return player == null ? $"there is no player character within {StaffTiles} tiles of you" : null;
     }
 
-    // Nobody fights in scene shop, and shops are in towns.
+    // Nobody fights in these, and shops are in towns.
+    private static bool IsShopping(string scene) => scene is "shop" or "upgrade";
+
     private static string WhyNotPlayer(PlayerMobile player, string scene) =>
         !player.Alive ? "is dead" :
         player.Young ? "is Young" :
@@ -447,7 +449,7 @@ public sealed class PvpScene
         BaseHouse.FindHouseAt(player) != null ? "is in a house" :
         PvpTargets.IsIdle(player, Core.TickCount) ? "has not moved, spoken or fought for 10 minutes: let it take a few steps" :
         scene == "loot" && !CarriesLoot(player) ? "carries no loose gold and no reagents: put some in its pack, and something a killer must not take" :
-        scene != "shop" && PvpGuards.NearLine(player.Map, player.Location) ? $"is within reach of guards ({PvpGuards.LineTiles} tiles)" :
+        !IsShopping(scene) && PvpGuards.NearLine(player.Map, player.Location) ? $"is within reach of guards ({PvpGuards.LineTiles} tiles)" :
         player.HasTrade ? "is in a trade" :
         PvpTargets.WhyOff(player) is { } off ? $"is where no bot fights: {off}" : null;
 
@@ -483,6 +485,10 @@ public sealed class PvpScene
             case "shop":
                 {
                     return PrepareShop();
+                }
+            case "upgrade":
+                {
+                    return PrepareUpgrade();
                 }
             case "hunter":
                 {
@@ -599,6 +605,89 @@ public sealed class PvpScene
         return Then(CountdownMs, "then it goes shopping: follow it", GoShopping);
     }
 
+    // ---- scene upgrade ---------------------------------------------------------------------------
+
+    /// <summary>
+    /// A killer with a whole set, one piece of it from a lower level, goes to buy the better one. First choice is a killer
+    /// that really wears such a piece; else the scene lends it one and keeps its own until the end.
+    /// </summary>
+    private string PrepareUpgrade()
+    {
+        BotBrain best = null;
+        var bestRank = -1;
+
+        foreach (var state in PvpRoles.All)
+        {
+            if (!IsFree(state, PvpRole.Killer, out var brain, out var bot) || bot.Murderer || !HasOrCanBuySet(state, bot, out var whole))
+            {
+                continue;
+            }
+
+            // What it lacks of its set the scene buys first (Place).
+            var budget = PvpShopping.Budget(state, bot) - (whole ? 0 : PvpGear.PriceOf(PvpGear.Missing(state, bot)));
+            var wanted = PvpGear.Needs(state, bot);
+            wanted.RemoveAll(need => !BotPrices.TryGetNpcPrice(need.Best, out var price) || price > budget);
+
+            var lower = wanted.FindAll(need => PvpGear.Find(state, bot, need) is { } own && PvpGear.IsBetter(bot, need.Best, own));
+            var rank = whole ? 2 : 1;
+
+            if (rank > bestRank && FindUpgrade(brain, bot, lower) is { } real)
+            {
+                best = brain;
+                bestRank = rank;
+                _offer = real;
+                continue;
+            }
+
+            wanted.RemoveAll(need => need.Types.Length < 2);
+            rank = whole ? 1 : 0;
+
+            if (rank > bestRank && FindUpgrade(brain, bot, wanted) is { } lent)
+            {
+                best = brain;
+                bestRank = rank;
+                _offer = lent;
+            }
+        }
+
+        if (Bring(
+                best,
+                $"killer that is free, not red{_poor}, can pay for one better piece besides, and has a shop for it within {PvpShopping.SearchTiles} tiles of the player by road"
+            ) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var main = Main;
+        var body = main.Body;
+        var trip = _offer!.Value;
+        var role = PvpRoles.Get(best);
+        var worn = PvpGear.Find(role, body, trip.Need);
+        var isLent = !PvpGear.IsBetter(body, trip.Type, worn);
+
+        if (isLent)
+        {
+            main.Goods.PutAside(body, worn);
+            worn = trip.Need.Types[1].CreateInstance<Item>();
+            main.Goods.Lend(worn);
+            body.Backpack.DropItem(worn);
+            PvpGear.NoteBought(role, worn);
+            BotOutfits.WearOwn(body, role.Profile, worn, TakenOff(body));
+        }
+
+        Note(
+            $"{main.Name} has a whole set of its own; its {PvpGear.NameOf(worn.GetType())} is from a lower level{(isLent ? " (lent by the scene)" : "")}, " +
+            $"and its level now asks for {PvpGear.NameOf(trip.Type)}"
+        );
+
+        return Then(CountdownMs, "then it goes shopping: follow it", GoShopping);
+    }
+
+    private PvpShopping.Offer? FindUpgrade(BotBrain brain, PlayerMobile bot, List<GearNeed> wanted) =>
+        wanted.Count > 0 && PvpShopping.FindOffer(brain, bot, _player.Location, wanted, wanted.ConvertAll(need => need.Best)) is { } offer
+            ? offer with { Upgrade = true }
+            : null;
+
     private void GoShopping()
     {
         var main = Main;
@@ -695,6 +784,12 @@ public sealed class PvpScene
         if (names.Count > 0)
         {
             Note($"{bot.Name} bought for the scene, with its own gold: {string.Join(", ", names)} ({paid} gold)");
+        }
+
+        // Nobody loots it on a shopping trip.
+        if (IsShopping(_name))
+        {
+            return;
         }
 
         // As after a visit to its bank.
@@ -1050,7 +1145,7 @@ public sealed class PvpScene
                 );
 
                 if (!BotPopulator.TryFindNearestSpot(map, p, 0, out var spot, bot) || spot == centre ||
-                    taken != default && BotEconomy.Distance(spot, taken) < 3 || _name != "shop" && PvpGuards.NearLine(map, spot) ||
+                    taken != default && BotEconomy.Distance(spot, taken) < 3 || !IsShopping(_name) && PvpGuards.NearLine(map, spot) ||
                     BaseHouse.FindHouseAt(spot, map, 16) != null ||
                     BotEconomy.Distance(spot, centre) > 1 && !new MovementPath(_player, spot).Success)
                 {

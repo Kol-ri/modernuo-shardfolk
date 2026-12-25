@@ -49,6 +49,9 @@ internal sealed class PvpSceneGoods
     private readonly List<Thing> _things = new();
     private readonly List<Purchase> _bought = new();
     private readonly List<Taken> _taken = new();
+
+    // Pieces the scene made for the bot to wear: they go at the end, wherever they are.
+    private readonly List<(uint Serial, string Name)> _lent = new();
     private int _pack;
     private int _bank;
 
@@ -128,9 +131,25 @@ internal sealed class PvpSceneGoods
         Keep();
     }
 
-    /// <summary>Puts a piece where nobody gets at it until the end: a free one it took off, or one a player is supposed to have looted.</summary>
+    /// <summary>The scene made this piece, and the bot is to wear it as one of its own.</summary>
+    internal void Lend(Item item)
+    {
+        _lent.Add((item.Serial.Value, item.GetType().Name));
+        Keep();
+    }
+
+    /// <summary>
+    /// Puts a piece where nobody gets at it until the end: one it took off, or one a player is supposed to have looted.
+    /// What the scene lent is deleted, as nobody gets that back.
+    /// </summary>
     internal void PutAside(PlayerMobile bot, Item item)
     {
+        if (_lent.Exists(lent => lent.Serial == item.Serial.Value))
+        {
+            item.Delete();
+            return;
+        }
+
         if (World.FindItem((Serial)_bag) is not Container { Deleted: false } bag)
         {
             bag = new Bag { Name = "put aside for a PvP test", Movable = false, LootType = LootType.Blessed };
@@ -153,6 +172,7 @@ internal sealed class PvpSceneGoods
         // First what lies about: bodies are emptied before anybody's things are counted.
         foreach (var goods in all)
         {
+            goods.DeleteLent();
             goods.EmptyBody();
         }
 
@@ -169,6 +189,17 @@ internal sealed class PvpSceneGoods
             }
 
             goods.Forget();
+        }
+    }
+
+    private void DeleteLent()
+    {
+        foreach (var (serial, name) in _lent)
+        {
+            if (World.FindItem((Serial)serial) is { Deleted: false } item && item.GetType().Name == name)
+            {
+                item.Delete();
+            }
         }
     }
 
@@ -537,14 +568,16 @@ internal sealed class PvpSceneGoods
         BotManager.SaveProfiles();
     }
 
-    // "pack;bank;bag;gold lost;lost to|supplies|things|bought|taken|supplies on its body", the lists as "a:b:c,a:b:c".
+    // "pack;bank;bag;gold lost;lost to|supplies|things|bought|taken|supplies on its body|lent", the lists as "a:b:c,a:b:c".
+    // v2.19.0 wrote no last part.
     private string Write() =>
         string.Create(
             CultureInfo.InvariantCulture,
             $"{_pack};{_bank};{_bag};{_goldLost};{_lostTo}|{string.Join(',', _supplies)}|" +
             $"{string.Join(',', _things.ConvertAll(t => $"{t.Serial}:{t.Amount}:{(t.Worn ? 1 : 0)}:{t.Name}"))}|" +
             $"{string.Join(',', _bought.ConvertAll(b => $"{b.Serial}:{b.Price}:{b.Vendor}:{b.Name}"))}|" +
-            $"{string.Join(',', _taken.ConvertAll(t => $"{t.From}:{t.Type}:{t.Amount}"))}|{string.Join(',', _onBody)}"
+            $"{string.Join(',', _taken.ConvertAll(t => $"{t.From}:{t.Type}:{t.Amount}"))}|{string.Join(',', _onBody)}|" +
+            $"{string.Join(',', _lent.ConvertAll(l => $"{l.Serial}:{l.Name}"))}"
         );
 
     /// <summary>What a run that was stopped kept, or null.</summary>
@@ -552,7 +585,7 @@ internal sealed class PvpSceneGoods
     {
         var parts = profile.GetAddonData(DataName)?.Split('|');
 
-        if (parts is not { Length: 6 } || parts[0].Split(';') is not { Length: 5 } head)
+        if (parts is not { Length: 6 or 7 } || parts[0].Split(';') is not { Length: 5 } head)
         {
             return null;
         }
@@ -588,6 +621,11 @@ internal sealed class PvpSceneGoods
             {
                 goods._taken.Add(new Taken((uint)Number(f, 0), (int)Number(f, 1), (int)Number(f, 2)));
             }
+        }
+
+        foreach (var f in Entries(parts.Length > 6 ? parts[6] : "", 2))
+        {
+            goods._lent.Add(((uint)Number(f, 0), f[1]));
         }
 
         return goods;

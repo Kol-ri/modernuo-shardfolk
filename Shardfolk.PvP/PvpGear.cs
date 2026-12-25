@@ -11,6 +11,13 @@
 //  sell it for is left out, asked of the shops' prices at run time: buying such a piece and
 //  handing it to a player would make gold.
 //
+//  Two lists come out of that. Missing: places of its set with nothing of its own in them; it attacks
+//  nobody until they are filled. Upgrades: what a killer with a whole set would wear instead now
+//  that its level is higher or it is stronger, also in places its set did not have; it attacks all
+//  the same. So the places its set has are kept (PvpState.Places) from when it is first complete.
+//  Only ever a step up (IsBetter), and a piece it settled for is good enough until its next level
+//  (PvpState.GoodEnough). What a better piece replaces goes at once (DropSpares).
+//
 //  When a bot stops being a killer, what it wears becomes its outfit like any other bot's
 //  (Release); becoming one again starts with buying.
 // =====================================================================================
@@ -44,15 +51,23 @@ public static class PvpGear
                (!BotPrices.TryGetNpcBuyPrice(type, out var paid) || paid < price);
     }
 
-    /// <summary>The set the bot needs at its level, most important first; places no shop sells anything for are left out.</summary>
+    /// <summary>The level it dresses for: what its skills give, and never lower than before.</summary>
+    internal static int LevelOf(PvpState state, PlayerMobile bot)
+    {
+        Func<SkillName, double> skill = s => bot.Skills[s].Base;
+        var level = BotOutfitBuilder.RoleOf(state.Profile.Job) == OutfitRole.Mage ? BotOutfitBuilder.MageLevel(skill) : BotOutfitBuilder.FighterLevel(skill);
+        return Math.Max(level, state.Profile.OutfitTier);
+    }
+
+    /// <summary>
+    /// The set the bot needs at its level, most important first; places no shop sells anything for are left out, and a
+    /// shield while its own weapon takes both hands.
+    /// </summary>
     internal static List<GearNeed> Needs(PvpState state, PlayerMobile bot)
     {
-        var profile = state.Profile;
-        Func<SkillName, double> skill = s => bot.Skills[s].Base;
-        var level = BotOutfitBuilder.RoleOf(profile.Job) == OutfitRole.Mage ? BotOutfitBuilder.MageLevel(skill) : BotOutfitBuilder.FighterLevel(skill);
         var needs = new List<GearNeed>();
 
-        foreach (var piece in BotOutfits.GearFor(bot, profile, Math.Max(level, profile.OutfitTier)))
+        foreach (var piece in BotOutfits.GearFor(bot, state.Profile, LevelOf(state, bot)))
         {
             var types = new List<Type>(1 + piece.Fallbacks.Length);
             Add(types, piece.Type);
@@ -68,8 +83,29 @@ public static class PvpGear
             }
         }
 
+        if (needs.Exists(need => IsShield(need.Best)) && needs.Find(need => IsWeapon(need.Best)) is { Types: not null } weapon &&
+            Find(state, bot, weapon) is { } own && TakesBothHands(own))
+        {
+            needs.RemoveAll(need => IsShield(need.Best));
+        }
+
         return needs;
     }
+
+    private static bool IsShield(Type type) => type.IsSubclassOf(typeof(BaseShield));
+
+    private static bool IsWeapon(Type type) => type.IsSubclassOf(typeof(BaseWeapon));
+
+    private static bool TakesBothHands(Item item) => item is BaseWeapon && LayerOf(item) == Layer.TwoHanded;
+
+    // By the outfit rules: the item itself need not know its layer yet.
+    private static Layer LayerOf(Item item) =>
+        BotOutfits.Rules is { } rules && rules.TryGet(item.GetType().Name, out var rule) ? rule.Layer : item.Layer;
+
+    /// <summary>The place in a set: a weapon's is always the same one, whichever hands it takes; the other hand's is the shield's.</summary>
+    internal static Layer PlaceOf(GearNeed need) => IsWeapon(need.Best) ? Layer.OneHanded : need.Layer;
+
+    private static Layer PlaceOf(Item item) => item is BaseWeapon ? Layer.OneHanded : LayerOf(item);
 
     private static void Add(List<Type> types, string piece)
     {
@@ -79,37 +115,113 @@ public static class PvpGear
         }
     }
 
-    /// <summary>The pieces of its set it does not have, worn or in its pack.</summary>
+    /// <summary>The pieces of its set it does not have, worn or in its pack. Once it had a whole set, only the places that had.</summary>
     internal static List<GearNeed> Missing(PvpState state, PlayerMobile bot)
     {
         var missing = Needs(state, bot);
-        missing.RemoveAll(need => Find(state, bot, need) != null);
+        missing.RemoveAll(need => Find(state, bot, need) != null || !IsOfItsSet(state, need));
         return missing;
     }
 
-    /// <summary>The bot's own ordinary piece for this place: worn, else in the pack (a spell knocks a weapon there), or null.</summary>
+    private static bool IsOfItsSet(PvpState state, GearNeed need) => state.Places.Count == 0 || state.Places.Contains(PlaceOf(need));
+
+    /// <summary>
+    /// What it would wear instead of what it has, or in a place its set does not have yet; each with only the types that are
+    /// a step up. Pieces it lacks are not in it: those come first (<see cref="Missing"/>).
+    /// </summary>
+    internal static List<GearNeed> Upgrades(PvpState state, PlayerMobile bot)
+    {
+        var level = LevelOf(state, bot);
+        var upgrades = new List<GearNeed>();
+
+        foreach (var need in Needs(state, bot))
+        {
+            var own = Find(state, bot, need);
+
+            if (own == null && IsOfItsSet(state, need))
+            {
+                continue;
+            }
+
+            // By its own strength: a blessing wears off, and the piece would come off with it.
+            var types = Array.FindAll(
+                need.Types,
+                type => IsBetter(bot, type, own) && (!BotOutfits.Rules.TryGet(type.Name, out var rule) || rule.Str <= bot.RawStr)
+            );
+
+            if (types.Length > 0 && !(state.GoodEnough.TryGetValue(PlaceOf(need), out var settled) && settled == (types[0].Name, level)))
+            {
+                upgrades.Add(new GearNeed(need.Layer, types));
+            }
+        }
+
+        return upgrades;
+    }
+
+    /// <summary>A step up from <paramref name="own"/> (null: nothing there).</summary>
+    internal static bool IsBetter(PlayerMobile bot, Type type, Item own) => own == null || Below(bot, type) < Below(bot, own.GetType());
+
+    // How far below the best it is, to compare pieces for one place. A weapon counts first by the level of its skill, so
+    // that one of another skill is a step up only when the bot is a level better with it, or it is a better make.
+    private static int Below(PlayerMobile bot, Type type)
+    {
+        const int levels = 4;
+        const int rungs = 100;
+
+        var rung = BotOutfitBuilder.RungOf(type.Name);
+
+        if (rung < 0)
+        {
+            return int.MaxValue;
+        }
+
+        return BotOutfitBuilder.WeaponSkillOf(type.Name) is { } skill ? (levels - BotOutfitBuilder.LevelOf(bot.Skills[skill].Base)) * rungs + rung : rung;
+    }
+
+    /// <summary>Its set is complete: from now on what is missing is judged by the places it has filled.</summary>
+    internal static void NoteWhole(PvpState state, PlayerMobile bot)
+    {
+        var needs = Needs(state, bot);
+
+        if (needs.Count == 0 || needs.Exists(need => Find(state, bot, need) == null && IsOfItsSet(state, need)))
+        {
+            return;
+        }
+
+        var more = false;
+
+        foreach (var need in needs)
+        {
+            more |= Find(state, bot, need) != null && state.Places.Add(PlaceOf(need));
+        }
+
+        if (more)
+        {
+            state.Keep();
+        }
+    }
+
+    /// <summary>
+    /// The bot's own ordinary piece for this place, or null: the best it has, and of equals the one it wears. It may be in
+    /// the pack (a spell knocks a weapon there).
+    /// </summary>
     internal static Item Find(PvpState state, PlayerMobile bot, GearNeed need)
     {
-        foreach (var item in bot.Items)
+        var place = PlaceOf(need);
+        return Better(state, bot, bot.Backpack?.Items, place, Better(state, bot, bot.Items, place, null));
+    }
+
+    private static Item Better(PvpState state, PlayerMobile bot, List<Item> items, Layer place, Item than)
+    {
+        foreach (var item in items ?? [])
         {
-            if (IsOwn(state, item) && Fills(item, need))
+            if (IsOwn(state, item) && PlaceOf(item) == place && IsBetter(bot, item.GetType(), than))
             {
-                return item;
+                than = item;
             }
         }
 
-        if (bot.Backpack is { } pack)
-        {
-            foreach (var item in pack.Items)
-            {
-                if (IsOwn(state, item) && Fills(item, need))
-                {
-                    return item;
-                }
-            }
-        }
-
-        return null;
+        return than;
     }
 
     /// <summary>A piece it paid for: what it finds on a monster or is handed by a player is goods like any other.</summary>
@@ -123,13 +235,6 @@ public static class PvpGear
         state.Bought.Add(item.Serial.Value);
         state.Keep();
     }
-
-    // A weapon has to be for the skill it fights with. Any armour for that place will do.
-    private static bool Fills(Item item, GearNeed need) =>
-        item is BaseWeapon
-            ? need.Best.IsSubclassOf(typeof(BaseWeapon)) &&
-              BotOutfitBuilder.WeaponSkillOf(item.GetType().Name) == BotOutfitBuilder.WeaponSkillOf(need.Best.Name)
-            : need.Best.IsSubclassOf(typeof(BaseArmor)) && item.Layer == need.Layer;
 
     /// <summary>What these pieces cost at the cheapest NPC.</summary>
     internal static int PriceOf(List<GearNeed> needs)
@@ -163,15 +268,26 @@ public static class PvpGear
     /// <summary>Why a killer may not attack for want of gear, or null: it has a whole set of its own.</summary>
     internal static string WhyNotReady(PvpState state, PlayerMobile bot)
     {
-        var needs = Needs(state, bot);
-
-        if (needs.Count == 0)
+        if (Needs(state, bot).Count == 0)
         {
             return "no shop sells armour or a weapon it could use";
         }
 
-        needs.RemoveAll(need => Find(state, bot, need) != null);
-        return needs.Count == 0 ? null : $"it still has to buy {NamesOf(needs)} ({PriceOf(needs)} gold; it has {Gold(bot)})";
+        var missing = Missing(state, bot);
+        return missing.Count == 0 ? null : $"it still has to buy {NamesOf(missing)} ({PriceOf(missing)} gold; it has {Gold(bot)})";
+    }
+
+    /// <summary>"plate chest for its chain chest, plate helm where it has none".</summary>
+    internal static string DescribeUpgrades(PvpState state, PlayerMobile bot, List<GearNeed> upgrades)
+    {
+        var names = new List<string>(upgrades.Count);
+
+        foreach (var need in upgrades)
+        {
+            names.Add($"{NameOf(need.Best)} {(Find(state, bot, need) is { } own ? $"for its {NameOf(own.GetType())}" : "where it has none")}");
+        }
+
+        return string.Join(", ", names);
     }
 
     internal static string NamesOf(List<GearNeed> needs)
@@ -189,8 +305,9 @@ public static class PvpGear
     internal static string NameOf(Type type) => BotPrompt.Words(type.Name).ToLowerInvariant();
 
     /// <summary>
-    /// Puts on what it carries: its own pieces, and free ones put in its pack earlier (never in place of its own). With a
-    /// whole set of its own the free gear that is left goes to <paramref name="takenOff"/>, or is deleted without one.
+    /// Puts on what it carries: its own pieces, the best for each place, and free ones put in its pack earlier (never in
+    /// place of its own). Its own pieces that are of no more use go, and with a whole set of its own the free gear that is
+    /// left: to <paramref name="takenOff"/>, or deleted without one.
     /// </summary>
     internal static void PutOn(PvpState state, PlayerMobile bot, Action<Item> takenOff = null)
     {
@@ -200,19 +317,20 @@ public static class PvpGear
         }
 
         var needs = Needs(state, bot);
-        var whole = needs.Count > 0;
 
         foreach (var need in needs)
         {
-            var item = Find(state, bot, need);
-            whole &= item != null;
-
-            if (item != null && item.Parent == pack && !(bot.FindItemOnLayer(item.Layer) is { } worn && IsOwn(state, worn)))
+            // In the pack it is better than what the bot wears of its own there, if anything.
+            if (Find(state, bot, need) is { } item && item.Parent == pack)
             {
                 BotOutfits.WearOwn(bot, state.Profile, item, takenOff);
             }
         }
 
+        DropSpares(state, bot, pack, takenOff);
+        NoteWhole(state, bot);
+
+        var whole = needs.Count > 0 && Missing(state, bot).Count == 0;
         List<Item> free = null;
 
         foreach (var item in pack.Items)
@@ -256,6 +374,50 @@ public static class PvpGear
         }
     }
 
+    // Its own pieces in the pack that what it wears of its own is as good as, and a shield beside a weapon for both hands.
+    private static void DropSpares(PvpState state, PlayerMobile bot, Container pack, Action<Item> takenOff)
+    {
+        var bothHands = bot.Items.Exists(item => IsOwn(state, item) && TakesBothHands(item));
+        List<Item> spares = null;
+
+        foreach (var item in pack.Items)
+        {
+            if (IsOwn(state, item) &&
+                (bothHands && item is BaseShield ||
+                    Better(state, bot, bot.Items, PlaceOf(item), null) is { } worn && !IsBetter(bot, item.GetType(), worn)))
+            {
+                (spares ??= []).Add(item);
+            }
+        }
+
+        if (spares == null)
+        {
+            return;
+        }
+
+        foreach (var item in spares)
+        {
+            if (bothHands && item is BaseShield)
+            {
+                state.Places.Remove(Layer.TwoHanded);
+                state.GoodEnough.Remove(Layer.TwoHanded);
+            }
+
+            state.Bought.Remove(item.Serial.Value);
+
+            if (takenOff != null)
+            {
+                takenOff(item);
+            }
+            else
+            {
+                item.Delete();
+            }
+        }
+
+        state.Keep();
+    }
+
     /// <summary>It is no killer any more: what it wears is its outfit now, blessed and fixed like any other bot's.</summary>
     internal static void Release(PvpState state)
     {
@@ -264,15 +426,16 @@ public static class PvpGear
             BotOutfits.Adopt(bot);
         }
 
-        state.SettleFor = null;
-        state.GearFails = 0;
-        state.GearWhy = null;
+        state.Gear = new GearTrips();
+        state.Upgrade = new GearTrips();
         state.SavingKnown = false;
         ForgetDemand();
 
-        if (state.Bought.Count > 0)
+        if (state.Bought.Count > 0 || state.Places.Count > 0 || state.GoodEnough.Count > 0)
         {
             state.Bought.Clear();
+            state.Places.Clear();
+            state.GoodEnough.Clear();
             state.Keep();
         }
     }
@@ -296,10 +459,13 @@ public static class PvpGear
         return (int)Math.Min(int.MaxValue, (long)state.Saving + state.Profile.GoldReserve);
     }
 
-    /// <summary>How far the killers are with their sets, for [BotPvp and the log: a whole set, able to pay for one, saving, and what the savers lack.</summary>
+    /// <summary>
+    /// How far the killers are with their sets, for [BotPvp and the log: a whole set, able to pay for one, saving, and what
+    /// the savers lack; and apart from that, which of those with a whole set want better pieces.
+    /// </summary>
     internal static string Overview()
     {
-        int whole = 0, able = 0, saving = 0;
+        int whole = 0, able = 0, saving = 0, upgrading = 0, upgrades = 0, canUpgrade = 0;
         long lacking = 0;
         var most = 0L;
 
@@ -311,11 +477,16 @@ public static class PvpGear
             }
 
             var missing = Missing(state, bot);
-            var lacks = PriceOf(missing) - PvpShopping.Budget(state, bot);
+            var budget = PvpShopping.Budget(state, bot);
+            var lacks = PriceOf(missing) - budget;
 
             if (missing.Count == 0)
             {
                 whole++;
+                var better = Upgrades(state, bot);
+                upgrades += better.Count;
+                upgrading += better.Count > 0 ? 1 : 0;
+                canUpgrade += better.Exists(need => BotPrices.TryGetNpcPrice(PvpShopping.TypeFor(state.Upgrade, need), out var price) && price <= budget) ? 1 : 0;
             }
             else if (lacks <= 0)
             {
@@ -330,7 +501,9 @@ public static class PvpGear
         }
 
         return $"Killers' gear: {whole} have a whole set of their own, {able} can pay for what they lack, {saving} still save" +
-               (saving > 0 ? $" ({lacking / saving} gold short on average, {most} at most)" : "");
+               (saving > 0 ? $" ({lacking / saving} gold short on average, {most} at most)" : "") +
+               $". Upgrades: {upgrading} with a whole set want better pieces for their level" +
+               (upgrading > 0 ? $" ({upgrades} in all), {canUpgrade} can pay for one now" : "");
     }
 
     // ---- What shops could stock --------------------------------------------------------
@@ -341,7 +514,7 @@ public static class PvpGear
     private static bool _demandKnown;
     private static long _demandAt;
 
-    /// <summary>How many killers that live within reach of a shop lack this piece and could pay for it. Looked up every five minutes.</summary>
+    /// <summary>How many killers that live within reach of a shop want this piece, missing or better than theirs, and could pay for it. Looked up every five minutes.</summary>
     internal static int Demand(Map map, Point3D shop, Type type)
     {
         if (!PvpFacets.IsOn(map) || PvpConfig.GearFrom == "npc")
@@ -384,20 +557,27 @@ public static class PvpGear
                 continue;
             }
 
-            var missing = Missing(state, bot);
+            var wanted = Missing(state, bot);
+            var trips = state.Gear;
             var budget = PvpShopping.Budget(state, bot);
 
             // It does not begin a first set before it can pay for all of it.
-            if (missing.Count == 0 || !HasBegun(state, bot) && budget < PriceOf(missing))
+            if (wanted.Count > 0 && !HasBegun(state, bot) && budget < PriceOf(wanted))
             {
                 continue;
             }
 
+            if (wanted.Count == 0)
+            {
+                wanted = Upgrades(state, bot);
+                trips = state.Upgrade;
+            }
+
             var home = new Point3D(state.Profile.HomeX, state.Profile.HomeY, state.Profile.HomeZ);
 
-            foreach (var need in missing)
+            foreach (var need in wanted)
             {
-                var type = PvpShopping.TypeFor(state, need);
+                var type = PvpShopping.TypeFor(trips, need);
 
                 if (BotPrices.TryGetNpcPrice(type, out var price) && price <= budget)
                 {

@@ -122,12 +122,20 @@ public static class PvpStats
         if (state.Role == PvpRole.Killer)
         {
             var missing = PvpGear.Missing(state, bot);
-            var needs = PvpGear.Needs(state, bot).Count;
-            var why = missing.Count == 0 ? "" : $"; lacks {PvpGear.NamesOf(missing)}{(state.GearWhy == null ? "" : $": {state.GearWhy}")}";
+            var owned = PvpGear.Needs(state, bot).FindAll(need => PvpGear.Find(state, bot, need) != null).Count;
+            var why = missing.Count == 0 ? "" : $"; lacks {PvpGear.NamesOf(missing)}{(state.Gear.Why == null ? "" : $": {state.Gear.Why}")}";
             lines.Add(
-                $"PvP: {needs - missing.Count} of the {needs} pieces of its set are its own{why}; " +
+                $"PvP: {owned} of the {owned + missing.Count} pieces of its set are its own{why}; " +
                 $"it carries {BotEconomy.PackGold(bot)} of its {PvpGear.Gold(bot)} gold (its share: {PvpLoot.Carried(bot)})"
             );
+
+            if (missing.Count == 0 && PvpGear.Upgrades(state, bot) is { Count: > 0 } upgrades)
+            {
+                lines.Add(
+                    $"PvP: its set is whole; upgrades it wants at its level: {PvpGear.DescribeUpgrades(state, bot, upgrades)}" +
+                    (state.Upgrade.Why == null ? "" : $" ({state.Upgrade.Why})")
+                );
+            }
         }
 
         if (brain.MustStay)

@@ -321,6 +321,30 @@ public static class BotOutfitBuilder
             _                 => null
         };
 
+    // Every ladder a piece can stand on. HelmPlate holds the pieces of HelmClose too, in the same order.
+    private static readonly string[][] Ladders =
+        { Chest, Legs, Arms, Gloves, Neck, HelmPlate, Shields, SwordsLadder, MacingLadder, FencingLadder, ArcheryLadder };
+
+    /// <summary>
+    /// How far below the best of its ladder an armour, shield or weapon type stands: 0 is the best, and pieces for the same
+    /// place (weapons: of the same skill) compare by it. A female chest stands where the male one does. -1: on no ladder.
+    /// </summary>
+    public static int RungOf(string type)
+    {
+        foreach (var ladder in Ladders)
+        {
+            for (var i = 0; i < ladder.Length; i++)
+            {
+                if (ladder[i] == type || FemaleVariant(ladder[i]) == type)
+                {
+                    return i;
+                }
+            }
+        }
+
+        return -1;
+    }
+
     // The female chest of each material, where ModernUO has one (same Str and meditation).
     private static string FemaleVariant(string type) =>
         type switch
