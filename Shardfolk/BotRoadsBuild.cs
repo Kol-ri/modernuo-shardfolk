@@ -4,8 +4,10 @@
 //  [BotRoads build [facet]: builds a facet's road graph on the world thread, in slices of
 //  about SliceMs, leaving a timer tick free between slices so the shard keeps running.
 //
-//    1. Nodes: one per roadGridTiles cell, the first standable spot (no water, not inside a
-//       multi) on a fixed spiral of radius 4 round the cell's centre.
+//    1. Nodes: one per roadGridTiles cell, on a standable spot (no water, not inside a multi):
+//       the road tile nearest the cell's centre with road on all sides or, in a cell without
+//       one, the first spot on a fixed spiral of radius 4 round the centre. A road spot that is
+//       cut off (a paved floor in a shut building) gives way to the spiral's.
 //    2. Waypoints on the facet become extra nodes.
 //    3. Edges: each node to its 8 grid neighbours, kept only when ModernUO's pathfinder
 //       (BitmapAStarAlgorithm, a 38-tile box) walks there and back. Each waypoint to each of
@@ -235,6 +237,148 @@ public static class BotRoadsBuild
         Timer.DelayCall(TimeSpan.FromMilliseconds(Timer.TickRate), RunSlice);
     }
 
+    // ---- Where a cell's node goes -------------------------------------------------------
+
+    /// <summary>A cell's tiles as offsets from its corner, nearest its centre first, a fixed order among equals.</summary>
+    internal static (int Dx, int Dy)[] CellOrder(int grid)
+    {
+        var order = new (int Dx, int Dy)[grid * grid];
+        var keys = new int[order.Length];
+
+        for (var i = 0; i < order.Length; i++)
+        {
+            order[i] = (i % grid, i / grid);
+            var dx = i % grid - grid / 2;
+            var dy = i / grid - grid / 2;
+            keys[i] = (dx * dx + dy * dy) * order.Length + i;
+        }
+
+        Array.Sort(keys, order);
+        return order;
+    }
+
+    /// <summary>
+    /// The standable tile inside a road nearest the centre of the cell whose corner is <paramref name="left"/>,
+    /// <paramref name="top"/>, so routes run along roads. Never outside the cell, or two cells could share a node.
+    /// <paramref name="cellOrder"/>: <see cref="CellOrder"/> of the grid.
+    /// </summary>
+    internal static bool TryRoadSpot(Map map, (int Dx, int Dy)[] cellOrder, int left, int top, out Point3D spot)
+    {
+        for (var i = 0; i < cellOrder.Length; i++)
+        {
+            var x = left + cellOrder[i].Dx;
+            var y = top + cellOrder[i].Dy;
+
+            // At the ground's own height: above it is a floor or a roof built over the road.
+            if (InsideRoad(map, x, y) && TrySpot(map, x, y, out spot) && spot.Z == map.GetAverageZ(x, y))
+            {
+                return true;
+            }
+        }
+
+        spot = default;
+        return false;
+    }
+
+    /// <summary>The first standable tile on the spiral round the cell's centre.</summary>
+    internal static bool TryCentreSpot(Map map, int left, int top, int grid, out Point3D spot)
+    {
+        for (var i = 0; i < Spiral.Length; i++)
+        {
+            if (TrySpot(map, left + grid / 2 + Spiral[i].Dx, top + grid / 2 + Spiral[i].Dy, out spot))
+            {
+                return true;
+            }
+        }
+
+        spot = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Should a cell's node move from its road spot back to <paramref name="centre"/>, its spot on the spiral? Only
+    /// if no walk joins the two and the road spot walks to fewer of the <paramref name="neighbours"/>, or to none:
+    /// a paved floor in a shut building must not cut off a cell that the street beside it links.
+    /// </summary>
+    internal static bool RoadSpotCutOff(Mobile walker, Map map, Point3D road, Point3D centre, ReadOnlySpan<Point3D> neighbours)
+    {
+        if (WalksBothWays(walker, map, road, centre))
+        {
+            return false;
+        }
+
+        var fromRoad = 0;
+        var fromCentre = 0;
+
+        foreach (var neighbour in neighbours)
+        {
+            fromRoad += WalksBothWays(walker, map, road, neighbour) ? 1 : 0;
+            fromCentre += WalksBothWays(walker, map, centre, neighbour) ? 1 : 0;
+        }
+
+        return fromRoad == 0 || fromRoad < fromCentre;
+    }
+
+    private static bool WalksBothWays(Mobile walker, Map map, Point3D a, Point3D b)
+    {
+        var alg = BitmapAStarAlgorithm.Instance;
+
+        return alg.CheckCondition(walker, map, a, b) && alg.Find(walker, map, a, b)?.Length > 0 &&
+               alg.Find(walker, map, b, a)?.Length > 0;
+    }
+
+    // Road with road on all 8 sides: not a road's edge, nor a thin shoreline drawn with road edge tiles.
+    private static bool InsideRoad(Map map, int x, int y)
+    {
+        // Most tiles are no road: one lookup settles those.
+        if (!BotRoads.IsRoad(map.Tiles.GetLandTile(x, y).ID))
+        {
+            return false;
+        }
+
+        for (var dy = -1; dy <= 1; dy++)
+        {
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                if (!BotRoads.IsRoad(map.Tiles.GetLandTile(x + dx, y + dy).ID))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TrySpot(Map map, int x, int y, out Point3D spot)
+    {
+        spot = default;
+
+        if (x < 0 || y < 0 || x >= map.Width || y >= map.Height)
+        {
+            return false;
+        }
+
+        var land = map.Tiles.GetLandTile(x, y);
+
+        // Prefer the surface nearest the ground: a dungeon or cave floor where the land is void.
+        if (!map.CanSpawnMobile(x, y, sbyte.MinValue, sbyte.MaxValue, land.Z, false, false, out var z))
+        {
+            return false;
+        }
+
+        foreach (var multi in map.GetMultisInSector(new Point2D(x, y)))
+        {
+            if (multi.Contains(x, y))
+            {
+                return false;
+            }
+        }
+
+        spot = new Point3D(x, y, z);
+        return true;
+    }
+
     private sealed class Build
     {
         public Map Map { get; }
@@ -244,13 +388,17 @@ public static class BotRoadsBuild
         public string Summary { get; private set; }
         public bool Failed { get; private set; }
 
-        private enum Phase { Nodes, Waypoints, Edges, WaypointEdges, Finish }
+        private enum Phase { Nodes, RoadCells, Waypoints, Edges, WaypointEdges, Finish }
 
         private Phase _phase = Phase.Nodes;
         private readonly int _grid;
         private readonly int _cellsX;
         private readonly int _cellsY;
         private readonly int[] _cellNode;
+        private readonly (int Dx, int Dy)[] _cellOrder;
+
+        // Cells whose node is on a road, with the spot at their centre it is checked against.
+        private readonly List<(int Cell, Point3D Centre)> _roadCells = new();
         private int _cursor;
         private int _lastTenth = -1;
 
@@ -287,6 +435,7 @@ public static class BotRoadsBuild
             _cellsY = (map.Height + _grid - 1) / _grid;
             _cellNode = new int[_cellsX * _cellsY];
             Array.Fill(_cellNode, -1);
+            _cellOrder = CellOrder(_grid);
             Progress = $"{map.Name}: starting";
         }
 
@@ -350,12 +499,24 @@ public static class BotRoadsBuild
                         if (_cursor >= _cellNode.Length)
                         {
                             _gridNodes = _x.Count;
-                            NextPhase(Phase.Waypoints, $"{Map.Name}: {_gridNodes} grid nodes, adding waypoints");
+                            NextPhase(Phase.RoadCells, null);
                             return true;
                         }
 
                         CellNode(_cursor++);
                         Report("nodes", _cursor, _cellNode.Length);
+                        return false;
+                    }
+                case Phase.RoadCells:
+                    {
+                        if (_cursor >= _roadCells.Count)
+                        {
+                            NextPhase(Phase.Waypoints, $"{Map.Name}: {_gridNodes} grid nodes, adding waypoints");
+                            return true;
+                        }
+
+                        var (cell, centre) = _roadCells[_cursor++];
+                        CheckRoadCell(walker, cell, centre);
                         return false;
                     }
                 case Phase.Waypoints:
@@ -423,48 +584,53 @@ public static class BotRoadsBuild
 
         private void CellNode(int cell)
         {
-            var cx = cell % _cellsX * _grid + _grid / 2;
-            var cy = cell / _cellsX * _grid + _grid / 2;
+            var left = cell % _cellsX * _grid;
+            var top = cell / _cellsX * _grid;
 
-            for (var i = 0; i < Spiral.Length; i++)
+            if (TryRoadSpot(Map, _cellOrder, left, top, out var road))
             {
-                var x = cx + Spiral[i].Dx;
-                var y = cy + Spiral[i].Dy;
+                _cellNode[cell] = AddNode(road.X, road.Y, road.Z, 0);
 
-                if (TrySpot(x, y, out var z))
+                if (TryCentreSpot(Map, left, top, _grid, out var centre) && centre != road)
                 {
-                    _cellNode[cell] = AddNode(x, y, z, 0);
-                    return;
+                    _roadCells.Add((cell, centre));
                 }
+            }
+            else if (TryCentreSpot(Map, left, top, _grid, out var spot))
+            {
+                _cellNode[cell] = AddNode(spot.X, spot.Y, spot.Z, 0);
             }
         }
 
-        private bool TrySpot(int x, int y, out int z)
+        /// <summary>Moves the node of a road cell back to the cell's centre if it is cut off where it is.</summary>
+        private void CheckRoadCell(Mobile walker, int cell, Point3D centre)
         {
-            z = 0;
+            Span<Point3D> neighbours = stackalloc Point3D[8];
+            var count = 0;
+            var gx = cell % _cellsX;
+            var gy = cell / _cellsX;
 
-            if (x < 0 || y < 0 || x >= Map.Width || y >= Map.Height)
+            for (var y = Math.Max(0, gy - 1); y <= Math.Min(_cellsY - 1, gy + 1); y++)
             {
-                return false;
-            }
-
-            var land = Map.Tiles.GetLandTile(x, y);
-
-            // Prefer the surface nearest the ground: a dungeon or cave floor where the land is void.
-            if (!Map.CanSpawnMobile(x, y, sbyte.MinValue, sbyte.MaxValue, land.Z, false, false, out z))
-            {
-                return false;
-            }
-
-            foreach (var multi in Map.GetMultisInSector(new Point2D(x, y)))
-            {
-                if (multi.Contains(x, y))
+                for (var x = Math.Max(0, gx - 1); x <= Math.Min(_cellsX - 1, gx + 1); x++)
                 {
-                    return false;
+                    var other = _cellNode[y * _cellsX + x];
+
+                    if (other >= 0 && (x != gx || y != gy))
+                    {
+                        neighbours[count++] = Node(other);
+                    }
                 }
             }
 
-            return true;
+            var node = _cellNode[cell];
+
+            if (RoadSpotCutOff(walker, Map, Node(node), centre, neighbours[..count]))
+            {
+                _x[node] = (short)centre.X;
+                _y[node] = (short)centre.Y;
+                _z[node] = (sbyte)centre.Z;
+            }
         }
 
         private int AddNode(int x, int y, int z, byte flags)
