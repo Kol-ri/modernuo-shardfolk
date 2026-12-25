@@ -2266,7 +2266,10 @@ public static class BotManager
         return a;
     }
 
-    /// <summary>Adds one BotBrain.Think() call that took <paramref name="ticks"/> Stopwatch ticks.</summary>
+    /// <summary>
+    /// Adds one BotBrain.Think() call that took <paramref name="ticks"/> Stopwatch ticks, or other work done for a
+    /// bot on a timer of its own between two thinks.
+    /// </summary>
     internal static void RecordThink(long ticks, BotBrain brain, string stepBefore)
     {
         var second = Core.TickCount / 1000;

@@ -99,7 +99,7 @@ public sealed partial class BotBrain
                 return "not here";
             }
 
-            return _fight != null || _current?.Flee == true || bot.Combatant != null ? "in a fight" :
+            return InFight || _current?.Flee == true || bot.Combatant != null ? "in a fight" :
                 IsControlled ? $"busy ({Activity})" :
                 LogoutPending || !Profile.Online ? "logging out" :
                 CorpseTripPending ? "fetching its belongings" :

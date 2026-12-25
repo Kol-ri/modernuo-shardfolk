@@ -5,8 +5,9 @@ calls add-ons only through `IBotAddon` (`Shardfolk/BotAddons.cs`) and tells them
 happens to bots through `BotEvents` (`Shardfolk/BotEvents.cs`). The shipped add-ons,
 [Shardfolk.Parties](../Shardfolk.Parties/README.md),
 [Shardfolk.Social](../Shardfolk.Social/README.md),
-[Shardfolk.Market](../Shardfolk.Market/README.md) and
-[Shardfolk.Mind](../Shardfolk.Mind/README.md), are the worked examples on this page.
+[Shardfolk.Market](../Shardfolk.Market/README.md),
+[Shardfolk.Mind](../Shardfolk.Mind/README.md) and
+[Shardfolk.PvP](../Shardfolk.PvP/README.md), are the worked examples on this page.
 
 Shardfolk is compiled as part of ModernUO's `UOContent.dll`, so an add-on follows
 ModernUO's own `CLAUDE.md` code rules and `dev-docs/` like everything else in it.
@@ -132,6 +133,15 @@ walks that list at each call site.
 | `ChooseDungeon(brain, bot)` | An adventurer or mage sets out for a dungeon. | The location of the Dungeon waypoint to go to on this trip, on the bot's facet, or null for its usual choice. | `null` | first non-null wins |
 | `OnDungeonRound(brain, bot, watched)` | An adventurer or mage finished a round of dungeon work. `watched`: a player saw it, so it hunted real creatures. | none | does nothing | all called |
 | `AnswersGoals` | Read through `BotAddons.GoalsAnswered`. | True: the add-on answers "what are you working towards?" (`BotQuestionKind.Goal`; needs `AnswersQuestions` too). While none does, such a line is no question. | `false` | any true wins |
+| `Repute(brain)` | Through `BotAddons.ReputeOf`, whenever a bot is named as a foe or a killer. | What the bot is known as (`BotRepute`: a title such as "killer", and whether its kills are told as murders), or null for an ordinary bot, which is "a player" there. | `null` | first non-null wins |
+| `FleeTo(brain, bot)` | A bot starts to flee. | Where it runs instead of the nearest guarded town, on its facet, or null (PvP: a criminal keeps away from the guards). | `null` | first non-null wins |
+| `RunsFrom(brain, foe)` | Each think of a fleeing bot. | True: `foe` runs after it at a player's pace, so it steps every 200 ms instead of once a think. | `false` | any true wins |
+| `DeathMarksPlace(brain, killer)` | A bot died near a waypoint. | False: this death does not count towards marking the place dangerous for every bot. | `true` | any false wins |
+| `Switches()` | Drawing the `[Bots` panel's Modules page. | The add-on's own switches that work at once (`BotSwitchGroup` of `BotSwitch`: label, state, on, the command its button runs, which checks the access itself), or null. | `null` | all shown, while there is room |
+| `BuysOwnKit(profile)` | Through `BotAddons.BuysOwnKit`, for every bot that is dressed, revived or buys: keep it cheap. | True: the bot buys its armour, shield, weapon and bandages itself. The core gives it none free on any path, buys it no outfit upgrades and leaves what it wears alone; clothes and a mage's spellbook are still given (PvP's killers). | `false` | any true wins |
+| `CarriedGold(brain, bot)` | The bot deals with its gold at a bank. | The gold it keeps in its pack in place of the usual amount, or null. It then banks and draws gold only beside a banker, and pays NPC shops from pack and bank. | `null` | first non-null wins |
+| `ShopDemand(map, shop, type)` | Through `BotAddons.ShopDemand`, when a bot's shop is stocked. | How many of `type` bots that live near this place lack and would buy there. | `0` | the sum |
+| `ShopPrice(brain, type)` | A crafter picks what to make, for each item it could. | What its own shop would ask for one `type` that bots nearby lack, or 0 without a shop or with enough of them (Market). The crafter makes the best paid of these first, if it earns by it. | `0` | first above 0 wins |
 | `Order` | When the add-on registers. | Its place among the add-ons. One that reads ordinary speech goes after those with commands of their own (Mind: 100). | `0` | lowest first |
 
 Because `Describe`, `Greeting` and `CannedLine` take the first answer, return null whenever the
@@ -186,6 +196,7 @@ bot's think.
 | `PartyChanged` | `(BotBrain brain, Mobile player, bool joined)` | an add-on, with `BotEvents.RaisePartyChanged` | A bot joined (`true`) or left (`false`) a player's party. Parties raises it. |
 | `FightEnded` | `(BotBrain brain, Mobile foe, BotFightOutcome outcome, bool killed)` | core, and add-ons with `BotEvents.RaiseFightEnded` | A fight is over. The core raises `Defended`, `Hunted` or `Fled`; Parties raises `Controlled` for its companions. |
 | `Died` | `(BotBrain brain, Mobile killer, string place)` | core | A bot died. `killer` may be null; `place` is text such as "at Britain Mine". Not raised for a controlled bot. |
+| `CorpseReached` | `(BotBrain brain, Corpse corpse)` | core | A bot stands at its own corpse and is about to take its belongings back: what is missing now, somebody took. |
 | `PlayerDeed` | `(BotBrain brain, PlayerMobile player, BotPlayerDeed deed)` | core, and add-ons with `BotEvents.RaisePlayerDeed` | A real player did something to or for the bot. `deed.Kind`: `Attacked` (struck first, once per fight), `Killed` (after an attack; both by the player's pet too: `ByPet`), `Healed`, `Resurrected` (these two need the ModernUO patches), `Traded` (`What` in words) or `GaveGold` (`Gold`). Market raises the last two. An add-on that handles its bots' deaths itself calls `BotDeeds.NoteDeath`, as Parties does. |
 
 Only those three `Raise` methods are public; the core raises the other events. Social
@@ -217,9 +228,12 @@ and do not store the answer.
 | `BotPlaces.TryFind` / `CheckWay` / `Directions` / `Way` | The place a player named, whether this bot may lead there and how long it may take, and real directions (compass, paces, a landmark); `Way` leaves the place's name out. `CheckWay` searches the road graph: call it for a player's request, never per tick. |
 | `BotPlaces.TownAt(map, p)` / `Near(map, p)` / `Area(map, p)` | Where a spot is, in words: the town it is in, or null; "near" the nearest town or waypoint within 150 tiles, or null; and the named region it is in, else the same as `Near`. |
 | `BotKnowledge.Ask(speaker, text, out listener)` | If the line is a question about the world: what is asked (`BotQuestion`: kind, item, place) and the one bot to answer it, else null. An add-on that takes speech before Mind (Market) asks it first and leaves the line alone unless it knows better. `Dungeons`, `TryFindSeller`, `TryGetPrices`, `TimeOfDay` and the rest are the facts; each says when it does not know. `NotePlace(player, place)` is what "take me there" means for the next 90 seconds. |
-| `BotNews.Latest(map, from, only, notAbout)` / `Items` / `Add` | What happened lately (`BotNewsKind`: a bot died, a place became dangerous, a first shop, a strong creature slain near a bot, a goal reached: `BotNews.GoalReached`, at most one in 10 minutes): at most 50 items of the last 3 hours, in memory only. The text never names a player. An add-on that handles its bots' deaths itself calls `BotNews.BotDied` (Parties); one that runs shops calls `BotNews.ShopOpened` (Market); one whose bot speaks of a strong kill calls `BotNews.AddKill` with what `BotNews.KillOf` gave at the death (Mind), and one kill is never two items. |
+| `BotNews.Latest(map, from, only, notAbout)` / `Items` / `Add` | What happened lately (`BotNewsKind`: a bot died, a murder by a bot known for it (`BotNews.PlayerMurdered` for a player it killed; `MurderNear` asks for one in the last hour), a place became dangerous, a first shop, a strong creature slain near a bot, a goal reached: `BotNews.GoalReached`, at most one in 10 minutes): at most 50 items of the last 3 hours, in memory only. The text never names a player. An add-on that handles its bots' deaths itself calls `BotNews.BotDied` (Parties); one that runs shops calls `BotNews.ShopOpened` (Market); one whose bot speaks of a strong kill calls `BotNews.AddKill` with what `BotNews.KillOf` gave at the death (Mind), and one kill is never two items. |
 | `BotGrowth.RaiseSkill` / `RaiseStat` / `SkillRoom` / `TotalRoom` | The one place that raises a bot's skills and stats, and how much they may still rise: locks, each skill's cap, the skill total and the stat total are kept to. |
 | `BotProfile.GetAddonData(name)` / `SetAddonData(name, text)` | A short text of the add-on's own, kept with the bot in `bots.json`; null removes it. Call `BotManager.SaveProfiles()` after a change: the next world save writes it. |
+| `BotBrain.StartAddonFight(activity)` / `EndAddonFight()` | The add-on fights with the bot itself, on its own timer, without taking it over: the core's fight, a request and a trip on the road end, the job waits and goes on afterwards. Return true from `OnThink` in between. False if the bot is dead, logged out or controlled; its death ends it (PvP). |
+| `BotBrain.StayInWorld(ms)` / `MustStay` | The bot cannot vanish for this long: no fast travel, logout or rescue, it walks everywhere (PvP: until 5 minutes after a fight). 0 ends it, and so does its death. |
+| `BotBrain.Rooted` | The bot takes no step while it is set; it can still turn, fight and cast (PvP's test scenes). Only in memory, unlike `Mobile.CantWalk`, which is saved with the world: clear it yourself. |
 | `BotBrain.RunningMs` | How long this bot has been running since the server started, in milliseconds: it stands still while all bots are paused and while the bot is logged out or under an add-on's control. For anything that should take a bot days. |
 | `BotBrain.PlanId` | Changes with every new, dropped or replaced plan. Keep it to know later whether the bot is still on the plan you saw. |
 | `BotManager.IsInTalk(player)` / `HoldGreetings(player)` | True if a bot spoke with this player within `chatFollowUpSeconds`; and no greeting on top of something an add-on's bot is about to say to them. |

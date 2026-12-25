@@ -126,6 +126,8 @@ does. The same list as `[BotModules`.
   then saves `shardfolk.<add-on>.enabled` to `modernuo.json`, after a copy to `Backups/Shardfolk/`;
   nothing else in the file changes. **It takes effect at the next restart**: until then the add-on
   keeps doing what it did. Pressing the button again before the restart takes it back.
+- **Below the list**, an add-on's own switches (Admin): PvP by bots per facet, `[BotPvp <facet> on|off`.
+  They work at once and are saved. "Blocked by facet rules" has no button.
 - The core has no switch: it is on unless `shardfolk.enabled` is false. To take Shardfolk out, use
   **Uninstall** on the Admin page.
 

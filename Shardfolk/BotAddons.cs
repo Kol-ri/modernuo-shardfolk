@@ -241,6 +241,52 @@ public interface IBotAddon
     bool AnswersGoals => false;
 
     /// <summary>
+    /// Game loop, whenever a bot is named as a foe or a killer: what this bot is known as ("killer"), or null for
+    /// an ordinary bot. News, memories and [BotStats then name it; without one it is "a player" there.
+    /// </summary>
+    BotRepute? Repute(BotBrain brain) => null;
+
+    /// <summary>Game loop, when a bot starts to flee: where this one must run instead of the nearest guarded town, on its facet, or null.</summary>
+    Point3D? FleeTo(BotBrain brain, PlayerMobile bot) => null;
+
+    /// <summary>
+    /// Game loop, each think of a fleeing bot: true while <paramref name="foe"/> runs after it at a player's running
+    /// pace, so that it may run as fast (a step every 200 ms) instead of a step each think.
+    /// </summary>
+    bool RunsFrom(BotBrain brain, Mobile foe) => false;
+
+    /// <summary>
+    /// Game loop, when a bot died at a waypoint: false if this death says nothing about the place, so it does not
+    /// count towards marking it dangerous for all bots. The dead bot avoids the place all the same.
+    /// </summary>
+    bool DeathMarksPlace(BotBrain brain, Mobile killer) => true;
+
+    /// <summary>
+    /// Game loop: true if this bot buys its armour, shield, weapon and bandages itself: the core then gives it none
+    /// free on any path, buys it no outfit upgrades and leaves what it wears alone. Clothes and a mage's spellbook
+    /// are still given. Asked for every bot that is dressed or revived: keep it cheap.
+    /// </summary>
+    bool BuysOwnKit(BotProfile profile) => false;
+
+    /// <summary>
+    /// Game loop, when the bot deals with its gold at a bank: the gold it keeps in its pack, in place of the usual
+    /// amount, or null. With an answer it banks and draws gold only beside a banker, and pays NPC shops from pack and bank.
+    /// </summary>
+    int? CarriedGold(BotBrain brain, PlayerMobile bot) => null;
+
+    /// <summary>Game loop: how many of <paramref name="type"/> bots that live near this shop lack and would buy there, or 0.</summary>
+    int ShopDemand(Map map, Point3D shop, Type type) => 0;
+
+    /// <summary>
+    /// Game loop, when a crafter picks what to make: what its own shop would ask for one <paramref name="type"/> that
+    /// bots nearby lack (<see cref="ShopDemand"/>), or 0 if it has no shop or that has enough of them.
+    /// </summary>
+    int ShopPrice(BotBrain brain, Type type) => 0;
+
+    /// <summary>Game loop, drawing the [Bots panel's Modules page: switches of the add-on's own that work at once, or null.</summary>
+    BotSwitchGroup Switches() => null;
+
+    /// <summary>
     /// Where the add-on stands among the others, lowest first; the same number keeps registration order. An
     /// add-on that reads ordinary speech goes after those with commands of their own (orders, wts and wtb).
     /// </summary>
@@ -262,8 +308,162 @@ public enum BotGoalKind
 /// <param name="Progress">For staff: "a shop house, 1200 of 9000 gp".</param>
 public readonly record struct BotGoal(BotGoalKind Kind, string What, string Progress);
 
+/// <summary>What a bot is known as.</summary>
+/// <param name="Title">One word that goes before its name: "killer".</param>
+/// <param name="Murders">Its kills are told as murders.</param>
+public readonly record struct BotRepute(string Title, bool Murders);
+
+/// <summary>One of an add-on's own switches.</summary>
+/// <param name="Label">What it switches: a facet's name.</param>
+/// <param name="State">In a few words: "on", "off", "blocked by facet rules".</param>
+/// <param name="On">Drawn green.</param>
+/// <param name="Command">The command its button runs, without the prefix, or null for no button. The command checks who may.</param>
+public readonly record struct BotSwitch(string Label, string State, bool On, string Command);
+
+public sealed record BotSwitchGroup(string Title, IReadOnlyList<BotSwitch> Rows);
+
 public static class BotAddons
 {
+    /// <summary>What <paramref name="m"/> is known as (<see cref="IBotAddon.Repute"/>); null for anyone but a bot, and for an ordinary bot.</summary>
+    public static BotRepute? ReputeOf(Mobile m)
+    {
+        if (_addons.Count == 0 || m is not PlayerMobile || BotManager.GetBrain(m) is not { } brain)
+        {
+            return null;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.Repute(brain) is { } repute)
+            {
+                return repute;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The first add-on's place to flee to (<see cref="IBotAddon.FleeTo"/>), or null.</summary>
+    internal static Point3D? FleeTo(BotBrain brain, PlayerMobile bot)
+    {
+        foreach (var addon in _addons)
+        {
+            if (addon.FleeTo(brain, bot) is { } goal)
+            {
+                return goal;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>True if the bot may run from <paramref name="foe"/> as fast as a player (<see cref="IBotAddon.RunsFrom"/>).</summary>
+    internal static bool RunsFrom(BotBrain brain, Mobile foe)
+    {
+        if (foe == null)
+        {
+            return false;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.RunsFrom(brain, foe))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>False if an add-on says this death does not speak against the place (<see cref="IBotAddon.DeathMarksPlace"/>).</summary>
+    internal static bool DeathMarksPlace(BotBrain brain, Mobile killer)
+    {
+        foreach (var addon in _addons)
+        {
+            if (!addon.DeathMarksPlace(brain, killer))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>True if the bot buys its own armour, weapon and bandages (<see cref="IBotAddon.BuysOwnKit"/>).</summary>
+    public static bool BuysOwnKit(BotProfile profile)
+    {
+        if (profile == null)
+        {
+            return false;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.BuysOwnKit(profile))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The same for a body.</summary>
+    public static bool BuysOwnKit(PlayerMobile bot) =>
+        _addons.Count > 0 && bot != null && BuysOwnKit(BotManager.ProfileOf(bot.Serial.Value));
+
+    /// <summary>The gold the first add-on has the bot carry (<see cref="IBotAddon.CarriedGold"/>), or null.</summary>
+    internal static int? CarriedGold(PlayerMobile bot)
+    {
+        if (_addons.Count == 0 || BotManager.GetBrain(bot) is not { } brain)
+        {
+            return null;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.CarriedGold(brain, bot) is { } gold)
+            {
+                return Math.Max(0, gold);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>What bots near a shop lack of this type, over all add-ons (<see cref="IBotAddon.ShopDemand"/>).</summary>
+    public static int ShopDemand(Map map, Point3D shop, Type type)
+    {
+        var demand = 0;
+
+        foreach (var addon in _addons)
+        {
+            demand += addon.ShopDemand(map, shop, type);
+        }
+
+        return demand;
+    }
+
+    /// <summary>What the crafter's own shop would ask for one of these now (<see cref="IBotAddon.ShopPrice"/>), or 0.</summary>
+    internal static int ShopPrice(BotBrain brain, Type type)
+    {
+        if (brain == null)
+        {
+            return 0;
+        }
+
+        foreach (var addon in _addons)
+        {
+            if (addon.ShopPrice(brain, type) is var price and > 0)
+            {
+                return price;
+            }
+        }
+
+        return 0;
+    }
+
     /// <summary>
     /// What the bot works towards: a builder's own house, else the first add-on's goal (<see cref="IBotAddon.Goal"/>),
     /// or null. <paramref name="except"/>: an add-on that wants to know what the others have it do.

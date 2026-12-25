@@ -260,7 +260,15 @@ public static class BotDungeons
             return;
         }
 
-        var exit = site.ExitGate != Point3D.Zero && bot.InRange(site.ExitGate, 3) ? site.ExitGate : bot.Location;
+        var atGate = site.ExitGate != Point3D.Zero && bot.InRange(site.ExitGate, 3);
+
+        // Through a gate it stands by, as a player would; never straight out from somewhere else.
+        if (!atGate && BotManager.GetBrain(bot)?.MustStay == true)
+        {
+            return;
+        }
+
+        var exit = atGate ? site.ExitGate : bot.Location;
 
         if (!BotPopulator.TryFindNearestSpot(site.Map, site.Waypoint, 3, out var outside, bot))
         {

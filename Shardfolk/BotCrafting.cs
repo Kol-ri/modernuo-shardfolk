@@ -1370,12 +1370,13 @@ public static class BotCrafting
     // Can the bot make it, and what does one craft bring in, less its materials? False without the
     // skill, or when nobody in reach buys it. rawChance: not capped at 1, as CheckSkills has it.
     private static bool TryValue(
-        PlayerMobile bot, CraftSystem system, CraftSpec spec, Entry e, BotCrafterState state, CostBasis basis, out double value, out double rawChance
+        PlayerMobile bot, CraftSystem system, CraftSpec spec, Entry e, BotCrafterState state, CostBasis basis, out double value, out double rawChance,
+        int shopPrice = 0
     )
     {
         value = 0;
         rawChance = 0;
-        var price = PriceOf(e.Type, state);
+        var price = shopPrice > 0 ? shopPrice : PriceOf(e.Type, state);
 
         if (price <= 0)
         {
@@ -1455,6 +1456,11 @@ public static class BotCrafting
             have[g] = pack.GetAmount(spec.Materials[g]);
         }
 
+        if (ForShop(bot, system, spec, state, have) is { } ordered)
+        {
+            return ordered;
+        }
+
         // One pass, no list: a weighted reservoir pick among the profitable items (each kept with
         // chance v / running total, which picks by value), and the least losses kept aside.
         Entry pick = null;
@@ -1506,6 +1512,32 @@ public static class BotCrafting
         }
 
         return pick ?? practise ?? least;
+    }
+
+    // What bots near its own shop lack and it can make at a profit there: the best paid first. Its shop asks for few
+    // of each (IBotAddon.ShopPrice), so this never takes over its work.
+    private static Entry ForShop(PlayerMobile bot, CraftSystem system, CraftSpec spec, BotCrafterState state, Span<int> have)
+    {
+        if (BotManager.GetBrain(bot) is not { } brain)
+        {
+            return null;
+        }
+
+        Entry best = null;
+        var bestValue = 0.0;
+
+        foreach (var e in Catalogue(spec))
+        {
+            if (e.ExceptionalPays && HasMaterials(e, have) && BotAddons.ShopPrice(brain, e.Type) is var price and > 0 &&
+                TryValue(bot, system, spec, e, state, CostBasis.Held, out var v, out var rawChance, price) &&
+                rawChance >= TrainMinChance && v > bestValue)
+            {
+                best = e;
+                bestValue = v;
+            }
+        }
+
+        return best;
     }
 
     /// <summary>
@@ -1813,7 +1845,8 @@ public static class BotCrafting
 
         var entry = Choose(bot, spec, state);
         state.Last = entry;
-        state.Repeats = MakeLastRuns - 1;
+        // For its shop one at a time: that may have enough of them after this one.
+        state.Repeats = entry != null && BotAddons.ShopPrice(BotManager.GetBrain(bot), entry.Type) > 0 ? 0 : MakeLastRuns - 1;
         return entry;
     }
 

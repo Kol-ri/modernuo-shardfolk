@@ -207,6 +207,9 @@ and tends it:
 - **Stock**: at most 12 listings, only its own goods (made by it, or bought, for a merchant,
   no more of a stacking type than it bought), priced at the bots' asking price for that lot
   and repriced each visit. A listing that can no longer be priced goes back to the bot.
+- **Orders**: with `Shardfolk.PvP`, a crafter first makes the armour and weapons killers near its shop
+  lack and can pay for, if it earns by it: at most two of a kind. What bots buy there does not count
+  in the market's history as sold to a player.
 - Sales count in the market's history as bots selling to players.
 
 Each visit is logged: listings sold since the last visit, wages paid, takings banked, listings,

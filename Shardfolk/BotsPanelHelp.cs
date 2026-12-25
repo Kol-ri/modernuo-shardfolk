@@ -111,6 +111,8 @@ internal static class BotsPanelHelp
         "again before that takes it back.<BR>" +
         "<B>Not installed</B>: the add-on's folder is not in this build, so there is nothing to switch. " +
         "<B>On (no switch)</B>: an add-on that did not tell Shardfolk its setting; see its own README.<BR>" +
+        "<B>Below the list</B>: switches of the add-ons' own, such as PvP by bots per facet [BotPvp facet on|off] (Admin). " +
+        "These work at once and are saved.<BR>" +
         "The core has no switch: to take Shardfolk out, use Uninstall on the Admin page." + Common;
 
     private const string Admin =

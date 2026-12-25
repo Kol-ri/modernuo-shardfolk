@@ -2,8 +2,8 @@
 //  Shardfolk / BotNews.cs
 //
 //  What happened lately, for bots to tell: a bot died, a place became dangerous, a bot opened
-//  a shop, a strong creature fell near a bot, a bot reached a great goal. A small list in
-//  memory, never saved, never with a player's name in it ("a player", as BotCombat.Describe
+//  a shop, a strong creature fell near a bot, a bot reached a great goal, a killer bot murdered
+//  somebody. A small list in memory, never saved, never with a player's name in it ("a player", as BotCombat.Describe
 //  says). Each item has an id and a kind. Added to as things happen (no timer), read when
 //  somebody asks. Game loop only.
 // =====================================================================================
@@ -21,7 +21,10 @@ public enum BotNewsKind
     PlaceDangerous,
     ShopOpened,
     StrongKill,
-    GoalReached
+    GoalReached,
+
+    /// <summary>A bot known as a killer killed somebody. Also an answer to who died lately.</summary>
+    Murder
 }
 
 /// <param name="Id">Rises by one with each item, from 1 at start-up.</param>
@@ -51,6 +54,9 @@ public static class BotNews
     /// ogre or a troll (about 45), below a lich (about 90).
     /// </summary>
     public const double StrongThreat = 60;
+
+    // Bots warn of a place for this long after a murder there.
+    private const int MurderWarnMs = 60 * 60 * 1000;
 
     // A kill counts as near a bot within this many tiles.
     private const int NearTiles = 14;
@@ -102,7 +108,40 @@ public static class BotNews
 
         var map = bot.Map;
         var place = BotDanger.DescribeDeathPlace(ref map, bot.Location, out var at);
-        Add(BotNewsKind.BotDied, map, at, $"{brain.Profile.Name} was killed by {BotCombat.Describe(bot.LastKiller)} {place}", brain.Profile.Serial);
+        var murder = BotAddons.ReputeOf(bot.LastKiller) is { Murders: true };
+
+        Add(
+            murder ? BotNewsKind.Murder : BotNewsKind.BotDied, map, at,
+            $"{brain.Profile.Name} was {(murder ? "murdered" : "killed")} by {BotCombat.Describe(bot.LastKiller)} {place}", brain.Profile.Serial
+        );
+    }
+
+    /// <summary>A bot known as a killer killed a real player at <paramref name="p"/>. An add-on whose bots do that says so; the player is not named.</summary>
+    public static void PlayerMurdered(Mobile killer, Map map, Point3D p)
+    {
+        if (map == null || map == Map.Internal)
+        {
+            return;
+        }
+
+        var place = BotDanger.DescribeDeathPlace(ref map, p, out var at);
+        Add(BotNewsKind.Murder, map, at, $"a player was murdered by {BotCombat.Describe(killer)} {place}");
+    }
+
+    /// <summary>Was somebody murdered within <paramref name="tiles"/> of here in the last hour?</summary>
+    public static bool MurderNear(Map map, Point3D p, int tiles)
+    {
+        var now = Core.TickCount;
+
+        for (var i = _items.Count - 1; i >= 0 && now - _items[i].Tick < MurderWarnMs; i--)
+        {
+            if (_items[i].Kind == BotNewsKind.Murder && _items[i].Map == map && BotEconomy.Distance(_items[i].At, p) <= tiles)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>A bot opened a shop for the first time (an add-on that runs shops says so).</summary>
@@ -158,7 +197,7 @@ public static class BotNews
         {
             var item = _items[i];
 
-            if (item.Map != map || only != null && item.Kind != only || notAbout != 0 && item.Subject == notAbout)
+            if (item.Map != map || only != null && item.Kind != only && !(only == BotNewsKind.BotDied && item.Kind == BotNewsKind.Murder) || notAbout != 0 && item.Subject == notAbout)
             {
                 continue;
             }

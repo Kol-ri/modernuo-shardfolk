@@ -73,7 +73,9 @@ public sealed class MarketAddon : IBotAddon
 
     public bool WaitsOnPlayer(BotBrain brain, Mobile player) => MarketTrade.IsHeldFor(brain.Body, player);
 
-    public bool HoldsItem(BotBrain brain, Item item) => MarketTrade.KeepsGoods(brain, item.GetType());
+    public bool HoldsItem(BotBrain brain, Item item) => MarketTrade.KeepsGoods(brain, item.GetType()) || MarketShops.KeepsForBots(brain, item);
+
+    public int ShopPrice(BotBrain brain, Type type) => MarketShops.PriceForBots(brain, type);
 
     // A bot saving for its shop house keeps its gold for it.
     public int SavingFor(BotBrain brain) => MarketShopHouses.SavingFor(brain);
@@ -140,6 +142,11 @@ public sealed class MarketAddon : IBotAddon
     private static void OnItemBought(BotBrain brain, Mobile vendor, Mobile owner, Item item, int price)
     {
         var type = item.GetType();
+
+        if (vendor is PlayerVendor && BotManager.IsBot(owner))
+        {
+            MarketShops.NoteSoldToBot(item);
+        }
 
         // Only trades with players move the market: a bot buying from a bot's shop does not.
         if (owner != null && !BotManager.IsBot(owner) && MarketPrices.IsTraded(type))

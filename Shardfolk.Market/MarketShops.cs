@@ -44,6 +44,109 @@ public static class MarketShops
 
     private static readonly Dictionary<Serial, long> _nextTend = new();
 
+    // Listings another bot bought, until their shop is tended: such a sale is no trade with a player.
+    private static readonly HashSet<uint> _soldToBots = new();
+
+    /// <summary>The most of one type a shop keeps for bots that lack it.</summary>
+    internal const int StockPerType = 2;
+
+    internal static void NoteSoldToBot(Item item) => _soldToBots.Add(item.Serial.Value);
+
+    /// <summary>
+    /// <see cref="IBotAddon.ShopPrice"/>: what the crafter's shop would ask for one <paramref name="type"/> that bots
+    /// nearby lack, or 0 without a shop, with <see cref="StockPerType"/> of them already, or when the shops about it
+    /// have enough for everybody.
+    /// </summary>
+    internal static int PriceForBots(BotBrain brain, Type type)
+    {
+        if (!MarketConfig.BotShops || brain.Body is not { Deleted: false } bot || VendorOf(brain) is not { } vendor)
+        {
+            return 0;
+        }
+
+        var demand = BotAddons.ShopDemand(vendor.Map, vendor.Location, type);
+
+        if (demand <= 0 || CountListings(vendor) >= MaxListings)
+        {
+            return 0;
+        }
+
+        var mine = CountOf(vendor.Backpack, type) + CountOf(bot.Backpack, type);
+
+        if (mine >= StockPerType || mine >= demand)
+        {
+            return 0;
+        }
+
+        var others = 0;
+
+        foreach (var (_, other) in OpenShops(vendor.Map))
+        {
+            if (other != vendor && BotEconomy.Distance(other.Location, vendor.Location) <= BotConfig.MaxWorkDistance)
+            {
+                others += CountOf(other.Backpack, type);
+            }
+        }
+
+        return others + mine < demand && MarketPrices.TryQuote(type, 1, 0, out var quote) ? (int)Math.Min(int.MaxValue, MarketPrices.AskFor(brain, quote)) : 0;
+    }
+
+    /// <summary>One of the pieces a crafter carries to its shop for bots that lack them: not for an NPC.</summary>
+    internal static bool KeepsForBots(BotBrain brain, Item item)
+    {
+        if (!MarketConfig.BotShops || item is not (BaseWeapon or BaseArmor) || VendorOf(brain) is not { } vendor || item.Parent is not Container pack)
+        {
+            return false;
+        }
+
+        var demand = BotAddons.ShopDemand(vendor.Map, vendor.Location, item.GetType());
+
+        if (demand <= 0)
+        {
+            return false;
+        }
+
+        var room = Math.Min(StockPerType, demand) - CountOf(vendor.Backpack, item.GetType());
+
+        foreach (var other in pack.Items)
+        {
+            if (room <= 0)
+            {
+                return false;
+            }
+
+            if (other == item)
+            {
+                return true;
+            }
+
+            room -= other.GetType() == item.GetType() ? 1 : 0;
+        }
+
+        return false;
+    }
+
+    private static PlayerVendor VendorOf(BotBrain brain) =>
+        BotCrafting.IsCrafter(brain.Profile) && _shops.TryGetValue(brain.Profile.Serial, out var serial) &&
+        World.FindMobile((Serial)serial) is PlayerVendor { Deleted: false } vendor
+            ? vendor
+            : null;
+
+    private static int CountOf(Container pack, Type type)
+    {
+        var count = 0;
+
+        if (pack != null)
+        {
+            foreach (var item in pack.Items)
+            {
+                count += item.GetType() == type ? 1 : 0;
+            }
+        }
+
+        return count;
+    }
+
     public static int ShopCount => _shops.Count;
 
     public static int ShopsOn(Map map)
@@ -318,11 +421,16 @@ public static class MarketShops
         {
             if (World.FindItem((Serial)serial) is { Deleted: false } item && item.IsChildOf(vendor.Backpack))
             {
+                _soldToBots.Remove(serial); // Given back.
                 continue;
             }
 
-            // Gone from the vendor: bought by a player (a bot never buys from its own shop).
-            MarketPrices.Record(type, amount, false, price);
+            // Gone from the vendor: bought by a player, unless a bot is known to have bought it.
+            if (!_soldToBots.Remove(serial))
+            {
+                MarketPrices.Record(type, amount, false, price);
+            }
+
             sold++;
             gold += price;
         }
@@ -857,5 +965,6 @@ public static class MarketShops
         _shops.Clear();
         _listed.Clear();
         _nextTend.Clear();
+        _soldToBots.Clear();
     }
 }

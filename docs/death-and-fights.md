@@ -10,7 +10,8 @@ chat (LLM or canned), refuses party invites and takes no party orders. After
 is none), with `reviveGoldLossPercent` of its pack gold taken (usually none: the gold is on the
 corpse), and given bandages to have `reviveBandages`. Its bank is untouched, so its job carries
 on. Resurrected any other way (staff `[res`, a player's spell or bandage, a healer NPC), it gets the
-same at its next think. With the [bot resurrection patch](../patches/README.md#bot-resurrection-patch),
+same at its next think. (With `Shardfolk.PvP`, a killer bot's armour, shield and weapon are its own purchases: they
+drop to its corpse, and it gets no bandages or gear when it is revived.) With the [bot resurrection patch](../patches/README.md#bot-resurrection-patch),
 a bot ghost accepts a resurrection offered to it (the Resurrection spell, a bandage, a healer NPC it
 passes, Noble Sacrifice) a second later, as a player clicking CONTINUE would, paying a healer's fee
 from its bank; without the patch nobody can resurrect a bot and it waits for its own revive.
@@ -61,7 +62,8 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   including a player who hit first: with its weapon, and a mage with real spells (mana,
   reagents, fizzles). Each attack spell is one of the three strongest its Magery and mana
   allow (Energy Bolt, Lightning, Fireball, Harm, Magic Arrow), picked at random with 60/30/10
-  odds favouring the strongest. Bots never start a fight with a player.
+  odds favouring the strongest. Bots never start a fight with a player, unless
+  [Shardfolk.PvP](../Shardfolk.PvP/README.md) is on for the facet.
 - **Fleeing.** Non-fighters flee at once, fighters from an attacker rated at or above
   `fleeDanger` (a novice from a troll), everyone at or below `fleeHealthPercent`: running,
   to home if it is guarded, else the nearest guarded town spawn point. When that is more than
@@ -128,5 +130,8 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   killer is then "something". `[BotStats` (or just its fight lines, `[BotStats fights`) lists
   fights, flees, guard calls, hunts and loot, the waypoints marked dangerous, deaths per
   dungeon (how many inside it, and whether it is marked) and deaths by killer; `[BotWatch <name>` shows a bot's memory notes and the waypoints it avoids.
+
+With `Shardfolk.PvP`, a bot killed by a killer or hunter bot avoids the place itself, but the death does
+not count towards marking it dangerous for every bot.
 
 Party companions are driven by the Shardfolk.Parties add-on and none of this applies to them.
