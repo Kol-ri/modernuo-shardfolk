@@ -75,6 +75,9 @@ public sealed class PvpState
     /// <summary>Places in its set where it takes a lesser piece now: how many steps down.</summary>
     public Dictionary<Layer, int> SettleFor;
 
+    // Shopkeepers it could not get to, until no other sells what it lacks (PvpShopping).
+    public HashSet<Mobile> UnreachedShops;
+
     public long NextBankAt = Core.TickCount;
 
     /// <summary>The price of a whole new set, and when that was worked out.</summary>

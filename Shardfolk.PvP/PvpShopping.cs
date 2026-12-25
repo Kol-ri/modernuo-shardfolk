@@ -82,6 +82,7 @@ public static class PvpShopping
         {
             if (brain.IsTargetBlocked(vendor))
             {
+                (state.UnreachedShops ??= new HashSet<Mobile>()).Add(vendor);
                 Failed(state, offer.Need, $"could not get to {vendor.Name}");
             }
             else
@@ -150,9 +151,21 @@ public static class PvpShopping
             return null;
         }
 
-        if (FindOffer(brain, bot, brain.Home, wanted, types) is { } offer)
+        // The brain's own skip of a shopkeeper it could not get to may end just when the next trip is due: any other
+        // shop first, and those again only when no other sells it.
+        if (FindOffer(brain, bot, brain.Home, wanted, types, state.UnreachedShops) is { } offer)
         {
             return offer;
+        }
+
+        if (state.UnreachedShops != null)
+        {
+            state.UnreachedShops = null;
+
+            if (FindOffer(brain, bot, brain.Home, wanted, types) is { } again)
+            {
+                return again;
+            }
         }
 
         why = $"no shop within {SearchTiles} tiles of its home that it can go to sells {PvpGear.NameOf(types[0])}";
@@ -160,7 +173,9 @@ public static class PvpShopping
         return null;
     }
 
-    internal static Offer? FindOffer(BotBrain brain, PlayerMobile bot, Point3D from, List<GearNeed> wanted, List<Type> types)
+    internal static Offer? FindOffer(
+        BotBrain brain, PlayerMobile bot, Point3D from, List<GearNeed> wanted, List<Type> types, HashSet<Mobile> not = null
+    )
     {
         var most = SearchTiles;
         var last = 0;
@@ -176,7 +191,7 @@ public static class PvpShopping
 
             last = range;
 
-            if (PvpConfig.GearFrom != "npc" && FindListing(brain, bot, from, wanted, types, range) is { } listing)
+            if (PvpConfig.GearFrom != "npc" && FindListing(brain, bot, from, wanted, types, range, not) is { } listing)
             {
                 return listing;
             }
@@ -186,7 +201,7 @@ public static class PvpShopping
                 continue;
             }
 
-            var i = BotEconomy.FindVendorSellingFirst(bot, from, range, types, out var vendor, v => !MayGo(brain, bot, v, from));
+            var i = BotEconomy.FindVendorSellingFirst(bot, from, range, types, out var vendor, v => not?.Contains(v) == true || !MayGo(brain, bot, v, from));
 
             if (i >= 0)
             {
@@ -198,7 +213,9 @@ public static class PvpShopping
     }
 
     // The most wanted piece a bot's shop has below the NPC price; of several shops the nearest to its home.
-    private static Offer? FindListing(BotBrain brain, PlayerMobile bot, Point3D from, List<GearNeed> wanted, List<Type> types, int range)
+    private static Offer? FindListing(
+        BotBrain brain, PlayerMobile bot, Point3D from, List<GearNeed> wanted, List<Type> types, int range, HashSet<Mobile> not
+    )
     {
         Offer? best = null;
         var bestIndex = int.MaxValue;
@@ -207,7 +224,8 @@ public static class PvpShopping
         foreach (var vendor in bot.Map.GetMobilesInRange<PlayerVendor>(from, range))
         {
             if (vendor.Deleted || vendor.Backpack is not { } pack || vendor.Owner == null || vendor.IsOwner(bot) ||
-                BotManager.ProfileOf(vendor.Owner.Serial.Value) == null || vendor.House?.IsBanned(bot) == true || !MayGo(brain, bot, vendor, from))
+                BotManager.ProfileOf(vendor.Owner.Serial.Value) == null || vendor.House?.IsBanned(bot) == true ||
+                not?.Contains(vendor) == true || !MayGo(brain, bot, vendor, from))
             {
                 continue;
             }
