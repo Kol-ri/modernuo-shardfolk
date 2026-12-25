@@ -59,7 +59,8 @@ public static class BotModules
         ("Shardfolk.Parties", "Players can invite bots into their party as companions."),
         ("Shardfolk.Social", "Bots remember the players they meet and chat with each other."),
         ("Shardfolk.Market", "Market prices, wts/wtb trades with players, and bot shops."),
-        ("Shardfolk.Mind", "Lasting personalities that shape what bots say and choose.")
+        ("Shardfolk.Mind", "Lasting personalities that shape what bots say and choose."),
+        ("Shardfolk.PvP", "Some bots are killers and some hunt them, on the facets you switch on.")
     ];
 
     internal static string CoreState => BotConfig.Enabled ? "On" : "Off (shardfolk.enabled is false)";

@@ -1,7 +1,8 @@
 # Staff panel
 
 `[Bots` (GameMaster) opens a panel for the core's [GM commands](commands.md) (add-on commands such as
-`[BotMarket`, `[BotMind` and `[BotSocial` are typed), laid out like `[Admin`: pages
+`[BotMarket`, `[BotMind`, `[BotSocial` and `[BotPvp` are typed, but for the PvP switches on the
+[Modules](#modules) page), laid out like `[Admin`: pages
 down the left, the replies to the last button at the top, the page below. Every button runs the
 command named in brackets as if you had typed it, so the access check, the command log and the
 reply are the command's own. The reply shows at the top in yellow (red for a refusal), and the
@@ -49,7 +50,8 @@ type or pick on one tab is kept while you look at the other.
   that exact bot), **Watch** (as `[BotWatch`, on that exact bot), **Del** (as `[BotDelete`, on that
   exact bot; asks first). Names can repeat, which is why these act on the bot rather than its
   name. **Job** shows a crafter's speciality. **Doing** is one of Walking, Working, Travelling
-  (fast travel), Chatting, Fighting, Waiting (also paused) or Dead.
+  (fast travel), Chatting, Fighting, Waiting (also paused), Dead or Offline (logged out by the
+  [daily rhythm](daily-life.md#daily-rhythm); **Facet** is then where it logged out).
 - The arrows at the bottom page through the list; between them, "N of M bots, page x of y" counts
   the bots the filter shows against all running bots.
 
@@ -184,4 +186,4 @@ does. The same list as `[BotModules`.
   delete bots that own houses** is ticked, which leaves their houses without an owner. The result
   shows at the top of the panel and in your journal. From then until restart the panel shows
   only that Shardfolk is uninstalled and the next steps: stop the server, reverse the
-  patches (every one you applied: there are three, though the panel says "both"), remove the module.
+  patches you applied, remove the module.

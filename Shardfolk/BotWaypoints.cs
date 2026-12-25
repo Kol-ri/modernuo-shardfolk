@@ -846,7 +846,7 @@ public static class BotWaypoints
 
         if (e.Length < 1)
         {
-            BotReply.Send(gm, "Usage: [BotAddWaypoint <Mine|Forge|Tree|Dungeon|Hangout> [label] [this]");
+            BotReply.Send(gm, "Usage: [BotAddWaypoint <Mine|Forge|Tree|Dungeon|Hangout|BuildSite> [label] [this]");
             return;
         }
 

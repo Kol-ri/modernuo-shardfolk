@@ -6,6 +6,11 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix: `[BotModules` and the `[Bots` panel's Modules page did not list `Shardfolk.PvP` as "Not installed" when its folder is not in the build.
+- Fix: the messages after an uninstall said to reverse "both" patches; they now say the patches you applied.
+- Fix: the usage message of `[BotAddWaypoint` left out `BuildSite`.
+- Docs: checked against the v2.20.0 code. `Shardfolk.PvP` is added where it was missing (`docs/install.md`, `docs/commands.md`, `docs/staff-panel.md`, `docs/data-files.md`), and so are the walk log events not yet listed in `docs/walking.md`, the panel's Offline state, and the waypoint and spawn point files in the `.gitignore` example.
+
 ## v2.20.0 (2026-12-25)
 
 - Bots count a creature's spells and fire breath when they judge how dangerous it is, so an evil mage now rates above an ogre and a dragon above an ogre lord. Hunting, fleeing, dungeon ratings, companions, player killers and news all go by the new rating; plain melee creatures rate as before, and no setting changed. Companions now rate a dragon hopeless (`dangerRefuse`) unless they are close to grandmaster.
