@@ -9,15 +9,18 @@
 //       one, the first spot on a fixed spiral of radius 4 round the centre. A road spot that is
 //       cut off (a paved floor in a shut building) gives way to the spiral's.
 //    2. Waypoints on the facet become extra nodes.
-//    3. Edges: each node to its 8 grid neighbours, kept only when ModernUO's pathfinder
-//       (BitmapAStarAlgorithm, a 38-tile box) walks there and back. Each waypoint to each of
+//    3. Edges: each node to its 8 grid neighbours, kept only when there is a walk there and back
+//       in the pathfinder's 38-tile box (BotRoadWalker). Each waypoint to each of
 //       its 8 nearest nodes within 30 tiles it can walk to and back from, through closed doors
 //       a bot may open (shardfolk.openDoors). Cost: the path's steps, a step on a road land
 //       tile counting roadCostFactor; the steps themselves are kept too.
 //    4. Saved to Data/Shardfolk/roads-<facet>.bin and used at once.
 //
-//  The pathfinder needs a mobile: each slice makes one stand-in PlayerMobile and deletes it
-//  before the slice ends, so none is ever in a world save. The build touches every pathfinder
+//  Players, bots, NPCs and creatures are in nobody's way here: a node or an edge says what the
+//  place is like, not who stood there during the build (BotRoadWalker).
+//
+//  The pathfinder needs mobiles: each slice makes its stand-ins and deletes them before the
+//  slice ends, so none is ever in a world save. The build touches every pathfinder
 //  cache chunk of the map, so each slice trims that cache back to its cap
 //  (pathfinding.maxResidentChunks) instead of leaving it to the engine's 2-minute timer.
 // =====================================================================================
@@ -27,8 +30,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using Server.Engines.Pathing.Cache;
 using Server.Logging;
-using Server.Mobiles;
-using Server.PathAlgorithms;
 
 namespace Server.Shardfolk;
 
@@ -300,9 +301,9 @@ public static class BotRoadsBuild
     /// if no walk joins the two and the road spot walks to fewer of the <paramref name="neighbours"/>, or to none:
     /// a paved floor in a shut building must not cut off a cell that the street beside it links.
     /// </summary>
-    internal static bool RoadSpotCutOff(Mobile walker, Map map, Point3D road, Point3D centre, ReadOnlySpan<Point3D> neighbours)
+    internal static bool RoadSpotCutOff(BotRoadWalker walker, Map map, Point3D road, Point3D centre, ReadOnlySpan<Point3D> neighbours)
     {
-        if (WalksBothWays(walker, map, road, centre))
+        if (walker.WalksBothWays(map, road, centre))
         {
             return false;
         }
@@ -312,19 +313,73 @@ public static class BotRoadsBuild
 
         foreach (var neighbour in neighbours)
         {
-            fromRoad += WalksBothWays(walker, map, road, neighbour) ? 1 : 0;
-            fromCentre += WalksBothWays(walker, map, centre, neighbour) ? 1 : 0;
+            fromRoad += walker.WalksBothWays(map, road, neighbour) ? 1 : 0;
+            fromCentre += walker.WalksBothWays(map, centre, neighbour) ? 1 : 0;
         }
 
         return fromRoad == 0 || fromRoad < fromCentre;
     }
 
-    private static bool WalksBothWays(Mobile walker, Map map, Point3D a, Point3D b)
+    /// <summary>
+    /// A waypoint's node: the standable tile nearest it, within 2. With someone standing there, the height is the
+    /// one found when nobody does.
+    /// </summary>
+    internal static bool TryWaypointSpot(Map map, Point3D p, out Point3D spot)
     {
-        var alg = BitmapAStarAlgorithm.Instance;
+        if (!BotPopulator.TryFindNearestSpot(map, p, 2, out spot, null, true))
+        {
+            return false;
+        }
 
-        return alg.CheckCondition(walker, map, a, b) && alg.Find(walker, map, a, b)?.Length > 0 &&
-               alg.Find(walker, map, b, a)?.Length > 0;
+        if (TryStand(map, spot.X, spot.Y, p.Z - 15, p.Z + 15, p.Z - 15, out var z))
+        {
+            spot = new Point3D(spot.X, spot.Y, z);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Map.CanSpawnMobile, but no mobile is in the way: the height nearest <paramref name="preferredZ"/> to stand
+    /// at, the lower of two as near.
+    /// </summary>
+    private static bool TryStand(Map map, int x, int y, int minZ, int maxZ, int preferredZ, out int z)
+    {
+        var occupied = false;
+
+        foreach (var _ in map.GetMobilesAt(x, y))
+        {
+            occupied = true;
+            break;
+        }
+
+        if (!occupied)
+        {
+            return map.CanSpawnMobile(x, y, minZ, maxZ, preferredZ, false, false, out z);
+        }
+
+        if (Region.Find(new Point3D(x, y, minZ), map).AllowSpawn())
+        {
+            for (var d = 0; d <= maxZ - minZ; d++)
+            {
+                z = preferredZ - d;
+
+                if (z >= minZ && map.CanFit(x, y, z, 16, false, false))
+                {
+                    return true;
+                }
+
+                z = preferredZ + d;
+
+                if (z <= maxZ && map.CanFit(x, y, z, 16, false, false))
+                {
+                    return true;
+                }
+            }
+        }
+
+        z = 0;
+        return false;
     }
 
     // Road with road on all 8 sides: not a road's edge, nor a thin shoreline drawn with road edge tiles.
@@ -362,7 +417,7 @@ public static class BotRoadsBuild
         var land = map.Tiles.GetLandTile(x, y);
 
         // Prefer the surface nearest the ground: a dungeon or cave floor where the land is void.
-        if (!map.CanSpawnMobile(x, y, sbyte.MinValue, sbyte.MaxValue, land.Z, false, false, out var z))
+        if (!TryStand(map, x, y, sbyte.MinValue, sbyte.MaxValue, land.Z, out var z))
         {
             return false;
         }
@@ -443,28 +498,16 @@ public static class BotRoadsBuild
         public bool Slice()
         {
             var t0 = Stopwatch.GetTimestamp();
-            var walker = new PlayerMobile();
-            PlayerMobile doorWalker = null;
 
-            try
+            using (var walker = new BotRoadWalker())
             {
                 while (Stopwatch.GetElapsedTime(t0).TotalMilliseconds < SliceMs)
                 {
-                    if (_phase == Phase.WaypointEdges && BotConfig.OpenDoors && doorWalker == null)
-                    {
-                        doorWalker = new PlayerMobile { Body = BotDoors.PlanningBody };
-                    }
-
-                    if (Step(walker, doorWalker))
+                    if (Step(walker))
                     {
                         break;
                     }
                 }
-            }
-            finally
-            {
-                walker.Delete();
-                doorWalker?.Delete();
             }
 
             StepCache.Instance.EnforceLruCap();
@@ -490,7 +533,7 @@ public static class BotRoadsBuild
         }
 
         /// <summary>One unit of work. True at the end of a phase (ends the slice).</summary>
-        private bool Step(Mobile walker, Mobile doorWalker)
+        private bool Step(BotRoadWalker walker)
         {
             switch (_phase)
             {
@@ -546,7 +589,7 @@ public static class BotRoadsBuild
                             return true;
                         }
 
-                        LinkWaypoint(walker, doorWalker, _cursor++);
+                        LinkWaypoint(walker, _cursor++);
                         return false;
                     }
                 default:
@@ -603,7 +646,7 @@ public static class BotRoadsBuild
         }
 
         /// <summary>Moves the node of a road cell back to the cell's centre if it is cut off where it is.</summary>
-        private void CheckRoadCell(Mobile walker, int cell, Point3D centre)
+        private void CheckRoadCell(BotRoadWalker walker, int cell, Point3D centre)
         {
             Span<Point3D> neighbours = stackalloc Point3D[8];
             var count = 0;
@@ -655,8 +698,7 @@ public static class BotRoadsBuild
 
                 var p = new Point3D(wp.X, wp.Y, wp.Z);
 
-                // The place, not this moment: a crowd at a bank must not leave its node out of the graph.
-                if (BotPopulator.TryFindNearestSpot(Map, p, 2, out var spot, null, true))
+                if (TryWaypointSpot(Map, p, out var spot))
                 {
                     AddNode(spot.X, spot.Y, spot.Z, RoadGraph.WaypointNode);
                     _waypoints.Add(wp);
@@ -669,7 +711,7 @@ public static class BotRoadsBuild
 
         private Point3D Node(int i) => new(_x[i], _y[i], _z[i]);
 
-        private void LinkGridNode(Mobile walker, int node)
+        private void LinkGridNode(BotRoadWalker walker, int node)
         {
             // Grid nodes were added in cell order, so the cell is found from the node's spot.
             var cell = _y[node] / _grid * _cellsX + _x[node] / _grid;
@@ -724,14 +766,14 @@ public static class BotRoadsBuild
             return gy * _cellsX + gx;
         }
 
-        private bool TryLink(Mobile walker, int a, int b, Mobile doorWalker = null)
+        private bool TryLink(BotRoadWalker walker, int a, int b, bool openDoors = false)
         {
-            if (!TryCost(walker, doorWalker, Node(a), Node(b), out var there, out var thereSteps))
+            if (!TryCost(walker, Node(a), Node(b), openDoors, out var there, out var thereSteps))
             {
                 return false;
             }
 
-            if (!TryCost(walker, doorWalker, Node(b), Node(a), out var back, out var backSteps))
+            if (!TryCost(walker, Node(b), Node(a), openDoors, out var back, out var backSteps))
             {
                 return false;
             }
@@ -742,36 +784,17 @@ public static class BotRoadsBuild
         }
 
         /// <summary>
-        /// Walks <paramref name="from"/> to <paramref name="to"/> with the pathfinder. With a
-        /// <paramref name="doorWalker"/>, a path through closed doors also counts, if every closed
-        /// door on it is one a bot may open (BotDoors.MayOpen for a bot owning no house).
+        /// The cost and steps of the walk from <paramref name="from"/> to <paramref name="to"/>
+        /// (<see cref="BotRoadWalker.Find"/>); false if there is none.
         /// </summary>
-        private bool TryCost(Mobile walker, Mobile doorWalker, Point3D from, Point3D to, out ushort cost, out ushort steps)
+        private bool TryCost(BotRoadWalker walker, Point3D from, Point3D to, bool openDoors, out ushort cost, out ushort steps)
         {
             cost = 0;
             steps = 0;
-            var alg = BitmapAStarAlgorithm.Instance;
-
-            if (!alg.CheckCondition(walker, Map, from, to))
-            {
-                return false;
-            }
-
             _pathRuns++;
-            var path = alg.Find(walker, Map, from, to);
+            var path = walker.Find(Map, from, to, openDoors);
 
-            if ((path == null || path.Length == 0) && doorWalker != null)
-            {
-                _pathRuns++;
-                path = alg.Find(doorWalker, Map, from, to);
-
-                if (path?.Length > 0 && !BotDoors.Openable(walker, Map, path, from, to))
-                {
-                    path = null;
-                }
-            }
-
-            if (path == null || path.Length == 0)
+            if (path == null)
             {
                 _pathFailures++;
                 return false;
@@ -797,7 +820,7 @@ public static class BotRoadsBuild
         /// Links a waypoint node to each of the WaypointCandidates nearest grid nodes within
         /// WaypointLinkTiles that it can walk to and back from, through doors a bot may open.
         /// </summary>
-        private void LinkWaypoint(Mobile walker, Mobile doorWalker, int node)
+        private void LinkWaypoint(BotRoadWalker walker, int node)
         {
             Span<int> near = stackalloc int[WaypointCandidates];
             Span<int> dists = stackalloc int[WaypointCandidates];
@@ -853,7 +876,7 @@ public static class BotRoadsBuild
 
             for (var i = 0; i < count; i++)
             {
-                if (TryLink(walker, node, near[i], doorWalker))
+                if (TryLink(walker, node, near[i], BotConfig.OpenDoors))
                 {
                     links++;
                 }

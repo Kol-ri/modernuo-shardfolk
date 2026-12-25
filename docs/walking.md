@@ -130,8 +130,11 @@ route (from inside a building with its doors shut, say) is made again after the 
   radius 4 round its centre. So has one whose road tile is cut off, say on the paved floor of a shut
   building: no walk joins it to the spiral's spot, and it reaches fewer of the neighbouring nodes
   than that spot, or none.
-  Two neighbouring nodes are joined only when ModernUO's pathfinder walks between them
-  both ways. Each waypoint is joined to each of its 8 nearest nodes within 30 tiles that it can
+  Two neighbouring nodes are joined only when a bot can walk between them both ways, by
+  ModernUO's pathfinder and movement rules, with closed doors as walls. Players, bots, NPCs and
+  creatures standing about during the build are in nobody's way (only then: walking bots still go
+  round them), so a crowd never leaves a waypoint unlinked and the graph is the same however busy
+  the shard is. Each waypoint is joined to each of its 8 nearest nodes within 30 tiles that it can
   walk to and back from, through closed doors a bot may open (`openDoors`; never a locked or a
   house door), since smithies and banks are often behind one. An edge costs its
   path's steps, a step on a road tile costing `roadCostFactor`. Road tiles are the built-in list
