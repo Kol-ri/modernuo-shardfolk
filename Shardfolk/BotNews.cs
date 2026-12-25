@@ -51,7 +51,7 @@ public static class BotNews
 
     /// <summary>
     /// A creature of at least this threat (<see cref="BotCombat.Threat"/>) is worth a word when it falls: above an
-    /// ogre or a troll (about 45), below a lich (about 90).
+    /// ogre or a troll (about 45), below a lich (about 108).
     /// </summary>
     public const double StrongThreat = 60;
 

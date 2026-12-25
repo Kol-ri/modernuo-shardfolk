@@ -6,11 +6,13 @@
 //  Both scores use what a player would judge by:
 //
 //    threat = HitsMax / 10 + 2 x average melee damage + Fame / 250
+//             + Magery / 5 for a creature that casts (less when it has under 100 mana)
+//             + a quarter of one full-health fire breath
 //    power  = HitsMax / 10 + (best combat skill + Tactics, or Evaluating Intelligence
 //             for a pure mage) / 4
 //
-//  For a typical adventurer (power ~43) an orc rates ~0.6, an ogre ~1.0, a lich ~2.1 and a
-//  dragon ~3.4. CompanionGrowth uses the same ratio to scale what a kill teaches.
+//  For a typical adventurer (power ~43) an orc rates ~0.6, an ogre ~1.0, a lich ~2.5 and a
+//  dragon ~4.0. CompanionGrowth uses the same ratio to scale what a kill teaches.
 // =====================================================================================
 
 using Server.Mobiles;
