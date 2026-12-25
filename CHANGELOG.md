@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.19.0 (2026-12-25)
+
 - New add-on `Shardfolk.PvP`, off by default (`shardfolk.pvp.enabled`): on the facets staff switch on, a share of the adventurers and mages above novice become player killers, and a smaller share hunt criminals and murderers. They attack only where a player character sees them, only whom they think they can beat, and never the Young, hidden, idle, housed, trading, just revived, lately killed or befriended, nor anybody near guards. They fight at a player's pace with human reactions, stay in the world for 5 minutes after a fight, and get real murder counts that wear off while they run. See `Shardfolk.PvP/README.md`.
 - `Shardfolk.PvP`: killers buy their own armour, weapon and shield, at bots' shops or NPCs, and attack nobody before they have a whole set. Players can loot it, with the share of its gold a killer carries; it then buys what it lacks. Killers get no free gear or bandages. From a body they take only gold up to `lootGoldMax`, reagents and bandages. Crafters' shops (`Shardfolk.Market`) stock what killers near them lack. New settings `carryGoldMinPercent`, `carryGoldMaxPercent`, `carryGoldCap`, `gearFrom`, `gearSearchTiles` and `lootGoldMax`.
 - New commands (`Shardfolk.PvP`): `[BotPvp` shows the facets, killers and hunters, `[BotPvp <facet> on|off` switches one at once (also on the `[Bots` panel's Modules page), and `[BotPvpTest` (dev) tries it out: also as ready-made scenes for one GameMaster and one player character, which bring a fitting bot, tell what happens and put everything back.
