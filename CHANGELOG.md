@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+## v2.19.1 (2026-12-25)
+
 - Fix (`Shardfolk.PvP`): killers replace their bought gear with better pieces as they level or get stronger; before, they kept their first set until a player looted it. They buy one piece per trip with their own gold, only when nothing is missing, and keep attacking meanwhile, also when the new level adds a place to their set. The old piece is deleted once the new one is on. `[BotPvp` and `[BotWatch` show upgrades apart from missing pieces, and the new dev scene `[BotPvpTest scene upgrade` plays it.
 
 ## v2.19.0 (2026-12-25)
