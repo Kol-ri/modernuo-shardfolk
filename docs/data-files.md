@@ -4,7 +4,7 @@ Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
 
 | File | Holds | Written by |
 |---|---|---|
-| `bots.json` | Bot profiles: persona, job, memory, home, and a short text per add-on (`AddonData`: `Shardfolk.Mind` keeps the bot's goal there). The bodies themselves are in the world save. | the server, with every world save and only then, in step with the bodies (safely, with `bots.json.bak`; see [Keeping bots.json safe](#keeping-botsjson-safe)) |
+| `bots.json` | Bot profiles: persona, job, memory, home, and a short text per add-on (`AddonData`: `Shardfolk.Mind` keeps the bot's goal there, `Shardfolk.PvP` its role and murder counts). The bodies themselves are in the world save. | the server, with every world save and only then, in step with the bodies (safely, with `bots.json.bak`; see [Keeping bots.json safe](#keeping-botsjson-safe)) |
 | `spawnpoints.json` | Where new bots may appear | `[BotAddSpawn`, `[BotAddTownSpawns`, `[BotResetFacet`, `[BotRetireFacet` |
 | `waypoints.json` | Places bots go to work | `[BotAddWaypoint`, `[BotAutoWaypoints`, `[BotCheckWaypoints fix`, ... |
 | `roads-<facet>.bin` | A facet's road graph (see [Road graph](walking.md#road-graph)) | `[BotRoads build` |
@@ -32,11 +32,13 @@ Never commit `bots.json` or any of its copies either: `bots.json.bak`, `bots.jso
 `Distribution/Backups/Shardfolk/`. They hold the same shard-specific profiles. The same
 folder also holds the `modernuo-<date>-<time>.json` copies made before the staff
 panel saves LLM settings, an add-on is switched on or off, or `[BotUninstall confirm` runs; they contain `llmApiKey` in plain text. A shard should gitignore all of
-them, for example:
+them, and the other files in the table above, for example:
 
 ```gitignore
 /Distribution/Data/Shardfolk/bots.json
 /Distribution/Data/Shardfolk/bots.json.*
+/Distribution/Data/Shardfolk/spawnpoints.json*
+/Distribution/Data/Shardfolk/waypoints.json*
 /Distribution/Data/Shardfolk/roads-*.bin*
 /Distribution/Data/Shardfolk/social.json*
 /Distribution/Data/Shardfolk/social.db*

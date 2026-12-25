@@ -56,6 +56,10 @@ needs one package in the shard's own project file (see [Shardfolk.Social, Storag
 
 `Shardfolk.Market` and `Shardfolk.Mind` need no patch either: keep their folders and rebuild.
 
+`Shardfolk.PvP` needs no patch, but is off by default: keep its folder and rebuild, then as an
+Administrator run `[BotModules pvp on`, restart, and switch it on per facet with `[BotPvp <facet> on`
+(see [Shardfolk.PvP, Switching it on](../Shardfolk.PvP/README.md#switching-it-on)).
+
 ## First run
 
 1. Log in with an Administrator (or higher) account: `[BotAutoWaypoints` needs it, the

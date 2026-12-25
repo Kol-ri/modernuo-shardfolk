@@ -1589,7 +1589,7 @@ public sealed class BotsPanel : DynamicGump
             X0, 190, ContentWidth, 300,
             "Every bot, orphan body and road marker was deleted (bots that own a house were kept unless you chose to " +
             "delete them), shardfolk.enabled is off in modernuo.json and the world was saved. No bots are created until " +
-            "a restart.<BR><BR>Next:<BR>1. Stop the server.<BR>2. Reverse both patches.<BR>3. Remove the module, and " +
+            "a restart.<BR><BR>Next:<BR>1. Stop the server.<BR>2. Reverse the patches you applied.<BR>3. Remove the module, and " +
             "anything your shard added for it.<BR>4. Rebuild and start the server.<BR><BR>See docs/install.md, " +
             "\"Uninstall\", for the commands.",
             "#FFFFFF"

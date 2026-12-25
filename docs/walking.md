@@ -184,10 +184,15 @@ With `walkLog` on, each event is one line, with the step in brackets:
 |---|---|
 | `arrived`, `arrived (fast travel)` | At the goal. |
 | `arrived (close enough)` | Gave up within a few tiles of the goal, having got closer. |
+| `arrived (fast travel, own spot)` | Fast travel put the bot on its own spot at the goal (see [Personal spots](daily-life.md#personal-spots)). |
+| `tile shared, moving to <spot>` | At the goal, but another mobile stands on the same tile: it moves to a free one at most 2 steps away. |
+| `arrived (moved to a free spot)`, `arrived (spot taken)` | It got to that tile, or it did not and stays where it is. |
+| `no path to the goal, walking to the door at (x, y, z)` | The goal is within a leg but has no path, and a closed door the bot may open is on the way: it walks up to the door. |
 | `no reachable leg, walking to the door at (x, y, z)` | No leg passed the pathfinder, but a closed door the bot may open is near: it walks up to the door. |
 | `no reachable leg, walking straight` | No leg passed the pathfinder; the straight leg it is. |
 | `opened a door` | The bot opened a closed door in its way (a step into it, or the end of a door leg). |
 | `door leg: could not open the door` | The door leg ended, but the door could not be opened (it was locked meanwhile, or is out of reach). |
+| `shut or crowded door in the way, choosing the leg anew` | No headway beside a door that is shut or has somebody in it, and no path on: the bot opens it if it is shut, and picks its next leg again. |
 | `sidestep` | First give-up: stepping aside to try again. |
 | `blocked` | Second give-up: the goal (or NPC) is skipped for `walkBlockMinutes`. |
 | `arrived (fast travel, goal crowded)` | Other mobiles filled every tile in range of the goal: the bot stands up to 3 tiles further out. |
@@ -197,6 +202,7 @@ With `walkLog` on, each event is one line, with the step in brackets:
 | `dropped (dungeon gate watched too long)` | Players stayed by the gate for `walkTimeoutSeconds`; the bot plans anew, and the dungeon is not blocked. |
 | `dropped (shop watched too long)` | Players stayed by the shop for `walkTimeoutSeconds`; the bot plans something else, and the shopkeeper is not blocked. |
 | `blocked (goal recently unreachable)` | The plan went to a blocked goal; dropped. |
+| `skipped (goal recently unreachable)`, `skipped (not where the step starts)` | A step that only counts close to where it starts (stepping off a dungeon's landing tile) had a blocked goal, or the bot was not there: only that step is left out, and the plan goes on. |
 | `gave up (timeout)` | Walked for `walkTimeoutSeconds`; dropped. A shopkeeper or dungeon gate it was going to is skipped, unless a player was near either end. |
 | `gave up (timeout, never got clear of its start)` | The same, but the bot stayed close to where it started: the shopkeeper or dungeon is not skipped, and the walk counts towards a rescue. |
 | `fast-travel cancelled (bot watched)` | A player saw the bot standing in for a fast trip. |

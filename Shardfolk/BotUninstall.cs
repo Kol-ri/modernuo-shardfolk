@@ -33,7 +33,7 @@ public static class BotUninstall
     public static readonly TimeSpan ConfirmWindow = TimeSpan.FromMinutes(2);
 
     internal const string NextSteps =
-        "Next: stop the server, reverse both patches and remove the module (docs/install.md, \"Uninstall\").";
+        "Next: stop the server, reverse the patches you applied and remove the module (docs/install.md, \"Uninstall\").";
 
     // When each staff member last ran the report: Core.TickCount values.
     private static readonly Dictionary<Serial, long> _reports = new();
