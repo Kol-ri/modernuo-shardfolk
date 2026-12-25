@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Server.Items;
+using Server.Mobiles;
 
 namespace Server.Shardfolk;
 
@@ -20,6 +21,18 @@ public enum PvpRole
     None,
     Killer,
     Hunter
+}
+
+/// <summary>How a killer's shopping goes (PvpShopping): one for what is missing, one for upgrades, so that neither holds up the other. Not saved.</summary>
+public sealed class GearTrips
+{
+    /// <summary>When it looks again, the failures in a row, and why it bought nothing, for [BotWatch.</summary>
+    public long NextAt = Core.TickCount;
+    public int Fails;
+    public string Why;
+
+    /// <summary>Places in its set where it takes a lesser piece now: instead of which, and how many steps down.</summary>
+    public Dictionary<Layer, (Type Aim, int Steps)> SettleFor;
 }
 
 /// <summary>What the add-on knows of one bot. The first group is saved with the bot.</summary>
@@ -42,6 +55,12 @@ public sealed class PvpState
 
     /// <summary>The armour, shields and weapons it paid for (item serials), while it is a killer (PvpGear).</summary>
     public readonly HashSet<uint> Bought = new();
+
+    /// <summary>The places its set has filled since it was first complete; empty before that. Only these can be "missing" (PvpGear.PlaceOf).</summary>
+    public readonly HashSet<Layer> Places = new();
+
+    /// <summary>Places where what it has will do although its level asks for better: the piece it gave up on, and at which level.</summary>
+    public readonly Dictionary<Layer, (string Aim, int Level)> GoodEnough = new();
 
     // ---- Not saved ----------------------------------------------------------------
 
@@ -67,13 +86,12 @@ public sealed class PvpState
     public int CorpseGold;
     public List<Item> CorpseGear;
 
-    /// <summary>When it looks for a missing piece again, the failures in a row, and why it bought none, for [BotWatch.</summary>
-    public long NextGearAt = Core.TickCount;
-    public int GearFails;
-    public string GearWhy;
+    /// <summary>Its trips for missing pieces.</summary>
+    public GearTrips Gear = new();
 
-    /// <summary>Places in its set where it takes a lesser piece now: how many steps down.</summary>
-    public Dictionary<Layer, int> SettleFor;
+    /// <summary>Its trips for better ones, and the level they are for: they start afresh with each level.</summary>
+    public GearTrips Upgrade = new();
+    public int UpgradeLevel = -1;
 
     // Shopkeepers it could not get to, until no other sells what it lacks (PvpShopping).
     public HashSet<Mobile> UnreachedShops;
@@ -98,7 +116,8 @@ public sealed class PvpState
     /// <summary>It has a role, and its facet is on.</summary>
     public bool Active => Role != PvpRole.None && PvpFacets.IsHomeOn(Profile);
 
-    private bool IsBlank => Role == PvpRole.None && !Forced && Given <= 0 && GivenShort <= 0 && GivenPingPongs <= 0 && Bought.Count == 0;
+    private bool IsBlank => Role == PvpRole.None && !Forced && Given <= 0 && GivenShort <= 0 && GivenPingPongs <= 0 &&
+        Bought.Count == 0 && Places.Count == 0 && GoodEnough.Count == 0;
 
     /// <summary>Keeps it with the bot; the next world save writes it.</summary>
     public void Keep()
@@ -107,11 +126,36 @@ public sealed class PvpState
         BotManager.SaveProfiles();
     }
 
-    internal string Write() =>
-        string.Create(
+    // "role;forced;given;short term;ping-pongs;worn;lying low;bought;places;good enough", the last three as lists and only
+    // if there is something in them. v2.19.0 wrote and reads the first eight.
+    internal string Write()
+    {
+        var record = string.Create(
             CultureInfo.InvariantCulture,
             $"{Role};{(Forced ? 1 : 0)};{Given};{GivenShort};{GivenPingPongs};{Worn:F5};{(LyingLow ? 1 : 0)}{(Bought.Count > 0 ? ";" : "")}{string.Join(',', Bought)}"
         );
+
+        if (Places.Count == 0 && GoodEnough.Count == 0)
+        {
+            return record;
+        }
+
+        var enough = new List<string>(GoodEnough.Count);
+
+        foreach (var (place, (aim, level)) in GoodEnough)
+        {
+            enough.Add($"{(int)place}:{aim}:{level}");
+        }
+
+        var places = new List<int>(Places.Count);
+
+        foreach (var place in Places)
+        {
+            places.Add((int)place);
+        }
+
+        return $"{record}{(Bought.Count > 0 ? "" : ";")};{string.Join(',', places)};{string.Join(',', enough)}";
+    }
 
     /// <summary>What was kept with the bot, or null if there is nothing (or nothing readable).</summary>
     internal static PvpState Read(BotProfile profile)
@@ -143,6 +187,23 @@ public sealed class PvpState
             if (uint.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var serial))
             {
                 state.Bought.Add(serial);
+            }
+        }
+
+        foreach (var part in parts.Length > 8 ? parts[8].Split(',') : [])
+        {
+            if (byte.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var place))
+            {
+                state.Places.Add((Layer)place);
+            }
+        }
+
+        foreach (var part in parts.Length > 9 ? parts[9].Split(',') : [])
+        {
+            if (part.Split(':') is { Length: 3 } enough && byte.TryParse(enough[0], NumberStyles.None, CultureInfo.InvariantCulture, out var place) &&
+                int.TryParse(enough[2], NumberStyles.None, CultureInfo.InvariantCulture, out var level))
+            {
+                state.GoodEnough[(Layer)place] = (enough[1], level);
             }
         }
 
@@ -178,6 +239,11 @@ public static class PvpRoles
                 if (state.Bought.Count > 0 && !PvpGear.Applies(state))
                 {
                     PvpGear.Release(state);
+                }
+                else if (PvpGear.Applies(state) && World.FindMobile((Serial)profile.Serial) is PlayerMobile { Deleted: false } bot)
+                {
+                    // Kept by v2.19.0, which did not note its places: before its next level asks for more of them.
+                    PvpGear.NoteWhole(state, bot);
                 }
             }
         }

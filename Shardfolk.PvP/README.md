@@ -63,8 +63,17 @@ when they are revived either: no gear and no bandages.
   to `gearSearchTiles`. A trip that fails is tried again after 10 minutes, then after twice as long
   each time, up to 2 hours; after three failures the next best piece will do. Red and criminal killers
   keep out of guarded towns where the guards would kill them.
+- **Upgrades.** When a killer's level rises, or it gets strong enough for a piece it was too weak for,
+  it buys the better pieces its level now asks for, also in places its set did not cover yet. One per
+  trip, most important first, by the same rules, and only when nothing is missing and it keeps its
+  reserve. It attacks all the while: only a piece it has lost stops it. It only ever steps up: plate for
+  chain, never the other way or like for like, and a weapon of another skill only if it is a level better
+  with that skill or the weapon ranks higher. The old piece is deleted once the new one is on, with a
+  shield the new weapon leaves no hand for. An upgrade it cannot wear is kept as goods, and it wears the
+  old piece on. Trips for upgrades that fail wait longer each time too, but never hold up a lost piece. A
+  piece it settled for is good enough until its next level.
 - **No farming.** A killer wears nothing that an NPC buys for as much as NPCs sell it.
-- **Shops.** Crafters with a shop (`Shardfolk.Market`) make what killers near them lack and can pay
+- **Shops.** Crafters with a shop (`Shardfolk.Market`) make what killers near them lack, or want as an upgrade, and can pay
   for, if it earns them something: at most two of a kind, and never more than are wanted.
 - **Gold.** Each killer carries its own fixed share of its gold, between `carryGoldMinPercent` and
   `carryGoldMaxPercent`, and at most `carryGoldCap`. The rest is in the bank. It moves gold only at a
@@ -123,7 +132,7 @@ all the same.
 
 | Command | Access | What it does |
 |---|---|---|
-| `[BotPvp` | GameMaster | Each facet: on, off or blocked, its killers and hunters; which are red or lying low, for how long; and how many killers have a whole set of gear, can pay for one, or still save. |
+| `[BotPvp` | GameMaster | Each facet: on, off or blocked, its killers and hunters; which are red or lying low, for how long; and how many killers have a whole set of gear, can pay for one, or still save; and, apart from that, how many with a whole set want upgrades and can pay for one now. |
 | `[BotPvp <facet> on\|off` | Administrator | Switches a facet at once and saves it to `modernuo.json` (backed up first). |
 | `[BotPvpTest killer\|hunter\|none <bot>` | GameMaster, `devCommands` | Gives a bot that role, for good; `none` keeps it from getting one. |
 | `[BotPvpTest attack <bot>` | GameMaster, `devCommands` | Click a target: the bot goes for it, or says which rule stops it. Every safety rule counts; its own doubts (too strong, the dice) do not. |
@@ -149,6 +158,7 @@ bot to the player, so nobody has to look for one or run after it.
 | `red` | A killer gets 6 murder counts, stands at half health and takes no step; it fights back when struck. To kill and loot: it wears a set it bought (its own, or bought for the scene at NPC prices with its own gold) and carries its share of gold. |
 | `loot` | A killer attacks the player, who must carry loose gold or reagents. If it wins you are told what it takes from the body and what it leaves. |
 | `shop` | A killer lacks one piece, as if it had been looted, and is done lying low. After the countdown it walks to a shop and buys it: which shop, bot or NPC, the piece and the price. Needs such a shop near the player. |
+| `upgrade` | A killer in a whole set, one piece of it from a lower level, walks to a shop after the countdown, buys the better piece and puts it on; the old one is gone. You are told both pieces, the shop and the price. If no killer really wears such a piece the scene lends it one, which is deleted at the end. Needs such a shop near the player. |
 | `friend` | A fighter that joins players waits 2 minutes for your party invitation. |
 | `bots` | A killer attacks an ordinary bot before the player's eyes. |
 
@@ -165,7 +175,7 @@ bot to the player, so nobody has to look for one or run after it.
   the middle of a scene does no harm: the next start puts its bots back.
 
 `[BotWatch <bot>` shows its role, its counts, why it attacks nobody just now, the gear it lacks and
-why, and the gold it carries. `[BotStats` counts roles, fights, kills, deaths and murder counts, gold
+why, the upgrades it wants and why it has not bought them, and the gold it carries. `[BotStats` counts roles, fights, kills, deaths and murder counts, gold
 and gear lost to players, gold taken from them, and what was paid for gear at bots' shops and at NPCs.
 
 ## Settings (`shardfolk.pvp.*`)

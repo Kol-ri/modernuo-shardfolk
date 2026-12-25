@@ -11,6 +11,8 @@
 //      price (BotEconomy.BuyListing is the one way past that). Never from a player's vendor.
 //    - A trip that fails, or finds no shop, waits 10 minutes, then twice as long each time, up to
 //      2 hours. After every third it settles for the next best piece for that place.
+//    - With nothing missing it buys upgrades (PvpGear.Upgrades) the same way, but on their own clock:
+//      a failed one never holds up a piece it has lost, and it settles only for a step up.
 //    - Criminals wait until the flag is gone; a murderer goes only where guards let it live.
 // =====================================================================================
 
@@ -32,8 +34,11 @@ public static class PvpShopping
     // Between its home's surroundings and the farthest it goes.
     private const int MiddleFactor = 4;
 
-    /// <summary>One piece at one shop. <paramref name="Listing"/>: what a bot's shop has on offer, null at an NPC.</summary>
-    internal readonly record struct Offer(GearNeed Need, Type Type, Mobile Vendor, Item Listing, int Price);
+    /// <summary>
+    /// One piece at one shop. <paramref name="Listing"/>: what a bot's shop has on offer, null at an NPC.
+    /// <paramref name="Upgrade"/>: better than what it has, not missing.
+    /// </summary>
+    internal readonly record struct Offer(GearNeed Need, Type Type, Mobile Vendor, Item Listing, int Price, bool Upgrade = false);
 
     /// <summary>How far from home a killer goes for gear.</summary>
     internal static int SearchTiles => PvpConfig.GearSearchTiles > 0 ? PvpConfig.GearSearchTiles : BotConfig.MaxWorkDistance;
@@ -41,11 +46,16 @@ public static class PvpShopping
     /// <summary>What it may spend on gear: all but its reserve. What it saves for the set itself does not count against the set.</summary>
     internal static long Budget(PvpState state, PlayerMobile bot) => PvpGear.Gold(bot) - state.Profile.GoldReserve;
 
-    /// <summary>The piece it wants for this place now: the best, or a lesser one after trips that failed.</summary>
-    internal static Type TypeFor(PvpState state, GearNeed need) =>
-        need.Types[Math.Min(state.SettleFor?.GetValueOrDefault(need.Layer) ?? 0, need.Types.Length - 1)];
+    /// <summary>The piece it wants for this place now: the best, or a lesser one after trips for that one that failed.</summary>
+    internal static Type TypeFor(GearTrips trips, GearNeed need) => need.Types[Math.Min(StepsDown(trips, need), need.Types.Length - 1)];
 
-    /// <summary>From PlanGoal: a trip for one missing piece, if there is one to make now.</summary>
+    // Another level asks for another piece: it starts with the best again.
+    private static int StepsDown(GearTrips trips, GearNeed need) =>
+        trips.SettleFor != null && trips.SettleFor.TryGetValue(PvpGear.PlaceOf(need), out var settled) && settled.Aim == need.Best ? settled.Steps : 0;
+
+    private static GearTrips TripsFor(PvpState state, bool upgrade) => upgrade ? state.Upgrade : state.Gear;
+
+    /// <summary>From PlanGoal: a trip for one missing piece, or for a better one, if there is one to make now.</summary>
     internal static bool Plan(PvpState state, BotBrain brain, PlayerMobile bot, Queue<BotStep> plan)
     {
         if (BotDeathRobe.IsRobed(bot))
@@ -56,18 +66,28 @@ public static class PvpShopping
         // What it took back from its corpse, whether or not it is time to buy.
         PvpGear.PutOn(state, bot);
 
-        if (Core.TickCount - state.NextGearAt < 0 || bot.Criminal)
+        var level = PvpGear.LevelOf(state, bot);
+
+        if (level != state.UpgradeLevel)
+        {
+            state.UpgradeLevel = level;
+            state.Upgrade = new GearTrips();
+        }
+
+        var trips = TripsFor(state, PvpGear.Missing(state, bot).Count == 0);
+
+        if (Core.TickCount - trips.NextAt < 0 || bot.Criminal)
         {
             return false;
         }
 
         if (Choose(state, brain, bot, out var why) is not { } offer)
         {
-            state.GearWhy = why;
+            trips.Why = why;
             return false;
         }
 
-        state.GearWhy = null;
+        trips.Why = null;
         PlanTrip(state, brain, bot, offer, plan);
         return true;
     }
@@ -83,12 +103,12 @@ public static class PvpShopping
             if (brain.IsTargetBlocked(vendor))
             {
                 (state.UnreachedShops ??= new HashSet<Mobile>()).Add(vendor);
-                Failed(state, offer.Need, $"could not get to {vendor.Name}");
+                Failed(TripsFor(state, offer.Upgrade), offer.Need, $"could not get to {vendor.Name}");
             }
             else
             {
                 // A fight or a player came between: that says nothing about the shop.
-                state.NextGearAt = Core.TickCount + 60_000;
+                TripsFor(state, offer.Upgrade).NextAt = Core.TickCount + 60_000;
             }
 
             PvpScene.Of(brain)?.TripOver($"{bot.Name} gave up the way to {vendor.Name}");
@@ -113,12 +133,19 @@ public static class PvpShopping
     {
         why = null;
         var missing = PvpGear.Missing(state, bot);
+        var upgrade = missing.Count == 0;
+
+        if (upgrade)
+        {
+            missing = PvpGear.Upgrades(state, bot);
+        }
 
         if (missing.Count == 0)
         {
             return null;
         }
 
+        var trips = TripsFor(state, upgrade);
         var budget = Budget(state, bot);
         var wanted = new List<GearNeed>();
         var types = new List<Type>();
@@ -126,7 +153,7 @@ public static class PvpShopping
 
         foreach (var need in missing)
         {
-            var type = TypeFor(state, need);
+            var type = TypeFor(trips, need);
 
             if (BotPrices.TryGetNpcPrice(type, out var price))
             {
@@ -142,12 +169,12 @@ public static class PvpShopping
 
         var all = PvpGear.PriceOf(missing);
 
-        if (wanted.Count == 0 || budget < all && !PvpGear.HasBegun(state, bot))
+        if (wanted.Count == 0 || budget < all && !upgrade && !PvpGear.HasBegun(state, bot))
         {
             why = wanted.Count == 0
                 ? $"it saves for a piece of {cheapest} gold: it has {PvpGear.Gold(bot)} and keeps {state.Profile.GoldReserve}"
                 : $"it saves for its first set of {all} gold: it has {PvpGear.Gold(bot)} and keeps {state.Profile.GoldReserve}";
-            state.NextGearAt = Core.TickCount + RetryMs;
+            trips.NextAt = Core.TickCount + RetryMs;
             return null;
         }
 
@@ -155,7 +182,7 @@ public static class PvpShopping
         // shop first, and those again only when no other sells it.
         if (FindOffer(brain, bot, brain.Home, wanted, types, state.UnreachedShops) is { } offer)
         {
-            return offer;
+            return offer with { Upgrade = upgrade };
         }
 
         if (state.UnreachedShops != null)
@@ -164,12 +191,12 @@ public static class PvpShopping
 
             if (FindOffer(brain, bot, brain.Home, wanted, types) is { } again)
             {
-                return again;
+                return again with { Upgrade = upgrade };
             }
         }
 
         why = $"no shop within {SearchTiles} tiles of its home that it can go to sells {PvpGear.NameOf(types[0])}";
-        Failed(state, wanted[0], why);
+        Failed(trips, wanted[0], why);
         return null;
     }
 
@@ -264,12 +291,20 @@ public static class PvpShopping
     /// <summary>At the shop: pays, and puts it on. True if it bought the piece.</summary>
     internal static bool Buy(PvpState state, BotBrain brain, PlayerMobile bot, Offer offer)
     {
-        // It may have lost its role, or found the piece, on the way.
-        if (!PvpGear.Applies(state) || PvpGear.Find(state, bot, offer.Need) != null)
+        // It may have lost its role, found the piece, or lost another, on the way.
+        if (!PvpGear.Applies(state))
         {
             return false;
         }
 
+        var old = PvpGear.Find(state, bot, offer.Need);
+
+        if (offer.Upgrade ? !PvpGear.IsBetter(bot, offer.Type, old) || PvpGear.Missing(state, bot).Count > 0 : old != null)
+        {
+            return false;
+        }
+
+        var trips = TripsFor(state, offer.Upgrade);
         var name = PvpGear.NameOf(offer.Type);
         var reserve = state.Profile.GoldReserve;
         var item = offer.Listing;
@@ -288,59 +323,82 @@ public static class PvpShopping
 
         if (price <= 0 || item == null)
         {
-            Failed(state, offer.Need, $"{offer.Vendor.Name} did not sell it {name} (gone, or too dear now)");
+            Failed(trips, offer.Need, $"{offer.Vendor.Name} did not sell it {name} (gone, or too dear now)");
             scene?.Note($"{bot.Name} could not buy {name} from {offer.Vendor.Name}: it is gone, or too dear now");
             return false;
         }
 
         var atBot = offer.Vendor is PlayerVendor;
-        PvpGear.NoteBought(state, item);
         PvpStats.Bought(atBot, price);
         scene?.Bought(bot, item, price, offer.Vendor);
 
+        var place = PvpGear.PlaceOf(offer.Need);
         var worn = BotOutfits.WearOwn(bot, state.Profile, item, scene?.TakenOff(bot));
+
+        // Until its next level it looks for nothing better there: it gave up on the best, or cannot wear this.
+        if (offer.Type != offer.Need.Best || offer.Upgrade && !worn)
+        {
+            state.GoodEnough[place] = (offer.Need.Best.Name, PvpGear.LevelOf(state, bot));
+        }
+        else
+        {
+            state.GoodEnough.Remove(place);
+        }
+
+        // An upgrade it cannot wear is goods like any other: it keeps the old piece.
+        if (worn || !offer.Upgrade)
+        {
+            PvpGear.NoteBought(state, item);
+        }
+        else
+        {
+            state.Keep();
+        }
+
         PvpGear.PutOn(state, bot, scene?.TakenOff(bot));
         PvpGear.ForgetDemand();
 
-        state.GearFails = 0;
-        state.SettleFor?.Remove(offer.Need.Layer);
-        state.NextGearAt = Core.TickCount;
-        state.GearWhy = null;
+        trips.Fails = 0;
+        trips.SettleFor?.Remove(place);
+        trips.NextAt = Core.TickCount;
+        trips.Why = null;
 
-        brain.Watch?.Add($"pvp: bought {name} from {offer.Vendor.Name} for {price} gold{(worn ? "" : "; cannot wear it")}");
-        scene?.Note($"{bot.Name} bought {name} from {offer.Vendor.Name} ({(atBot ? "a bot's shop" : "an NPC")}) for {price} gold{(worn ? " and wears it" : ", but cannot wear it")}");
+        var oldName = offer.Upgrade && old != null ? PvpGear.NameOf(old.GetType()) : null;
+        var outcome = !worn ? $"cannot wear it{(oldName == null ? "" : $" and keeps its {oldName}")}" : oldName == null ? "wears it" : $"wears it; its old {oldName} is gone";
+        brain.Watch?.Add($"pvp: bought {name} from {offer.Vendor.Name} for {price} gold, {outcome}");
+        scene?.Note($"{bot.Name} bought {name} from {offer.Vendor.Name} ({(atBot ? "a bot's shop" : "an NPC")}) for {price} gold{(worn ? " and" : ", but")} {outcome}");
         logger.Information(
-            "Shardfolk.PvP: {Name} bought {Item} from {Vendor} ({Kind}) for {Price} gold", bot.Name, name, offer.Vendor.Name, atBot ? "bot shop" : "NPC", price
+            "Shardfolk.PvP: {Name} bought {Item} from {Vendor} ({Kind}) for {Price} gold{Old}",
+            bot.Name, name, offer.Vendor.Name, atBot ? "bot shop" : "NPC", price, worn && oldName != null ? $", in place of its {oldName}" : ""
         );
         return true;
     }
 
     /// <summary>Waits longer each time; after every third failure it settles for less in that place, while there is less.</summary>
-    internal static void Failed(PvpState state, GearNeed need, string why)
+    internal static void Failed(GearTrips trips, GearNeed need, string why)
     {
-        state.GearFails++;
-        state.GearWhy = why;
+        trips.Fails++;
+        trips.Why = why;
 
         long wait = RetryMs;
 
-        for (var i = 1; i < state.GearFails && wait < MaxRetryMs; i++)
+        for (var i = 1; i < trips.Fails && wait < MaxRetryMs; i++)
         {
             wait *= 2;
         }
 
-        state.NextGearAt = Core.TickCount + Math.Min(wait, MaxRetryMs);
+        trips.NextAt = Core.TickCount + Math.Min(wait, MaxRetryMs);
 
-        if (state.GearFails % FailsPerStep != 0)
+        if (trips.Fails % FailsPerStep != 0)
         {
             return;
         }
 
-        state.SettleFor ??= new Dictionary<Layer, int>();
-        var step = state.SettleFor.GetValueOrDefault(need.Layer);
+        var step = StepsDown(trips, need);
 
         if (step + 1 < need.Types.Length)
         {
-            state.SettleFor[need.Layer] = step + 1;
+            (trips.SettleFor ??= new Dictionary<Layer, (Type, int)>())[PvpGear.PlaceOf(need)] = (need.Best, step + 1);
         }
     }
 }
