@@ -49,6 +49,8 @@ public enum MindSay
     PriceAmongFolk,
     PriceUnknown,
     News,
+    NewsSeen,
+    NewsTold,
     NoNews,
     NoDeaths,
     Time,
@@ -167,6 +169,10 @@ public static class MindTone
         [MindSay.PriceUnknown] = (["sorry friend, i've no idea what {0} goes for"], ["i dont know what {0} goes for"], ["no idea what {0} goes for"]),
 
         [MindSay.News] = (["have you heard? {0}", "well now, {0}"], ["i heard {0}", "they say {0}"], ["{0}. that's all i know", "{0}. happy now?"]),
+        [MindSay.NewsSeen] = (["i saw it myself, friend: {0}"], ["i saw it myself: {0}"], ["saw it myself: {0}. happy now?", "saw it myself: {0}"]),
+
+        // {0} = the bot that told it, {1} = the news.
+        [MindSay.NewsTold] = (["have you heard? {0} told me {1}", "{0} told me {1}, friend"], ["{0} told me {1}"], ["{0} told me {1}. ask {0}", "{0} told me {1}. that's all i know"]),
         [MindSay.NoNews] = (["nothing i've heard of, friend. quiet days"], ["nothing i've heard of"], ["no. nothing"]),
         [MindSay.NoDeaths] = (["nobody i've heard of, thank goodness"], ["nobody i've heard of lately"], ["nobody i know of"]),
         [MindSay.Time] = (["it's {0}, friend"], ["it's {0}"], ["{0}"]),

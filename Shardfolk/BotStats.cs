@@ -127,6 +127,12 @@ public enum BotStat
     GoalReached,
     GoalDropped,
     Lesson,
+
+    NewsItem,
+    NewsPushedOut,
+    NewsStayedMinutes,
+    RumourSwap,
+    RumourTold,
 }
 
 /// <summary>What a brain is doing, for the activity samples.</summary>
@@ -602,6 +608,11 @@ public static class BotStats
 
         AddCrafterLines(lines);
         AddRequestLines(lines);
+
+        if (BotConfig.Rumours)
+        {
+            lines.Add(BotRumours.StatsLine());
+        }
 
         foreach (var addon in BotAddons.All)
         {

@@ -3,9 +3,10 @@
 //
 //  What happened lately, for bots to tell: a bot died, a place became dangerous, a bot opened
 //  a shop, a strong creature fell near a bot, a bot reached a great goal, a killer bot murdered
-//  somebody. A small list in memory, never saved, never with a player's name in it ("a player", as BotCombat.Describe
+//  somebody. A small list, its texts never with a player's name in it ("a player", as BotCombat.Describe
 //  says). Each item has an id and a kind. Added to as things happen (no timer), read when
-//  somebody asks. Game loop only.
+//  somebody asks. Which bot knows of an item is up to BotRumours, which also has the list saved;
+//  with shardfolk.rumours off it is in memory only and every bot knows it all. Game loop only.
 // =====================================================================================
 
 using System;
@@ -34,10 +35,42 @@ public enum BotNewsKind
 /// <param name="Text">A clause without a full stop: "Bob Hale was killed by an orc at the old mine".</param>
 /// <param name="Subject">The serial of the bot it is about, or 0.</param>
 /// <param name="Creature">For a strong kill, the serial of what fell, so that one kill is one item; else 0.</param>
-public sealed record BotNewsItem(long Id, BotNewsKind Kind, Map Map, Point3D At, long Tick, string Text, uint Subject, uint Creature = 0);
+public sealed record BotNewsItem(long Id, BotNewsKind Kind, Map Map, Point3D At, long Tick, string Text, uint Subject, uint Creature = 0)
+{
+    // The rest is for rumours only (BotRumours).
 
-/// <summary>A strong creature's fall, for <see cref="BotNews.AddKill"/>.</summary>
-public sealed record BotKill(uint Creature, Map Map, Point3D At, string Text);
+    /// <summary>The text once the details have worn off: the kind and the place.</summary>
+    internal string Vague { get; init; }
+
+    /// <summary>The text with the real player in it named, or null if there is none to name.</summary>
+    internal string Named { get; init; }
+
+    /// <summary>The named text as told to that player: "you were murdered by ...".</summary>
+    internal string ToThem { get; init; }
+
+    internal uint Player { get; init; }
+
+    /// <summary>What others called the player when it happened: a disguise holds.</summary>
+    internal string PlayerName { get; init; }
+
+    /// <summary>The serial of the bot that did it (the murder, the strong kill), or 0.</summary>
+    internal uint Doer { get; init; }
+
+    /// <summary><see cref="BotManager.RunningMs"/> when it happened: a rumour does not age while all bots are paused.</summary>
+    internal long RanAt { get; init; }
+
+    /// <summary>Made up by [BotRumourTest.</summary>
+    internal bool IsTest { get; init; }
+}
+
+/// <summary>A strong creature's fall, for <see cref="BotNews.AddKill(BotKill)"/>.</summary>
+public sealed record BotKill(uint Creature, Map Map, Point3D At, string Text)
+{
+    internal string Named { get; init; }
+    internal string ToThem { get; init; }
+    internal BotShownPlayer? Player { get; init; }
+    internal uint Doer { get; init; }
+}
 
 public static class BotNews
 {
@@ -75,24 +108,74 @@ public static class BotNews
         }
     }
 
-    /// <summary>Adds an item. The text must not name a player.</summary>
-    public static void Add(BotNewsKind kind, Map map, Point3D at, string text, uint subject = 0) => Add(kind, map, at, text, subject, 0);
-
-    private static void Add(BotNewsKind kind, Map map, Point3D at, string text, uint subject, uint creature)
+    /// <summary>
+    /// Adds an item. The text must not name a player. With shardfolk.rumours only the bot it is about and the bots
+    /// that could see the spot know of it at first, and after two tellings it is said without the details.
+    /// </summary>
+    public static void Add(BotNewsKind kind, Map map, Point3D at, string text, uint subject = 0)
     {
-        if (map == null || map == Map.Internal || string.IsNullOrWhiteSpace(text))
+        if (IsReal(map))
         {
-            return;
+            Add(Made(kind, map, at, text, subject) with { Vague = VagueAt(kind, map, at) }, map, at);
+        }
+    }
+
+    // Id 0: Add gives it one.
+    private static BotNewsItem Made(BotNewsKind kind, Map map, Point3D at, string text, uint subject) =>
+        new(0, kind, map, at, Core.TickCount, text, subject);
+
+    // Only rumours need it, and finding the place in words has a cost.
+    private static string VagueAt(BotNewsKind kind, Map map, Point3D at) =>
+        BotRumours.On ? BotRumours.VagueText(kind, BotDanger.Where(map, at)) : null;
+
+    // seenOn and seenAt: where a bot had to be near to see it; null = nobody saw it. The item, or null if it was none.
+    private static BotNewsItem Add(BotNewsItem item, Map seenOn, Point3D seenAt)
+    {
+        if (!IsReal(item.Map) || string.IsNullOrWhiteSpace(item.Text))
+        {
+            return null;
         }
 
         Prune();
 
         if (_items.Count >= MaxItems)
         {
+            if (BotRumours.On)
+            {
+                BotStats.Add(BotStat.NewsPushedOut);
+                BotStats.Add(BotStat.NewsStayedMinutes, (Core.TickCount - _items[0].Tick) / 60_000);
+            }
+
             _items.RemoveAt(0);
         }
 
-        _items.Add(new BotNewsItem(++_lastId, kind, map, at, Core.TickCount, text, subject, creature));
+        item = item with { Id = NextId(), RanAt = BotManager.RunningMs };
+        _items.Add(item);
+
+        if (BotRumours.On)
+        {
+            BotStats.Add(BotStat.NewsItem);
+            BotRumours.Happened(item, seenOn, seenAt);
+        }
+
+        return item;
+    }
+
+    internal static long NextId() => ++_lastId;
+
+    /// <summary>At start-up: the list as it was saved. New ids go on after every one in <paramref name="ids"/>.</summary>
+    internal static void Restore(List<BotNewsItem> items, IEnumerable<long> ids)
+    {
+        foreach (var id in ids)
+        {
+            _lastId = Math.Max(_lastId, id);
+        }
+
+        // Everything here counts on oldest first.
+        items.Sort((a, b) => a.Id.CompareTo(b.Id));
+        items.RemoveRange(0, Math.Max(0, items.Count - MaxItems));
+        _items.Clear();
+        _items.AddRange(items);
     }
 
     /// <summary>
@@ -109,23 +192,61 @@ public static class BotNews
         var map = bot.Map;
         var place = BotDanger.DescribeDeathPlace(ref map, bot.Location, out var at);
         var murder = BotAddons.ReputeOf(bot.LastKiller) is { Murders: true };
+        var kind = murder ? BotNewsKind.Murder : BotNewsKind.BotDied;
+        var fate = $"{brain.Profile.Name} was {(murder ? "murdered" : "killed")} by";
 
-        Add(
-            murder ? BotNewsKind.Murder : BotNewsKind.BotDied, map, at,
-            $"{brain.Profile.Name} was {(murder ? "murdered" : "killed")} by {BotCombat.Describe(bot.LastKiller)} {place}", brain.Profile.Serial
-        );
+        // As it was at the moment of death, if that was noted.
+        var slayer = brain.SlainBy is { } noted && noted.By == (bot.LastKiller?.Serial.Value ?? 0) ? noted.Shown : BotRumours.Shown(bot.LastKiller);
+        brain.SlainBy = null;
+
+        var item = Made(kind, map, at, $"{fate} {BotCombat.Describe(bot.LastKiller)} {place}", brain.Profile.Serial) with
+        {
+            Vague = BotRumours.VagueText(kind, place), Doer = murder ? bot.LastKiller.Serial.Value : 0
+        };
+
+        // In a dungeon the item is at the entrance, the body is not.
+        Add(slayer is { } player ? Naming(item, player, $"{fate} {player.Name} {place}", $"{fate} you {place}") : item, bot.Map, bot.Location);
     }
 
+    private static BotNewsItem Naming(BotNewsItem item, BotShownPlayer player, string named, string toThem) =>
+        item with { Named = named, ToThem = toThem, Player = player.Serial, PlayerName = player.Name };
+
     /// <summary>A bot known as a killer killed a real player at <paramref name="p"/>. An add-on whose bots do that says so; the player is not named.</summary>
-    public static void PlayerMurdered(Mobile killer, Map map, Point3D p)
+    public static void PlayerMurdered(Mobile killer, Map map, Point3D p) => PlayerMurdered(killer, map, p, null);
+
+    /// <summary>
+    /// The same, for the player who just died: rumours may name them (shardfolk.rumourPlayerNames), the item's text
+    /// does not. Call it while the corpse is there: it keeps the name others saw.
+    /// </summary>
+    public static void PlayerMurdered(Mobile killer, PlayerMobile victim) =>
+        PlayerMurdered(killer, victim.Map, victim.Location, BotRumours.ShownDead(victim));
+
+    private static void PlayerMurdered(Mobile killer, Map map, Point3D p, BotShownPlayer? victim)
     {
-        if (map == null || map == Map.Internal)
+        if (!IsReal(map))
         {
             return;
         }
 
+        var seenOn = map;
         var place = BotDanger.DescribeDeathPlace(ref map, p, out var at);
-        Add(BotNewsKind.Murder, map, at, $"a player was murdered by {BotCombat.Describe(killer)} {place}");
+        var fate = $"murdered by {BotCombat.Describe(killer)} {place}";
+
+        var item = Made(BotNewsKind.Murder, map, at, $"a player was {fate}", 0) with
+        {
+            Vague = BotRumours.VagueText(BotNewsKind.Murder, place), Doer = BotManager.IsBot(killer) ? killer.Serial.Value : 0
+        };
+
+        Add(victim is { } player ? Naming(item, player, $"{player.Name} was {fate}", $"you were {fate}") : item, seenOn, p);
+    }
+
+    /// <summary>A place is marked dangerous: at first only <paramref name="brain"/>, whose death did it, tells of that.</summary>
+    internal static void PlaceDangerous(BotBrain brain, Map map, Point3D p, string text)
+    {
+        if (Add(Made(BotNewsKind.PlaceDangerous, map, p, text, 0) with { Vague = text }, null, p) is { } item)
+        {
+            BotRumours.Hold(brain.Profile.Serial, item, 0, 0);
+        }
     }
 
     /// <summary>Was somebody murdered within <paramref name="tiles"/> of here in the last hour?</summary>
@@ -177,7 +298,7 @@ public static class BotNews
             }
         }
 
-        Add(BotNewsKind.GoalReached, map, at, $"{brain.Profile.Name} {deed}", brain.Profile.Serial);
+        Add(Made(BotNewsKind.GoalReached, map, at, $"{brain.Profile.Name} {deed}", brain.Profile.Serial) with { Vague = $"somebody {deed}" }, map, at);
         return true;
     }
 
@@ -197,7 +318,7 @@ public static class BotNews
         {
             var item = _items[i];
 
-            if (item.Map != map || only != null && item.Kind != only && !(only == BotNewsKind.BotDied && item.Kind == BotNewsKind.Murder) || notAbout != 0 && item.Subject == notAbout)
+            if (item.Map != map || !IsOfKind(item, only) || notAbout != 0 && item.Subject == notAbout)
             {
                 continue;
             }
@@ -219,6 +340,10 @@ public static class BotNews
 
         return best;
     }
+
+    /// <summary>Is it of this kind (null = any)? A murder is a death too.</summary>
+    internal static bool IsOfKind(BotNewsItem item, BotNewsKind? only) =>
+        only == null || item.Kind == only || only == BotNewsKind.BotDied && item.Kind == BotNewsKind.Murder;
 
     private static void Prune()
     {
@@ -286,7 +411,7 @@ public static class BotNews
         }
     }
 
-    /// <summary>The kill as news, taken at the death event. Never names a player. Null if nobody can say on which facet it was.</summary>
+    /// <summary>The kill as news, taken at the death event. Its text never names a player. Null if nobody can say on which facet it was.</summary>
     public static BotKill KillOf(BaseCreature bc)
     {
         if (!TryFell(bc, out var map, out var at))
@@ -294,22 +419,52 @@ public static class BotNews
             return null;
         }
 
-        var by = bc.LastKiller == null ? "" : BotManager.GetBrain(bc.LastKiller) is { } killer ? $" by {killer.Profile.Name}" : $" by {BotCombat.Describe(bc.LastKiller)}";
-        return new BotKill(bc.Serial.Value, map, at, $"{BotCombat.Describe(bc)} was brought down{by} {BotDanger.Where(map, at)}");
+        var killer = BotManager.GetBrain(bc.LastKiller);
+        var by = bc.LastKiller == null ? "" : killer != null ? $" by {killer.Profile.Name}" : $" by {BotCombat.Describe(bc.LastKiller)}";
+        var fell = $"{BotCombat.Describe(bc)} was brought down";
+        var place = BotDanger.Where(map, at);
+        var kill = new BotKill(bc.Serial.Value, map, at, $"{fell}{by} {place}") { Doer = killer?.Profile.Serial ?? 0 };
+
+        return BotRumours.Shown(bc.LastKiller) is { } player
+            ? kill with { Player = player, Named = $"{fell} by {player.Name} {place}", ToThem = $"{fell} by you {place}" }
+            : kill;
     }
 
-    /// <summary>Adds a strong kill a bot knows of, unless it is in the news already.</summary>
-    public static void AddKill(BotKill kill)
+    /// <summary>Adds a strong kill bots near it could see, unless it is in the news already.</summary>
+    public static void AddKill(BotKill kill) => AddKill(kill, null);
+
+    /// <summary>
+    /// The same for a kill <paramref name="heard"/> speaks of though no bot was near when it fell: it knows of it from
+    /// then on, as something it was told.
+    /// </summary>
+    public static void AddKill(BotKill kill, BotBrain heard)
     {
-        foreach (var item in _items)
+        BotNewsItem item = null;
+
+        foreach (var known in _items)
         {
-            if (item.Creature == kill.Creature)
+            if (known.Creature == kill.Creature)
             {
-                return;
+                item = known;
+                break;
             }
         }
 
-        Add(BotNewsKind.StrongKill, kill.Map, kill.At, kill.Text, 0, kill.Creature);
+        if (item == null)
+        {
+            item = Made(BotNewsKind.StrongKill, kill.Map, kill.At, kill.Text, 0) with
+            {
+                Creature = kill.Creature, Doer = kill.Doer, Vague = VagueAt(BotNewsKind.StrongKill, kill.Map, kill.At)
+            };
+
+            // The kill is a while ago by the time a bot speaks of it: whoever is there now did not see it.
+            item = Add(kill.Player is { } player ? Naming(item, player, kill.Named, kill.ToThem) : item, heard == null ? kill.Map : null, kill.At);
+        }
+
+        if (heard != null && item != null)
+        {
+            BotRumours.Hold(heard.Profile.Serial, item, 1, 0);
+        }
     }
 
     internal static void AddForTests(BotNewsItem item) => _items.Add(item);

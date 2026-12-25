@@ -52,6 +52,45 @@ the speaker first (piece by piece), then the oldest memory notes, and the stable
 The last `llmHistoryLines` exchanges with the same speaker go along as chat messages, where-answers
 included. `[BotStats` shows the average reply time and prompt length.
 
+## Rumours
+
+What happens on the shard is news (`BotNews`): a bot died or was murdered, a player was murdered by a bot known
+as a killer, a place became dangerous, a bot opened its first shop, a strong creature fell near a bot, a bot
+reached a great goal. A bot does not know all of it: it knows what it saw and what other bots told it. All of
+it is real, nothing is made up and no LLM is asked. It is talk only: a rumour never changes where a bot goes,
+what it fights or buys, its prices, or what it thinks of a player.
+
+**Who knows it first.** The bot it is about, and at most 10 living bots within 14 tiles that could see it. A
+place marked dangerous is known to the bot whose death marked it. A bot that murdered somebody never tells of
+it, and a murder nobody saw stays untold. A bot holds 8 rumours; the oldest goes.
+
+**How it travels.** When a bot ends a walk where bots gather (a hangout, a banker or shop, a dungeon entrance,
+a mine, a tree, a forge), it swaps news with one bot standing within 6 tiles: each tells the other at most one
+thing it does not know, the newest first. At most one swap per bot a minute, and never in a fight, on the run, dead,
+logged out or under an add-on's control. This goes on whether a player is near or not. A chat between two
+bots in front of a player (`Shardfolk.Social`) passes news on too, once it is said. A piece of news
+stops after `rumourTellings` tellings, or `rumourHours` hours after it happened. Time in which all bots are paused
+(`pauseWhenEmpty`) does not count.
+
+**How it sounds.** A bot that saw it, or heard it from one that did, tells it in full: "Bob Hale was killed by
+an ogre at the old mine". From the second telling on the names and the killer are gone and the kind and the place are
+left: "somebody was killed at the old mine". "Any news?" gets the nearest of the last 15 minutes, else the newest,
+never about the bot itself, and the bot says how it knows ("i saw it myself: ...", "Ann told me ..."). "Take me
+there" leads to the place, also after a vague rumour.
+
+**Players' names.** A rumour told in full names the player in it: one a killer bot murdered, one who killed a
+bot, one who brought down a strong creature, also with a pet. It is the name others saw at that moment, so
+Incognito and disguises hold. Staff, and players who were hidden when it happened, are "a player". A player who asks and
+is in the news hears "you", unless they go by another name now. `rumourPlayerNames` off: always "a player".
+
+**Warnings are not rumours.** Every bot knows at once which waypoints are marked dangerous and where somebody was
+murdered in the last hour: "is Shame safe?" and "where is Shame?" are answered as before.
+
+News and rumours are saved with the world in `rumours.json` (see [Data files](data-files.md)). `[BotRumours`
+shows what is going round and how far, `[BotRumours <bot>` what one bot knows, `[BotWatch` each telling, and
+`[BotStats` how many news items, swaps and bots that know something. With `rumours` off every bot
+knows all the news of its facet at once, no player is named and nothing is saved.
+
 ## Setting up an LLM
 
 LLM replies are optional: without an LLM server, bots answer with canned lines.

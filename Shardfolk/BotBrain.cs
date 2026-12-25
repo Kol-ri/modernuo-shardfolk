@@ -2841,7 +2841,24 @@ public sealed partial class BotBrain
         ShopkeeperReached(_current?.TargetMobile);
         LogWalk(bot, result);
         ResetWalk();
+        BotRumours.OnArrived(this, bot, _current);
     }
+
+    /// <summary>Why this bot is in no state to swap news with another (BotRumours), or null.</summary>
+    internal string WhyNoSwap =>
+        !Profile.Online ? "is offline" :
+        Body is not { Deleted: false, Alive: true } ? "is dead" :
+        IsControlled ? "is under an add-on's control" :
+        InFight ? "is in a fight" :
+        _current?.Flee == true ? "is fleeing" : null;
+
+    internal bool CanSwapNews => WhyNoSwap == null;
+
+    /// <summary>On its way somewhere, not standing or working.</summary>
+    internal bool IsUnderWay => _current?.Kind == StepKind.Walk;
+
+    /// <summary>Who killed it, noted at the moment of its death, and the real player others saw behind that, if any (BotRumours).</summary>
+    internal (uint By, BotShownPlayer? Shown)? SlainBy;
 
     /// <summary>
     /// Takes one step toward <paramref name="goal"/>, one leg at a time. Each leg uses
@@ -4617,7 +4634,9 @@ public sealed partial class BotBrain
             BotPrompt.LatestDeath(Profile.Memory)
         )
         {
-            News = bot == null ? null : BotNews.Latest(map, bot.Location, notAbout: Profile.Serial)?.Text
+            News = bot == null ? null :
+                !BotConfig.Rumours ? BotNews.Latest(map, bot.Location, notAbout: Profile.Serial)?.Text :
+                BotRumours.Latest(this) is { } rumour ? BotRumours.TextFor(rumour) : null
         };
     }
 

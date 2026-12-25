@@ -175,17 +175,11 @@ public static class MindNotice
 
             if (seen.Moment is { } moment)
             {
-                var outcome = now - moment.Until >= 0 ? Outcome.Silence : TryRemark(player, seen, moment.Sight, moment.What, moment.Fine, now);
+                var outcome = now - moment.Until >= 0 ? Outcome.Silence : TryRemark(player, seen, moment.Sight, moment.What, moment.Fine, now, moment.Kill);
 
                 if (outcome != Outcome.NotNow)
                 {
                     seen.Moment = null;
-                }
-
-                // A bot that speaks of a kill must know of it when asked for news, though no bot was near when it fell.
-                if (outcome == Outcome.Said && moment.Kill != null)
-                {
-                    BotNews.AddKill(moment.Kill);
                 }
             }
             else if (!seen.IdleDone && now - seen.StillSince >= (long)MindConfig.IdleNoticeMinutes * MinuteMs)
@@ -361,7 +355,7 @@ public static class MindNotice
         brain.IsAvoiding(player) ? "it leaves this player alone" :
         !ghost && !brain.Body.CanSee(player) || !brain.Body.InLOS(player) ? "it cannot see them" : null;
 
-    private static Outcome TryRemark(PlayerMobile player, Seen seen, MindSight sight, string what, bool fine, long now)
+    private static Outcome TryRemark(PlayerMobile player, Seen seen, MindSight sight, string what, bool fine, long now, BotKill kill = null)
     {
         var death = sight == MindSight.Death;
 
@@ -460,6 +454,13 @@ public static class MindNotice
 
         speaker.Watch?.Add($"remarks on {player.Name}'s {sight}: {line}");
         Say(speaker, player, line, sight);
+
+        // A bot that speaks of a kill must know of it when asked for news, though no bot was near when it fell.
+        if (kill != null)
+        {
+            BotNews.AddKill(kill, speaker);
+        }
+
         return Outcome.Said;
     }
 

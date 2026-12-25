@@ -58,7 +58,7 @@ type or pick on one tab is kept while you look at the other.
 **One bot** (from Open or Target a bot): where it is and its home, what it is doing, what an
 add-on reports, persona, chattiness and money limits, and its outfit (level, rolled level and
 main skill, pieces still to buy). **Go**, **Watch** / **Watch off**, **Log to journal**
-(`[BotWatch`), **Delete** (asks first), **Re-dress** (as `[BotOutfit name`, on that exact bot: free, for its current skills and Str, upgrade pieces included, no re-roll).
+(`[BotWatch`), **Delete** (asks first), **Re-dress** (as `[BotOutfit name`, on that exact bot: free, for its current skills and Str, upgrade pieces included, no re-roll), **Rumours** (as `[BotRumours name`, on that exact bot; not with `rumours` off).
 While it is watched, its last decisions show on the page. **Back to the list** returns to Inspect.
 
 ## Waypoints and spawns
@@ -106,6 +106,7 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
 
 - The `[BotStats` report, in a scrolling box.
 - **Reset stats**: `[BotStats reset` (asks first).
+- **Rumours**: `[BotRumours`; the newest show at the top, the whole list goes to your journal. Not with `rumours` off.
 - **Chat name test**: `[BotChatTest` (only with `devCommands`).
 - **Find orphans**: lists bot bodies with no profile, paged, on every facet and logged out on
   the internal map. It scans the whole world, so it runs only when pressed.

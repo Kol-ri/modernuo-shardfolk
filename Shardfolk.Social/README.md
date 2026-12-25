@@ -118,8 +118,10 @@ of each other may chat: at most once per `chatterMinutes` per area (the region, 
 square outside regions), and only if both pass their Chattiness roll. They face each other
 and say 2-4 lines about something they really know: an NPC shop price, a waypoint marked
 dangerous, their own latest death, the time of day, their trades, or a piece of news (a bot that
-died, a place that became dangerous, a new shop, a strong creature slain; never a player's name).
-The lines are canned.
+died, a place that became dangerous, a new shop, a strong creature slain). The lines are canned.
+The first tells only news it knows, something the other has not heard if it can, and the other knows it once it
+is said (see [Rumours](../docs/chat-and-llm.md#rumours)); such news may name a player, unless
+`shardfolk.rumourPlayerNames` is off.
 
 With `chatterLlm` (and `llmEnabled`), when no other LLM request is in flight, one request
 (at most `chatterMaxTokens`) writes the whole chat instead; each line goes through the same

@@ -93,7 +93,7 @@ public static class PvpMurders
                 if (by.Role == PvpRole.Killer)
                 {
                     // A bot's own death is told by the core (BotNews.BotDied).
-                    BotNews.PlayerMurdered(killer, victim.Map, victim.Location);
+                    BotNews.PlayerMurdered(killer, victim);
                 }
             }
         }
