@@ -527,34 +527,38 @@ public static class BotForges
         return found;
     }
 
-    // A height a mobile fits at on (x, y) near z: the ground, or the top of a static floor.
+    // The height nearest z, within 30, that a mobile fits at on (x, y): the ground or the top of a
+    // static floor, the ground if both are as near. Under a smithy on stilts both fit.
     // Mobiles are ignored: the smith who stands at the forge must not hide the tile.
     private static bool TryStandZ(Map map, int x, int y, int z, out int standZ)
     {
+        standZ = 0;
+
         if (x < 0 || y < 0 || x >= map.Width || y >= map.Height)
         {
-            standZ = 0;
             return false;
         }
 
-        standZ = map.GetAverageZ(x, y);
+        var nearest = 31;
+        var land = map.GetAverageZ(x, y);
 
-        if (Math.Abs(standZ - z) <= 30 && map.CanFit(x, y, standZ, 16, false, false))
+        if (Math.Abs(land - z) < nearest && map.CanFit(x, y, land, 16, false, false))
         {
-            return true;
+            nearest = Math.Abs(land - z);
+            standZ = land;
         }
 
         foreach (var tile in map.Tiles.GetStaticAndMultiTiles(x, y))
         {
             var top = tile.Z + TileData.ItemTable[tile.ID & TileData.MaxItemValue].CalcHeight;
 
-            if (Math.Abs(top - z) <= 30 && map.CanFit(x, y, top, 16, false, false))
+            if (Math.Abs(top - z) < nearest && map.CanFit(x, y, top, 16, false, false))
             {
+                nearest = Math.Abs(top - z);
                 standZ = top;
-                return true;
             }
         }
 
-        return false;
+        return nearest <= 30;
     }
 }

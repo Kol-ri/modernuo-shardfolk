@@ -6,6 +6,10 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix: bots kept beside the road on long walks, because the road graph's points were at the centre of their squares. Where a road crosses a square its point is now on the road. Needs a `[BotRoads build` on every facet.
+- Fix: `[BotRoads build` left a waypoint out when a crowd filled the tiles round it. Players, bots, NPCs and creatures standing about during the build no longer count; walls and locked doors still do. A build takes a little longer.
+- Fix: a forge on a raised floor with walkable ground under it, such as a smithy on stilts, got no Forge waypoint. It does now: run `[BotAutoWaypoints forges`, then `[BotRoads build`.
+
 ## v2.19.1 (2026-12-25)
 
 - Fix (`Shardfolk.PvP`): killers replace their bought gear with better pieces as they level or get stronger; before, they kept their first set until a player looted it. They buy one piece per trip with their own gold, only when nothing is missing, and keep attacking meanwhile, also when the new level adds a place to their set. The old piece is deleted once the new one is on. `[BotPvp` and `[BotWatch` show upgrades apart from missing pieces, and the new dev scene `[BotPvpTest scene upgrade` plays it.
