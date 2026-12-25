@@ -592,7 +592,7 @@ public static class BotConfig
     public static readonly int HuntRange = Int("huntRange", 24);
 
     /// <summary>shardfolk.huntMaxDanger: creatures with a threat/power ratio at or above this are left
-    /// alone (for an average adventurer an orc is about 0.6, an ogre 1.0, a dragon 3.4).</summary>
+    /// alone (for an average adventurer an orc is about 0.6, an ogre 1.0, a dragon 4.0).</summary>
     public static readonly double HuntMaxDanger = Double("huntMaxDanger", 1.0);
 
     /// <summary>shardfolk.bandagesWanted: bandages an adventurer or mage with Healing keeps, bought

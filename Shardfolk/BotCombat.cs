@@ -167,8 +167,9 @@ public static class BotCombat
     /// <summary>
     /// How dangerous <paramref name="foe"/> is for the bot, as threat / power. 0 for anything that
     /// is not a creature (players, bots). For a typical adventurer an orc rates ~0.6, an ogre ~1.0,
-    /// a lich ~2.1 and a dragon ~3.4.
-    ///   threat = HitsMax / 10 + 2 x average melee damage + Fame / 250
+    /// a lich ~2.5 and a dragon ~4.0.
+    ///   threat = HitsMax / 10 + 2 x average melee damage + Fame / 250 + spells + fire breath
+    ///            (see <see cref="Threat"/>)
     ///   power  = HitsMax / 10 + (best combat skill + Tactics, or Evaluating Intelligence for a
     ///            pure mage) / 4
     /// <paramref name="pureMageSkill"/> is the Magery from which a mage counts as pure.
@@ -183,8 +184,39 @@ public static class BotCombat
         return Threat(bc) / Power(bot, pureMageSkill);
     }
 
-    /// <summary>A creature's threat: HitsMax / 10 + 2 x average melee damage + Fame / 250.</summary>
-    public static double Threat(BaseCreature bc) => bc.HitsMax / 10.0 + (bc.DamageMin + bc.DamageMax) + bc.Fame / 250.0;
+    /// <summary>
+    /// A creature's threat: HitsMax / 10 + 2 x average melee damage + Fame / 250 + <see cref="SpellThreat"/> +
+    /// <see cref="BreathThreat"/>. Made of maximums and base skill, so it does not move during a fight.
+    /// </summary>
+    public static double Threat(BaseCreature bc) =>
+        bc.HitsMax / 10.0 + (bc.DamageMin + bc.DamageMax) + bc.Fame / 250.0 + SpellThreat(bc) + BreathThreat(bc);
+
+    /// <summary>
+    /// Magery / 5, less in proportion when ManaMax is below 100. 0 unless its AI is a MageAI: the other monster AIs
+    /// never cast an attack spell, whatever the creature's Magery. Asks the AI object, not the AI type, because a
+    /// creature can force its own AI.
+    /// </summary>
+    private static double SpellThreat(BaseCreature bc) =>
+        bc.AIObject is MageAI ? bc.Skills.Magery.Base / 5.0 * Math.Min(bc.ManaMax / 100.0, 1.0) : 0;
+
+    // The most one breath does, and what a paragon's (whose hits are raised, not its breath) is divided by: as
+    // FireBreath.BreathComputeDamage, which goes by current hits.
+    private const double BreathDamageCap = 200;
+
+    /// <summary>
+    /// A quarter of what one breath at full health does: HitsMax x the ability's own scalar / 4. 0 without a fire
+    /// breath (or one derived from it), and for a summoned creature, which never breathes.
+    /// </summary>
+    private static double BreathThreat(BaseCreature bc)
+    {
+        if (bc.Summoned || bc.GetAbility(MonsterAbilityType.FireBreath) is not FireBreath breath)
+        {
+            return 0;
+        }
+
+        var damage = bc.HitsMax * breath.BreathDamageScalar / (bc.IsParagon ? Paragon.HitsBuff : 1.0);
+        return Math.Min(damage, BreathDamageCap) / 4.0;
+    }
 
     /// <summary>A bot's power (at least 1): HitsMax / 10 + (combat skill + Tactics or Evaluating Intelligence) / 4.</summary>
     public static double Power(PlayerMobile bot, double pureMageSkill) =>

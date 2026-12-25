@@ -97,13 +97,16 @@ companions can be talked to as well as ordered about.
 A companion rates every creature it might fight as one number, the creature's threat
 divided by its own power:
 
-- threat = HitsMax / 10 + 2 × average melee damage + Fame / 250
+- threat = HitsMax / 10 + 2 × average melee damage + Fame / 250 + spells + breath
+  - spells = Magery / 5 for a creature that casts, times its maximum mana / 100 when that is below 100;
+    a creature with Magery whose AI never casts gets nothing for it
+  - breath = a quarter of the damage one fire breath does at full health (cold and chaos breaths too)
 - power = HitsMax / 10 + (best weapon skill or Magery + Tactics) / 4; a pure mage counts
   Evaluating Intelligence instead of Tactics, so it rates about the same as an equally
   skilled fighter
 
-For a typical adventurer an orc rates about 0.6, an ogre 1.0, a lich 2.1 and a dragon 3.4;
-a grandmaster warrior rates the dragon about 2.4. Players and bots always rate 0.
+For a typical adventurer an orc rates about 0.6, an ogre 1.0, a lich 2.5 and a dragon 4.0;
+a grandmaster warrior rates the dragon about 2.9. Players and bots always rate 0.
 
 | Rating | Behaviour |
 |---|---|

@@ -64,6 +64,13 @@ only act near players: a bot nobody is near is never attacked, and none of this 
   allow (Energy Bolt, Lightning, Fireball, Harm, Magic Arrow), picked at random with 60/30/10
   odds favouring the strongest. Bots never start a fight with a player, unless
   [Shardfolk.PvP](../Shardfolk.PvP/README.md) is on for the facet.
+- **How dangerous a creature is.** Its threat divided by the bot's power. Threat is a tenth of its
+  hits, plus twice its average melee damage, plus fame / 250, plus Magery / 5 if it casts (less when
+  it has under 100 mana), plus a quarter of one full-health fire breath. It counts maximum hits and
+  mana, so it stays the same during a fight. For an average adventurer an orc is about 0.6, an ogre 1.0,
+  a lich 2.5 and a dragon 4.0. `fleeDanger`, `huntMaxDanger`, dungeon ratings and party companions all
+  go by it; the exact formula is in
+  [Shardfolk.Parties](../Shardfolk.Parties/README.md#danger-judgement).
 - **Fleeing.** Non-fighters flee at once, fighters from an attacker rated at or above
   `fleeDanger` (a novice from a troll), everyone at or below `fleeHealthPercent`: running,
   to home if it is guarded, else the nearest guarded town spawn point. When that is more than
