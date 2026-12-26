@@ -393,18 +393,17 @@ public sealed class JsonSocialStore : ISocialStore
         return copy;
     }
 
-    // Writer thread (or the loop at shutdown): copies only.
-    private void WriteCopy(List<SocialPair> pairs, string when)
+    private static string ToText(List<SocialPair> pairs) => JsonSerializer.Serialize(new FileData { Pairs = pairs }, Options);
+
+    // Writer thread (or the loop at shutdown). No text: it could not be made.
+    private void RecordWrite(List<SocialPair> pairs, string when, string text, bool ok, double ms)
     {
-        var start = Stopwatch.GetTimestamp();
-        var json = JsonSerializer.Serialize(new FileData { Pairs = pairs }, Options);
-        var ok = BotSaveWriter.WriteAtomic(_path, json);
-        var ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        _lastWrite = new WriteInfo(DateTime.Now, ms, json.Length, ok);
+        var length = text?.Length ?? 0;
+        _lastWrite = new WriteInfo(DateTime.Now, ms, length, ok);
 
         logger.Information(
             "Shardfolk.Social: social.json {When}: {Pairs} pairs, {Kb} KB, serialize+write {Ms:F1} ms",
-            when, pairs.Count, json.Length / 1024, ms
+            when, pairs.Count, length / 1024, ms
         );
     }
 
@@ -434,14 +433,24 @@ public sealed class JsonSocialStore : ISocialStore
         // A copy the writer never took: the loop copies afresh, so mark the data changed again.
         public override void Discard(object state) => _store._dirty = true;
 
-        public override void Write(object state) => _store.WriteCopy((List<SocialPair>)state, $"for the world save (copy {_copyMs:F1} ms on the loop)");
+        public override string FilePath => _store._path;
+
+        public override string ToText(object state) => JsonSocialStore.ToText((List<SocialPair>)state);
+
+        public override void Written(object state, string text, bool ok, double ms) =>
+            _store.RecordWrite((List<SocialPair>)state, $"for the world save (copy {_copyMs:F1} ms on the loop)", text, ok, ms);
 
         public override void WriteAtShutdown()
         {
-            if (_store.Copy() is { } copy)
+            if (_store.Copy() is not { } copy)
             {
-                _store.WriteCopy(copy, "at shutdown");
+                return;
             }
+
+            var start = Stopwatch.GetTimestamp();
+            var text = JsonSocialStore.ToText(copy);
+            var ok = BotSaveWriter.WriteAtomic(_store._path, text);
+            _store.RecordWrite(copy, "at shutdown", text, ok, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
     }
 }

@@ -269,6 +269,20 @@ loop reads a cache and queues writes; one writer thread owns the connection, hol
 `volatile` field. Social's JSON store instead registers a job with `BotSaveWriter`, which
 writes it on the world-save writer thread, as it does `bots.json`.
 
+A `BotSaveJob` that belongs with the world gives its `FilePath` (in `ShardfolkPaths.DataDir`) and makes
+the text in `ToText`. Each world save then carries a copy of the file, listed in its manifest (see
+[In the world save](data-files.md#in-the-world-save)), and the same text is written to `FilePath`:
+
+| Member | Runs on | What it does |
+|---|---|---|
+| `Capture()` | the game loop | A copy of what to write, or null when the file is up to date: the save then gets the file as it is on disk. |
+| `ToText(state)` | the save writer thread | The file's text, from the copy only. Called once per save. |
+| `Written(state, text, ok, ms)` | the save writer thread | After the write. If `ok` is false, return a copy from the next `Capture` even if nothing changed. |
+| `Discard(state)` | the game loop | The writer never took the copy; a new one follows. |
+| `WriteAtShutdown()` | the game loop | Write now, or nothing if the file has to match the saved world. |
+
+A job without `FilePath` writes its own file in `Write(state)`, and no copy goes into the save.
+
 An add-on's data files go in `ShardfolkPaths.DataDir` (`Distribution/Data/Shardfolk/`). They
 describe one shard's world: shards keep them out of git, and they are never committed to the
 module. The code's defaults must work without them.

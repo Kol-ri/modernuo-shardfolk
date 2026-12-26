@@ -155,6 +155,10 @@ deletes any that exist. Otherwise, wait a minute after a route test before the l
 if one is still in the save, ModernUO stops at load and asks on the console whether to
 delete all `RoadMarker`s: answer `y`.
 
+The `Shardfolk` folder in the save (copies of the bots' files, see
+[In the world save](data-files.md#in-the-world-save)) is harmless: ModernUO does not read it, and it is
+gone with the first world save made without the module. Older backups and archives keep theirs.
+
 **Without `[BotUninstall`** (an older version, or a read-only `bots.json`, which it
 refuses), delete the bots by hand before step 2: stand on each facet that has bots (not
 only those in `shardfolk.facets`: bots can still stand on a facet since removed from the

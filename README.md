@@ -78,6 +78,18 @@ Then, in game with an Owner account (the one ModernUO offers to create at first 
 Bots freeze while no player is online (`shardfolk.pauseWhenEmpty`). A bot whose job finds
 nothing near its home (no mine, no reagent vendor) logs a warning naming what is missing.
 
+> **Gold.** Bots create gold by hunting while a player is online, and living costs and shop fees are off
+> by default. For a shard that runs for long, set `shardfolk.livingCostPercent` to `4` and
+> `shardfolk.market.shopFeePercent` to `10`, and look at "Gold held by bots" in `[BotStats` after a day.
+
+> **Backups.** Restore the world save and `Data/Shardfolk/` together: `bots.json` must match the world.
+> Each world save holds the files that match it; see [Restoring a backup](docs/data-files.md#restoring-a-backup).
+
+> **Testing.** Use a normal player character. Staff don't count as watchers of a hunt, and bots with
+> `Shardfolk.Mind` never remark on staff or ask them anything.
+
+[Starter setups](docs/starter-setups.md) has ready settings for three kinds of shard.
+
 No LLM server is needed: without one, bots answer with canned lines (see `llmEnabled` and
 `llmBackoffSeconds` in [Settings](docs/settings.md#chat-and-llm)). [Install](docs/install.md)
 covers each step in more detail.
@@ -87,7 +99,8 @@ covers each step in more detail.
 | Page | What it covers |
 |---|---|
 | [Install](docs/install.md) | Core only, core + add-ons, first run, bot houses, uninstall |
-| [Data files](docs/data-files.md) | The files bots write, and keeping `bots.json` safe |
+| [Starter setups](docs/starter-setups.md) | Ready settings for a few friends, a small public shard, and a PvP facet |
+| [Data files](docs/data-files.md) | The files bots write, keeping `bots.json` safe, and restoring a backup |
 | [Settings](docs/settings.md) | Every `shardfolk.*` setting, by area |
 | [Bot names and jobs](docs/jobs.md) | Names, jobs, job stats, full packs, forges, crafters |
 | [Outfits and levels](docs/outfits.md) | Levels, what bots wear, upgrades |

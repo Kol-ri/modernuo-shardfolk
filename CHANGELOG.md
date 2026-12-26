@@ -12,6 +12,12 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 - New settings: `shardfolk.rumours` (true; false = every bot knows all the news, as in v2.20.0), `shardfolk.rumourTellings` (4), `shardfolk.rumourHours` (3), `shardfolk.rumourPlayerNames` (true).
 - New commands: `[BotRumours` shows what is going round, how many bots know it and how far, `[BotRumours <bot>` what one bot knows (both on the `[Bots` panel too), and `[BotRumourTest` (dev) plants, passes on and clears made-up news. `[BotWatch` and `[BotStats` show rumours too.
 - For add-ons: `BotRumours` says what a bot knows; `BotNews.PlayerMurdered(killer, victim)` and `BotNews.AddKill(kill, brain)` are new. `BotNews.Latest` and `Items` work as before and never name a player.
+- Matched backups: each world save now also holds the bots' files (`bots.json`, and `market.json`, `social.json` and `rumours.json` if in use) in its own `Shardfolk` folder, with a manifest. Every ModernUO backup and archive so has the `bots.json` that matches it. `social.db` is not included. See `docs/data-files.md`, "In the world save" and "Restoring a backup".
+- Start-up compares `bots.json` with the world save. When they come from different moments it warns, keeps both (`Backups/Shardfolk/mismatch-<date-time>/` and `bots.json.mismatch-<date-time>`) and says what to do; it never swaps files. `[BotStats` and the `[Bots` panel's Overview show it in red until the next world save. Meanwhile `shardfolk.removeOrphans` deletes nothing, and `[BotOrphans delete` warns and needs `force`.
+- New setting: `shardfolk.copyIntoWorldSave` (true; false = nothing in the save and no check).
+- For add-ons: `BotSaveJob` has `FilePath`, `ToText` and `Written`, for a file that goes into the world save too. Jobs that override `Write` work as before, without a copy in the save.
+- Fix (`Shardfolk.Market`): after a failed write of `market.json`, the next world save writes it again even if nothing changed since.
+- Docs: new page `docs/starter-setups.md` with three ready setups, and short notes on gold, backups and testing in the README's Quick start. Add `/Distribution/Data/Shardfolk/manifest.json` to your shard's `.gitignore`.
 - Fix: `[BotModules` and the `[Bots` panel's Modules page did not list `Shardfolk.PvP` as "Not installed" when its folder is not in the build.
 - Fix: the messages after an uninstall said to reverse "both" patches; they now say the patches you applied.
 - Fix: the usage message of `[BotAddWaypoint` left out `BuildSite`.

@@ -94,16 +94,19 @@ public static class MarketStore
             Shops = MarketShops.CopyShops()
         };
 
-    // Any thread: the copy only.
-    internal static bool Write(FileData data) => BotSaveWriter.WriteAtomic(FilePath, JsonSerializer.Serialize(data, Options));
-
     private sealed class SaveJob : BotSaveJob
     {
+        // Set on the writer thread, read on the loop: the file is behind the memory, so write again even with no
+        // new change. The world save copies the file when there is none, and must not copy an old one.
+        private volatile bool _failed;
+
         public override string Name => "market.json";
+
+        public override string FilePath => MarketStore.FilePath;
 
         public override object Capture()
         {
-            if (!MarketPrices.Dirty)
+            if (!MarketPrices.Dirty && !_failed)
             {
                 return null;
             }
@@ -114,14 +117,15 @@ public static class MarketStore
 
         public override void Discard(object state) => MarketPrices.Dirty = true;
 
-        public override void Write(object state) => MarketStore.Write((FileData)state);
+        public override string ToText(object state) => JsonSerializer.Serialize((FileData)state, Options);
+
+        public override void Written(object state, string text, bool ok, double ms) => _failed = !ok;
 
         public override void WriteAtShutdown()
         {
-            if (MarketPrices.Dirty)
+            if (Capture() is { } data)
             {
-                MarketPrices.Dirty = false;
-                MarketStore.Write(MarketStore.Capture());
+                BotSaveWriter.WriteAtomic(FilePath, ToText(data));
             }
         }
     }

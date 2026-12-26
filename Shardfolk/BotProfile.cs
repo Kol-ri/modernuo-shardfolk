@@ -366,10 +366,10 @@ public class BotProfile
 
 /// <summary>
 /// Reads and writes bots.json. Load runs on the game thread. At a world
-/// save, Serialize, WriteFile and WriteSnapshot run on the world-save writer thread, on
+/// save, Serialize and WriteSnapshot run on the world-save writer thread, on
 /// profile copies the loop made (BotProfile.CopyForSave).
 ///
-/// A save writes bots.json.tmp, flushes it to disk, then swaps it in with File.Replace,
+/// A save (BotSaveWriter) writes bots.json.tmp, flushes it to disk, then swaps it in with File.Replace,
 /// which keeps the previous file as bots.json.bak: a crash, kill or full disk mid-write
 /// cannot leave a truncated bots.json, as long as the file system renames atomically. If
 /// bots.json cannot be read, Load falls back to bots.json.bak. If neither can be read the
@@ -382,7 +382,7 @@ public static class BotProfileStore
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
-    private static string FilePath => Path.Combine(ShardfolkPaths.DataDir, "bots.json");
+    internal static string FilePath => Path.Combine(ShardfolkPaths.DataDir, "bots.json");
     private static string BakPath => FilePath + ".bak";
     private static string TmpPath => FilePath + ".tmp";
 
@@ -400,8 +400,22 @@ public static class BotProfileStore
     /// <summary>True if neither bots.json nor bots.json.bak exists (a fresh install, or deleted).</summary>
     public static bool NoFile => !File.Exists(FilePath) && !File.Exists(BakPath);
 
+    /// <summary>The file the profiles were read from, as it was on disk: for BotSaveCheck.</summary>
+    internal sealed record LoadedFile(string Name, byte[] Bytes, DateTime WrittenAt, int Count);
+
+    private static LoadedFile _loaded;
+
+    /// <summary>What the last Load read, once (it holds the whole file); null if it read nothing.</summary>
+    internal static LoadedFile TakeLoaded()
+    {
+        var loaded = _loaded;
+        _loaded = null;
+        return loaded;
+    }
+
     public static List<BotProfile> Load()
     {
+        _loaded = null;
         LoadFailed = false;
         ReadOnly = false;
         ReadOnlyReason = null;
@@ -457,17 +471,12 @@ public static class BotProfileStore
         ReadOnlyReason = reason;
         logger.Error(
             "Shardfolk: READ-ONLY: {Reason}. No bots run and bots.json is not written, so nothing is " +
-            "overwritten. Stop the server, restore Data/Shardfolk/bots.json from a snapshot in " +
-            "Backups/Shardfolk (the one matching the world save you run) or repair it, then start again.",
+            "overwritten. Stop the server, restore Data/Shardfolk/bots.json from the Shardfolk folder in the world save " +
+            "(Saves, or once the world has been saved again the newest folder in ModernUO's Backups/Automatic that has one) " +
+            "or from the snapshot in Backups/Shardfolk that matches the world you run, or repair it, then start again.",
             reason
         );
     }
-
-    /// <summary>
-    /// Writes <paramref name="json"/> as bots.json (tmp, flush, swap, previous kept as .bak).
-    /// Called on the world-save writer thread; touches files only. False if nothing was written.
-    /// </summary>
-    public static bool WriteFile(string json) => !ReadOnly && BotSaveWriter.WriteAtomic(FilePath, json);
 
     /// <summary>bots.json text for <paramref name="profiles"/>. Reads only the profiles given: call it on copies off the loop.</summary>
     public static string Serialize(IReadOnlyList<BotProfile> profiles) => JsonSerializer.Serialize(profiles, Options);
@@ -507,10 +516,15 @@ public static class BotProfileStore
     {
         try
         {
-            profiles = Deserialize(File.ReadAllText(path));
+            var bytes = File.ReadAllBytes(path);
+
+            // A reader, as File.ReadAllText has: a file saved by an editor may start with a byte order mark.
+            using var reader = new StreamReader(new MemoryStream(bytes));
+            profiles = Deserialize(reader.ReadToEnd());
 
             if (profiles != null)
             {
+                _loaded = new LoadedFile(Path.GetFileName(path), bytes, File.GetLastWriteTimeUtc(path), profiles.Count);
                 return true;
             }
 

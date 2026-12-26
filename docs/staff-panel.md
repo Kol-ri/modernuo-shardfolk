@@ -19,8 +19,10 @@ the action runs only if you answer Yes, and the panel checks your access again w
 Bots active and dormant (over `maxActive`), with the `maxBots` and `maxActive` settings; bots per
 home facet against the `autoPopulateFacets` target; players online, and **Paused** (yes when
 `pauseWhenEmpty` is on and no one is online, so staff online count too); LLM chat state and any
-back-off; the installed add-ons, on or off (see [Modules](#modules)); think time over the last minute; the last `bots.json` write at a world save and any
-changes still waiting for the next save. A red line means `bots.json` is read-only. **Refresh**
+back-off; the installed add-ons, on or off (see [Modules](#modules)); think time over the last minute; the last `bots.json` write at a world save; whether `bots.json` matches the world save, and any
+changes still waiting for the next save. A red line means that `bots.json` is read-only, that it and the
+world come from different moments (with the folder to restore from; see
+[the check at start-up](data-files.md#the-check-at-start-up)), or that a write failed. **Refresh**
 redraws the page.
 
 ## Bots
@@ -112,7 +114,8 @@ there. On your own facet Go is `[Go x y z`; for a place on another facet the pan
   the internal map. It scans the whole world, so it runs only when pressed.
 - **Delete orphans** (Admin): `[BotOrphans delete`. It asks first, with the count per facet and
   how many own a house (those are kept). If the safety guard refuses (as many orphans as bots,
-  or no bots at all: what a broken or replaced `bots.json` looks like), the question says so
+  or no bots at all: what a broken or replaced `bots.json` looks like; or a `bots.json` that does not
+  match the world save), the question says so
   and Yes runs `[BotOrphans delete force`: only when you know `bots.json` is right. The log
   records who deleted how many, and whether past the guard. Nothing is deleted if `bots.json`
   was not loaded.

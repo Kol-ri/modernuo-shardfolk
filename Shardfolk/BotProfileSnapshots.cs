@@ -102,26 +102,15 @@ public sealed class BotProfileSnapshots : BotSaveJob
         }
     }
 
-    public override void Write(object state)
+    public override string FilePath => BotProfileStore.FilePath;
+
+    public override string ToText(object state)
     {
         var pending = (Copy)state;
-        var start = Stopwatch.GetTimestamp();
-        var written = false;
 
         try
         {
-            var json = BotProfileStore.Serialize(new ArraySegment<BotProfile>(pending.Profiles, 0, pending.Count));
-            written = BotProfileStore.WriteFile(json);
-
-            if (BotConfig.ProfileBackups > 0)
-            {
-                BotProfileStore.WriteSnapshot(json, pending.At, BotConfig.ProfileBackups);
-            }
-        }
-        catch (Exception ex)
-        {
-            // Must not escape onto the writer thread; the next world save tries again.
-            logger.Error(ex, "Shardfolk: could not serialize the bot profiles for the world save");
+            return BotProfileStore.Serialize(new ArraySegment<BotProfile>(pending.Profiles, 0, pending.Count));
         }
         finally
         {
@@ -130,8 +119,19 @@ public sealed class BotProfileSnapshots : BotSaveJob
                 Volatile.Write(ref _poolInUse, 0);
             }
         }
+    }
 
-        var writerMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    public override void Written(object state, string text, bool ok, double ms)
+    {
+        var pending = (Copy)state;
+        var start = Stopwatch.GetTimestamp();
+
+        if (text != null && BotConfig.ProfileBackups > 0)
+        {
+            BotProfileStore.WriteSnapshot(text, pending.At, BotConfig.ProfileBackups);
+        }
+
+        var writerMs = ms + Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 
         logger.Information(
             "Shardfolk: bots.json for the world save: {Count} profiles, copy {LoopMs:F1} ms on the loop, serialize+write {WriterMs:F1} ms on the writer thread",
@@ -140,7 +140,7 @@ public sealed class BotProfileSnapshots : BotSaveJob
             writerMs
         );
 
-        BotStats.RecordSave(new BotStats.SaveTime(pending.At, pending.Count, pending.LoopMs, writerMs, written));
+        BotStats.RecordSave(new BotStats.SaveTime(pending.At, pending.Count, pending.LoopMs, writerMs, ok));
     }
 
     /// <summary>Nothing: bots.json holds the profiles of the last world save, like the bodies (see the file header).</summary>

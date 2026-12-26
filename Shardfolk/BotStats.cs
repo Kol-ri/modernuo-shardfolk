@@ -555,7 +555,8 @@ public static class BotStats
 
         foreach (var line in ReportLines())
         {
-            BotReply.Send(m, line);
+            var red = BotSaveCheck.Current is { Red: true } check && (line == check.Text || line == check.Detail);
+            BotReply.Send(m, red ? 33 : BotReply.NormalHue, line);
         }
     }
 
@@ -627,6 +628,16 @@ public static class BotStats
         if (slowest.Name != null)
         {
             lines.Add($"  slowest: {slowest.Name} ({slowest.Job}), '{slowest.StepBefore}' -> '{slowest.StepAfter}'");
+        }
+
+        if (BotSaveCheck.Current is { } check)
+        {
+            lines.Add(check.Text);
+
+            if (check.Detail != null)
+            {
+                lines.Add(check.Detail);
+            }
         }
 
         var saves = _saves;
