@@ -143,11 +143,9 @@ public static class SocialChatter
         }
     }
 
-    private static (Map, string, int, int) AreaOf(Map map, Point3D p)
-    {
-        var region = Region.Find(p, map);
-        return region?.Name is { Length: > 0 } name ? (map, name, 0, 0) : (map, null, p.X / CellSize, p.Y / CellSize);
-    }
+    // A town is one area, whatever regions its buildings have.
+    internal static (Map, string, int, int) AreaOf(Map map, Point3D p) =>
+        BotPlaces.NameOf(Region.Find(p, map)) is { } name ? (map, name, 0, 0) : (map, null, p.X / CellSize, p.Y / CellSize);
 
     private static void PruneAreas(long now)
     {

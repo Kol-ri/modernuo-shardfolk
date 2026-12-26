@@ -561,7 +561,7 @@ public sealed class BotSocial : IBotAddon
         return true;
     }
 
-    /// <summary>The region's name, else the facet's; null if nowhere.</summary>
+    /// <summary>The town's or the region's name, else the facet's; null if nowhere.</summary>
     internal static string PlaceOf(IEntity e)
     {
         if (e?.Map is not { } map || map == Map.Internal)
@@ -569,6 +569,6 @@ public sealed class BotSocial : IBotAddon
             return null;
         }
 
-        return Region.Find(e.Location, map)?.Name is { Length: > 0 } region ? region : map.Name;
+        return BotPlaces.NameOf(Region.Find(e.Location, map)) ?? map.Name;
     }
 }

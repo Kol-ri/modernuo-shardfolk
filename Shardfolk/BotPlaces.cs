@@ -436,6 +436,23 @@ public static class BotPlaces
     // Farther than this from a town or a waypoint, a spot is not "near" it.
     private const int NearTiles = 150;
 
+    /// <summary>
+    /// What folk call the place this region is: the town it is part of (a shop or an inn may have a region of its
+    /// own), else the region's own name; null if it has none, like a house or the wild.
+    /// </summary>
+    public static string NameOf(Region region)
+    {
+        for (var r = region; r != null; r = r.Parent)
+        {
+            if (r is TownRegion && !string.IsNullOrWhiteSpace(r.Name))
+            {
+                return r.Name.Trim();
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(region?.Name) ? null : region.Name.Trim();
+    }
+
     /// <summary>The town this spot is in, by the server's regions, or null.</summary>
     public static string TownAt(Map map, Point3D p) => NamedRegionAt(map, p, true);
 
@@ -459,9 +476,9 @@ public static class BotPlaces
 
             for (var r = region; r != null; r = r.Parent)
             {
-                if (!string.IsNullOrWhiteSpace(r.Name) && (!town || r is TownRegion))
+                if ((!town || r is TownRegion) && NameOf(r) is { } name)
                 {
-                    return r.Name.Trim();
+                    return name;
                 }
             }
         }

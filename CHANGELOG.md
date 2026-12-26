@@ -6,6 +6,8 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix: bots name the town they are in, not the shop. Newer ModernUO versions give shops, inns and guild halls named regions of their own, so a bot in a bank said it was at "The First Bank of Britain". Chat, the LLM prompt, rumours, warnings, memory notes and the labels of new `[BotAutoWaypoints` waypoints use the town's name again, and bots' chatter is limited per town, not per shop. Dungeons and other regions keep their own names; labels and notes already saved are not changed.
+
 ## v2.22.0 (2026-12-26)
 
 There is no v2.21.0: its changes (rumours) are in this release.
