@@ -562,6 +562,13 @@ public sealed class BotsPanel : DynamicGump
 
         y += 22;
 
+        if (BotSaveCheck.Current is { } check)
+        {
+            // HTML, as it wraps: the whole warning has to be readable here.
+            b.AddHtml(X0, y, ContentWidth, check.Detail == null ? 20 : 76, SaveCheckHtml(check), check.Red ? "#FF4040" : "#FFFFFF");
+            y += check.Detail == null ? 22 : 78;
+        }
+
         if (BotManager.ProfilesDirtySince is { } dirty)
         {
             b.AddLabelCropped(X0, y, ContentWidth, 18, LabelHue, $"Bot changes since {dirty:HH:mm:ss} wait for the next world save");
@@ -575,6 +582,9 @@ public sealed class BotsPanel : DynamicGump
 
         Button(ref b, X0, Height - 45, Refresh, "Refresh");
     }
+
+    internal static string SaveCheckHtml(BotSaveCheck.Status check) =>
+        check.Detail == null ? check.Text : $"{check.Text}<BR>{check.Detail}";
 
     private bool MatchesFilter(BotBrain brain, PlayerMobile body)
     {

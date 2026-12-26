@@ -20,7 +20,8 @@
 //  house is never deleted: that would leave the house without an owner. The count guard
 //  (WhyGuardRefuses) refuses when the orphans look like a broken bots.json; an Administrator
 //  who knows bots.json is right passes it with [BotOrphans delete force (or the panel's
-//  confirm). Nothing passes WhyNeverDelete: with bots.json not loaded, every bot looks like
+//  confirm). The same guard refuses while bots.json and the world save do not match
+//  (BotSaveCheck): those bodies may get their profiles back. Nothing passes WhyNeverDelete: with bots.json not loaded, every bot looks like
 //  an orphan.
 // =====================================================================================
 
@@ -87,7 +88,7 @@ public static class BotOrphans
         logger.Warning(
             "Shardfolk: {Count} orphan bot bodies (no profile){Action}",
             orphans.Count,
-            unsafeReason != null ? $"; NOT deleting them: {unsafeReason}"
+            unsafeReason != null ? $"; NOT deleting them{(BotConfig.RemoveOrphans ? " (shardfolk.removeOrphans skipped at this start)" : "")}: {unsafeReason}"
             : BotConfig.RemoveOrphans ? ", deleting them (shardfolk.removeOrphans)"
             : "; [BotOrphans delete removes them"
         );
@@ -124,14 +125,19 @@ public static class BotOrphans
             : null;
 
     /// <summary>
-    /// Null unless the count guard refuses: no profiles at all, or at least as many orphans as
-    /// bots with a profile. An Administrator passes it with force when bots.json is known right.
+    /// Null unless the guard refuses: bots.json does not match the world save, no profiles at all, or at
+    /// least as many orphans as bots with a profile. An Administrator passes it with force when bots.json is known right.
     /// </summary>
     public static string WhyGuardRefuses(List<PlayerMobile> orphans)
     {
         if (orphans.Count == 0)
         {
             return null;
+        }
+
+        if (BotSaveCheck.Mismatch)
+        {
+            return "the world save and bots.json come from different moments, so these bots may only miss their profiles (see the log for how to restore them)";
         }
 
         if (BotManager.ProfileCount == 0)

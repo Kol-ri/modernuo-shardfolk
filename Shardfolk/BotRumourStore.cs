@@ -116,17 +116,16 @@ public static class BotRumourStore
             Player = item.Player, PlayerName = item.PlayerName, Subject = item.Subject, Doer = item.Doer, Test = item.IsTest
         };
 
-    // Any thread: the copy only.
-    internal static bool Write(FileData data) => BotSaveWriter.WriteAtomic(FilePath, JsonSerializer.Serialize(data));
-
     private sealed class SaveJob : BotSaveJob
     {
         public override string Name => "rumours.json";
 
+        public override string FilePath => BotRumourStore.FilePath;
+
         // Without the profiles nothing was loaded either: the file on disk is worth more than this.
         public override object Capture() => BotManager.ProfilesLoaded ? BotRumourStore.Capture() : null;
 
-        public override void Write(object state) => BotRumourStore.Write((FileData)state);
+        public override string ToText(object state) => JsonSerializer.Serialize((FileData)state);
 
         // The world is not saved at a shutdown, and the file goes with the world.
         public override void WriteAtShutdown()

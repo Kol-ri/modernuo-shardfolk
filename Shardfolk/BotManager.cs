@@ -358,7 +358,12 @@ public static class BotManager
         var mergedNotes = 0;
         var mergedBots = 0;
 
-        foreach (var loaded in BotProfileStore.Load())
+        var profiles = BotProfileStore.Load();
+
+        // Before a profile changes or a file is written.
+        BotSaveCheck.AtStartup(World.SavePath);
+
+        foreach (var loaded in profiles)
         {
             AddProfile(loaded);
 

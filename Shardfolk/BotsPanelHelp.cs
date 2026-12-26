@@ -20,7 +20,8 @@ internal static class BotsPanelHelp
         "bots online and offline, and the online share it aims for now. Bots per home facet " +
         "against the autoPopulateFacets target. Players online, and Paused: yes when pauseWhenEmpty is on and no " +
         "one is online. LLM chat state and any back-off. Installed add-ons, on or off. Think time over the last minute. The last bots.json write " +
-        "at a world save, and changes still waiting for the next save. A red line means bots.json is read-only." +
+        "at a world save, whether bots.json matches the world save, and changes still waiting for the next save. A red line means that " +
+        "bots.json is read-only, that it and the world come from different moments, or that a write failed: see the server log." +
         "<BR><BR><B>Refresh</B> redraws the page." + Common;
 
     private const string BotsCreate =

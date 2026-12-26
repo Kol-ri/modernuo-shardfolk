@@ -374,8 +374,14 @@ public static class BotConfig
 
     /// <summary>shardfolk.removeOrphans: at start-up, delete orphan bot bodies (bot bodies
     /// whose profile is gone, see BotOrphans) instead of only logging them. Orphans that own a
-    /// house are never deleted automatically.</summary>
-    public static readonly bool RemoveOrphans = Bool("removeOrphans", false);
+    /// house are never deleted automatically, and none are at a start where bots.json does not
+    /// match the world save (BotSaveCheck).</summary>
+    public static bool RemoveOrphans { get; internal set; } = Bool("removeOrphans", false);
+
+    /// <summary>shardfolk.copyIntoWorldSave: each world save also holds the bots' files, in its own
+    /// Shardfolk folder, so ModernUO's backups and archives can be restored with the bots.json that
+    /// matches them; start-up compares the two. Off: nothing is written into the save or compared.</summary>
+    public static bool CopyIntoWorldSave { get; internal set; } = Bool("copyIntoWorldSave", true);
 
     /// <summary>shardfolk.profileBackups: at every world save, write a timestamped copy of the
     /// bot profiles to Backups/Shardfolk and keep this many; restore the one matching the
