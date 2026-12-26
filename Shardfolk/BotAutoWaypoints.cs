@@ -129,7 +129,7 @@ public static class BotAutoWaypoints
                 continue;
             }
 
-            var town = m.Region?.Name ?? "town";
+            var town = BotPlaces.NameOf(m.Region) ?? "town";
 
             switch (m)
             {

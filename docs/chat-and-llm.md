@@ -41,7 +41,7 @@ falls through to the normal reply. Turn it off with `whereAnswers`.
 
 The LLM's system prompt puts the stable parts first, so the LLM server can reuse its cached prefix:
 `llmWorldNote`, the reply rules, the bot's persona and trade; then one line of context (time of day
-on the `rhythmTimeZone` clock, region and nearest named waypoint, what it is doing, one thing it
+on the `rhythmTimeZone` clock, town (else region) and nearest named waypoint, what it is doing, one thing it
 sells and one it wants, its latest death) and its memory notes ("Talked with X." notes merged into
 one list; `bots.json` is unchanged; a bot's memory keeps each note once, a repeat moving to the newest
 place, and repeats saved by an earlier version are merged once at start-up), then any add-on's line about the
