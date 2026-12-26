@@ -145,6 +145,15 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | `typingMsPerChar` | `60` | Fake typing delay. |
 | `maxMemoryNotes` | `12` | Remembered events per bot. The same note again moves to the newest place instead of being added twice. |
 
+### [Rumours](chat-and-llm.md#rumours)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `rumours` | `true` | A bot knows only the news it saw or was told, and bots pass it on where they gather. Off = every bot knows all the news of its facet at once, and nothing about it is saved. |
+| `rumourTellings` | `4` | How often a piece of news is passed on, counted from the bot that saw it (1-10). More = it travels farther. |
+| `rumourHours` | `3` | Bots forget a piece of news this many hours after it happened (1-24). Time in which all bots are paused (`pauseWhenEmpty`) or the server is off does not count. |
+| `rumourPlayerNames` | `true` | A rumour told in full names the player in it, by the name others saw. Off = "a player", and no name is kept. |
+
 ### [Daily rhythm](daily-life.md#daily-rhythm)
 
 | Key | Default | Meaning |

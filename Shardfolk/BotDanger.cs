@@ -59,7 +59,7 @@ public static class BotDanger
 
             if (BotAddons.DeathMarksPlace(brain, bot.LastKiller))
             {
-                CountDeath(map, wp.Location);
+                CountDeath(brain, map, wp.Location);
             }
 
             if (wp.Kind.Equals("Dungeon", StringComparison.OrdinalIgnoreCase))
@@ -240,7 +240,7 @@ public static class BotDanger
 
     // ---- Global ----------------------------------------------------------------------
 
-    private static void CountDeath(Map map, Point3D p)
+    private static void CountDeath(BotBrain brain, Map map, Point3D p)
     {
         if (BotConfig.DangerDeaths <= 0 || WindowMs <= 0)
         {
@@ -263,7 +263,7 @@ public static class BotDanger
             // A mark that is only renewed is no news.
             if (!IsMarked(map, p) && WaypointAt(map, p) is { } wp)
             {
-                BotNews.Add(BotNewsKind.PlaceDangerous, map, p, $"folk keep dying {PlaceOf(map, wp)}");
+                BotNews.PlaceDangerous(brain, map, p, $"folk keep dying {PlaceOf(map, wp)}");
             }
 
             _marked[key] = now + WindowMs;

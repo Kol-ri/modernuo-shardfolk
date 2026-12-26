@@ -43,6 +43,9 @@ public static class SocialChatter
         public bool Ended;
         public bool WaitingLlm;
         public bool ByLlm;
+
+        // What A tells B in this chat, until A has said it.
+        public BotRumour? Tells;
     }
 
     private static readonly List<Exchange> _active = new();
@@ -195,7 +198,15 @@ public static class SocialChatter
         var factsA = a.Facts();
         var factsB = b.Facts();
         var count = 2 + Utility.Random(3);
+        var rumour = BotRumours.ForChat(a, b);
+
+        if (BotConfig.Rumours)
+        {
+            factsA = factsA with { News = rumour is { } r ? BotRumours.TextFor(r) : null };
+        }
+
         var canned = CannedLines(factsA, factsB, count);
+        x.Tells = canned.Topic == Topic.News ? rumour : null;
 
         if (SocialConfig.ChatterLlm && BotLlm.InFlight == 0)
         {
@@ -279,7 +290,17 @@ public static class SocialChatter
 
         BotManager.Say(
             speaker, text, other.Body,
-            () => Timer.StartTimer(TimeSpan.FromMilliseconds(GapMs), () => SayNext(x)),
+            () =>
+            {
+                // The news is in A's first line.
+                if (byA && x.Tells is { } rumour)
+                {
+                    x.Tells = null;
+                    BotRumours.Said(x.A, x.B, rumour);
+                }
+
+                Timer.StartTimer(TimeSpan.FromMilliseconds(GapMs), () => SayNext(x));
+            },
             () => !x.Ended,
             false
         );

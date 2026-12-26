@@ -11,10 +11,11 @@ Written to `Distribution/Data/Shardfolk/` (next to `ModernUO.dll`):
 | `social.json` | What bots remember about players (`Shardfolk.Social`, json storage) | the server, with every world save and at shutdown, crash-safe like `bots.json` (with `social.json.bak`) |
 | `social.db` (+ `-wal`, `-shm`) | The same, SQLite storage (`Shardfolk.Social`, optional) | the server's background writer, every few seconds |
 | `market.json` | Trade history of the last 7 days, the goods merchants bought, and each bot's shop (`Shardfolk.Market`) | the server, with every world save and at shutdown, crash-safe like `bots.json` (with `market.json.bak`) |
+| `rumours.json` | The news of the last hours and which bot knows it, with players' names (see [Rumours](chat-and-llm.md#rumours)). Ages, not times: while the server is off nothing gets older. A missing or broken file means the bots start with no news (a broken one is kept as `rumours.json.broken-<date-time>`). Not read or written with `rumours` off. | the server, with every world save and only then, crash-safe like `bots.json` (with `rumours.json.bak`) |
 | `renames-<yyyy-MM-dd>.txt` | Bots renamed that day: serial, old name, new name, reason (see [Bot names](jobs.md#bot-names)) | the server at start-up, only when it renames bots (`fixBotNames`) |
 
-The news bots tell (`BotNews`), the waypoints marked dangerous and the LLM chat history are kept in
-memory only: a restart forgets them.
+The waypoints marked dangerous and the LLM chat history are kept in memory only: a restart forgets
+them. So is the news bots tell when `rumours` is off.
 
 Each spawn point and waypoint names its facet, or is `"Both"`: Felucca and Trammel, whose
 towns, mines and forges share coordinates. A "Both" entry is used only on those two (and only
@@ -31,7 +32,8 @@ Never commit `bots.json` or any of its copies either: `bots.json.bak`, `bots.jso
 `bots.json.broken-<date-time>` (see [Keeping bots.json safe](#keeping-botsjson-safe)) and the profile snapshots in
 `Distribution/Backups/Shardfolk/`. They hold the same shard-specific profiles. The same
 folder also holds the `modernuo-<date>-<time>.json` copies made before the staff
-panel saves LLM settings, an add-on is switched on or off, or `[BotUninstall confirm` runs; they contain `llmApiKey` in plain text. A shard should gitignore all of
+panel saves LLM settings, an add-on is switched on or off, or `[BotUninstall confirm` runs; they contain `llmApiKey` in plain text. `rumours.json` and its copies (`.bak`, `.tmp`,
+`.broken-<date-time>`) hold players' names and what they did: never commit those either. A shard should gitignore all of
 them, and the other files in the table above, for example:
 
 ```gitignore
@@ -43,6 +45,7 @@ them, and the other files in the table above, for example:
 /Distribution/Data/Shardfolk/social.json*
 /Distribution/Data/Shardfolk/social.db*
 /Distribution/Data/Shardfolk/market.json*
+/Distribution/Data/Shardfolk/rumours.json*
 /Distribution/Data/Shardfolk/renames-*.txt
 /Distribution/Backups
 ```

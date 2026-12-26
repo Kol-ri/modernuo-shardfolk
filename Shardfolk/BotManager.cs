@@ -447,6 +447,12 @@ public static class BotManager
 
         BotRhythm.Start();
 
+        // After the stale profiles are gone. Without the profiles every bot in the file would be unknown.
+        if (ProfilesLoaded)
+        {
+            BotRumourStore.Load();
+        }
+
         if (stale > 0)
         {
             SaveProfiles();
@@ -1358,6 +1364,7 @@ public static class BotManager
         {
             _dormant.Remove(profile.Serial);
             RemoveName(profile.Name);
+            BotRumours.Forget(profile.Serial);
         }
     }
 

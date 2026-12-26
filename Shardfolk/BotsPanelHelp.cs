@@ -56,7 +56,8 @@ internal static class BotsPanelHelp
         "first). <B>Re-dress</B> [BotOutfit name]: dresses it now for its job and its current skills and Str, " +
         "free: any upgrade pieces it was saving for are given too and its wanted list is cleared; lowered skills " +
         "dress it down. It never re-rolls its level, and only outfit items are replaced (plain clothes with outfits " +
-        "off). [BotOutfit name show lists what it wants and when it will shop. While watched, its last decisions " +
+        "off). [BotOutfit name show lists what it wants and when it will shop. <B>Rumours</B> [BotRumours name]: the news " +
+        "it knows, from whom, and what it would say. While watched, its last decisions " +
         "show here. <B>Back to the list</B> returns to the Inspect tab." + Common;
 
     private const string Waypoints =
@@ -96,6 +97,8 @@ internal static class BotsPanelHelp
         "<B>Stats and debug</B><BR>" +
         "The [BotStats report: last 60 minutes / since start-up.<BR>" +
         "<B>Reset stats</B> [BotStats reset]: clears the counters (asks first).<BR>" +
+        "<B>Rumours</B> [BotRumours]: the news going round, how many bots know it and how far from the event; the newest " +
+        "show here, more in your journal.<BR>" +
         "<B>Chat name test</B> [BotChatTest]: only with devCommands.<BR>" +
         "Living costs are tested with [BotCostTest] (only with devCommands; no button).<BR>" +
         "<B>Find orphans</B>: lists bot bodies with no profile (only when pressed: it scans every facet).<BR>" +

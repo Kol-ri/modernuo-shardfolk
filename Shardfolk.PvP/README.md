@@ -123,8 +123,11 @@ guards kill murderers on sight (before AOS), killers stop at 4 counts.
 
 ## What others hear
 
-The other bots tell it as news ("Vic was murdered by the killer Ada at ...") and warn of a place where
-somebody was murdered within the last hour. A killer or hunter bot is named; a real player never is. A
+Bots that saw a murder tell it as news ("Vic was murdered by the killer Ada at ...") and it goes round from bot
+to bot (see [Rumours](../docs/chat-and-llm.md#rumours)); the killer never tells of it, and one nobody saw stays untold,
+except by a bot that was the victim. Every bot warns of a place where somebody was murdered within the last
+hour. A killer or hunter bot is named; a murdered player is too, by the name others saw, unless
+`shardfolk.rumourPlayerNames` is off. Memories, logs and `[BotStats` never name one. A
 death by a killer does not count towards marking a place dangerous for every bot; the dead bot avoids it
 all the same.
 

@@ -92,7 +92,7 @@ covers each step in more detail.
 | [Bot names and jobs](docs/jobs.md) | Names, jobs, job stats, full packs, forges, crafters |
 | [Outfits and levels](docs/outfits.md) | Levels, what bots wear, upgrades |
 | [Death and fights](docs/death-and-fights.md) | Ghosts, death robes, corpse runs, self-defence, hunting, danger |
-| [Chat and LLM](docs/chat-and-llm.md) | Who answers, reply cleaning, where-answers, the prompt, setting up an LLM |
+| [Chat and LLM](docs/chat-and-llm.md) | Who answers, reply cleaning, where-answers, the prompt, rumours, setting up an LLM |
 | [Daily life](docs/daily-life.md) | Daily rhythm, idle life, personal spots |
 | [Walking and travel](docs/walking.md) | Walking, fast travel, doors, the road graph, the walk log |
 | [GM commands](docs/commands.md) | Every command and its access level |

@@ -25,7 +25,10 @@ public sealed record BotFacts(
     string LatestDeath
 )
 {
-    /// <summary>The news it would tell (<see cref="BotNews"/>, not about itself), a clause without a full stop, or null.</summary>
+    /// <summary>
+    /// The news it would tell (not about itself), a clause without a full stop, or null: with shardfolk.rumours what
+    /// it knows (<see cref="BotRumours"/>), and then it may name a player; else from <see cref="BotNews"/>.
+    /// </summary>
     public string News { get; init; }
 
     /// <summary>The bot's first name ("Hank" for "Hank Ironhand").</summary>

@@ -165,6 +165,11 @@ public static class MindQuestions
 
     private static string News(BotBrain brain, PlayerMobile player, BotNewsKind? only, MindSay none)
     {
+        if (BotConfig.Rumours)
+        {
+            return Rumour(brain, player, only, none);
+        }
+
         if (BotNews.Latest(brain.Body.Map, brain.Body.Location, only, brain.Profile.Serial) is not { } item)
         {
             return MindRequests.Line(brain, none);
@@ -172,6 +177,22 @@ public static class MindQuestions
 
         BotKnowledge.NotePlace(player, BotKnowledge.PlaceOf(brain, item));
         return MindRequests.Line(brain, MindSay.News, item.Text);
+    }
+
+    // What this bot saw or was told, and how it knows.
+    private static string Rumour(BotBrain brain, PlayerMobile player, BotNewsKind? only, MindSay none)
+    {
+        if (BotRumours.Latest(brain, only) is not { } rumour)
+        {
+            return MindRequests.Line(brain, none);
+        }
+
+        BotKnowledge.NotePlace(player, BotKnowledge.PlaceOf(brain, rumour.Item));
+        var text = BotRumours.TextFor(rumour, player);
+
+        return rumour.Tellings == 0 ? MindRequests.Line(brain, MindSay.NewsSeen, text) :
+            BotRumours.TellerName(rumour) is { } teller ? MindRequests.Line(brain, MindSay.NewsTold, teller, text) :
+            MindRequests.Line(brain, MindSay.News, text);
     }
 
     // The line, the way there from where the player stands, and the place kept for "take me there".

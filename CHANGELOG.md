@@ -6,6 +6,12 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Rumours: a bot now knows only the news it saw or was told, and bots pass it on where they gather, so news travels from town to town instead of being known everywhere at once. Asked "any news?" a bot says how it knows ("i saw it myself: ...", "Ann told me ..."); after two tellings the names and details are gone, after four tellings or three hours it stops. A murder nobody saw stays untold, and a killer never tells of its own. Warnings of dangerous places are still known to every bot. See `docs/chat-and-llm.md`, "Rumours".
+- Rumours name the player in them, by the name others saw (never staff or a hidden player), and say "you" to that player. `shardfolk.rumourPlayerNames` off: "a player", as before.
+- News and rumours survive a restart, in `Data/Shardfolk/rumours.json`. It holds players' names: add `rumours.json*` to your shard's `.gitignore`.
+- New settings: `shardfolk.rumours` (true; false = every bot knows all the news, as in v2.20.0), `shardfolk.rumourTellings` (4), `shardfolk.rumourHours` (3), `shardfolk.rumourPlayerNames` (true).
+- New commands: `[BotRumours` shows what is going round, how many bots know it and how far, `[BotRumours <bot>` what one bot knows (both on the `[Bots` panel too), and `[BotRumourTest` (dev) plants, passes on and clears made-up news. `[BotWatch` and `[BotStats` show rumours too.
+- For add-ons: `BotRumours` says what a bot knows; `BotNews.PlayerMurdered(killer, victim)` and `BotNews.AddKill(kill, brain)` are new. `BotNews.Latest` and `Items` work as before and never name a player.
 - Fix: `[BotModules` and the `[Bots` panel's Modules page did not list `Shardfolk.PvP` as "Not installed" when its folder is not in the build.
 - Fix: the messages after an uninstall said to reverse "both" patches; they now say the patches you applied.
 - Fix: the usage message of `[BotAddWaypoint` left out `BuildSite`.

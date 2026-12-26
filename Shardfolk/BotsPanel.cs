@@ -193,6 +193,7 @@ public sealed class BotsPanel : DynamicGump
     private const int BotDelete = 34;
     private const int BotBack = 35;
     private const int BotRedress = 36;
+    private const int BotRumoursOf = 37;
     private const int WpPrev = 40;
     private const int WpNext = 41;
     private const int WpAdd = 42;
@@ -218,6 +219,7 @@ public sealed class BotsPanel : DynamicGump
     private const int OrphansPrev = 64;
     private const int OrphansNext = 65;
     private const int ChatTest = 66;
+    private const int RumoursList = 67;
     private const int LlmToggle = 70;
     private const int FacetDelete = 72;
     private const int FacetRetire = 73;
@@ -822,6 +824,12 @@ public sealed class BotsPanel : DynamicGump
         Button(ref b, X0 + 400, y, BotDelete, "Delete");
         y += 30;
         Button(ref b, X0, y, BotRedress, "Re-dress");
+
+        if (BotConfig.Rumours)
+        {
+            Button(ref b, X0 + 130, y, BotRumoursOf, "Rumours");
+        }
+
         y += 30;
 
         if (!watched || brain.Watch == null)
@@ -1220,6 +1228,11 @@ public sealed class BotsPanel : DynamicGump
     {
         b.AddHtml(X0, 150, ContentWidth, 200, StatsHtml(BotStats.ReportLines()), "#FFFFFF", scrollbar: true);
         Button(ref b, X0, 358, StatsReset, "Reset stats");
+
+        if (BotConfig.Rumours)
+        {
+            Button(ref b, X0 + 130, 358, RumoursList, "Rumours");
+        }
 
         if (BotConfig.DevCommands)
         {
@@ -2049,6 +2062,21 @@ public sealed class BotsPanel : DynamicGump
             case BotDelete:
                 {
                     return !ConfirmDelete(from, s.BotSerial);
+                }
+            case BotRumoursOf:
+                {
+                    if (BrainOf(s.BotSerial) is { } knower)
+                    {
+                        // On this exact bot: names can repeat.
+                        s.SetResult(BotReply.Capture(from, () => BotRumourCommands.Show(from, knower)));
+                    }
+
+                    return true;
+                }
+            case RumoursList:
+                {
+                    Run(from, "BotRumours");
+                    return true;
                 }
             case BotRedress:
                 {

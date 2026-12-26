@@ -134,6 +134,22 @@ public static class BotConfig
     /// direction and rough distance, without the LLM.</summary>
     public static readonly bool WhereAnswers = Bool("whereAnswers", true);
 
+    // ---- Rumours (BotRumours) -----------------------------------------------------------
+    /// <summary>shardfolk.rumours: a bot knows only the news it saw or was told, and bots pass it on where they
+    /// gather. Off: every bot knows all the news of its facet at once.</summary>
+    public static bool Rumours { get; internal set; } = Bool("rumours", true);
+
+    /// <summary>shardfolk.rumourTellings: how often a piece of news is passed on, from the bot that saw it.</summary>
+    public static int RumourTellings { get; internal set; } = Math.Clamp(Int("rumourTellings", 4), 1, 10);
+
+    /// <summary>shardfolk.rumourHours: bots forget a piece of news this long after it happened. Time in which all
+    /// bots are paused (pauseWhenEmpty) or the server is off does not count.</summary>
+    public static int RumourHours { get; internal set; } = Math.Clamp(Int("rumourHours", 3), 1, 24);
+
+    /// <summary>shardfolk.rumourPlayerNames: a rumour told in full names the player in it, as others saw them
+    /// (never staff or a hidden player). Off: "a player".</summary>
+    public static bool RumourPlayerNames { get; internal set; } = Bool("rumourPlayerNames", true);
+
     // ---- Daily rhythm (BotRhythm) -------------------------------------------------------
     /// <summary>shardfolk.dailyRhythm: bots log out and in over the day, following the curve
     /// below. Off: every bot that is logged out comes back, a few at a time. [BotRhythm on|off
