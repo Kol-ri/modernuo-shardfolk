@@ -9,7 +9,7 @@ resurrected, and chat with nearby players, optionally through a local LLM (Kobol
 
 | Folder | What it does | Depends on |
 |---|---|---|
-| `Shardfolk/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, mage, merchant, builder), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus two small patches so dying bots become ghosts and players can resurrect them (recommended) |
+| `Shardfolk/` (core) | Bot bodies and profiles, the think loop, jobs (socialite, crafter, miner, adventurer, mage, merchant, builder) shown as a title ("Expert Swordsman"), economy, travel, chat and LLM replies, GM commands. Works completely on its own. | ModernUO, plus two small patches so dying bots become ghosts and players can resurrect them (recommended) |
 | `Shardfolk.Parties/` (add-on) | Players invite bots into their party; a bot with combat skill joins as a companion that follows, fights, heals and takes orders. | the core, plus a two-file ModernUO patch |
 | `Shardfolk.Social/` (add-on) | Bots remember the players they meet (talks, trades, parties, fights) and use it in LLM replies and greetings; they make friends and hold grudges, which the other add-ons follow (prices, trades, favours, parties); idle bots chat with each other where players can see them. Memory in `social.json`, or optionally SQLite. | the core (SQLite storage: one package in the shard, see [Storage](Shardfolk.Social/README.md#storage)) |
 | `Shardfolk.Market/` (add-on) | Market prices that follow trades with players, always strictly between NPC buy and sell prices; players buy from and sell to bots with "wts"/"wtb" and a real secure trade; crafter and merchant bots save up for a shop house and keep a player vendor in it. Trade history in `market.json`. | the core |
@@ -24,6 +24,7 @@ How add-ons plug into the core: [docs/writing-addons.md](docs/writing-addons.md)
 - A ModernUO source checkout and the .NET SDK it targets. Tested with:
   - ModernUO 0.15.6 (tag `0.15.6.292`, 2026-11-21);
   - ModernUO upstream `main` at commit `3cfadc18b6f1` (2026-12-14);
+  - ModernUO upstream `main` at commit `ad44b97a5866` (2026-12-23);
   - .NET SDK 11.0.100 (ModernUO targets `net11.0`).
 
   It runs wherever ModernUO runs (Windows, macOS, Linux): it is plain C# with no

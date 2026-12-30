@@ -10,8 +10,8 @@
 //
 //  "confirm", within ConfirmWindow of the same staff member's report, deletes it all: brains
 //  stopped, bodies and profiles deleted, orphans and markers deleted. A house owner is kept
-//  (and stays in bots.json) unless "houses" is given; deleting one leaves its house without an
-//  owner. Then shardfolk.enabled is written false to modernuo.json (backed up first), no bot is
+//  (and stays in bots.json) without its skill title, unless "houses" is given; deleting one
+//  leaves its house without an owner. Then shardfolk.enabled is written false to modernuo.json (backed up first), no bot is
 //  created for the rest of the run, and a world save starts, so the bodies and bots.json are
 //  written together. The [Bots panel's Admin page (Survey, Uninstall) uses Look, NoteReport and Confirm.
 // =====================================================================================
@@ -176,6 +176,7 @@ public static class BotUninstall
             if (!houses)
             {
                 kept.Add(owner);
+                BotTitles.Clear(body);
                 return false;
             }
 

@@ -128,6 +128,7 @@ public sealed partial class BotBrain
     private long _nextFastTravelTry;
     private int _giveUps;                  // Consecutive failed walks (CountFailedWalk); detects a truly wedged bot
     private long _nextEmbedCheck;          // When to next check the bot isn't buried in terrain
+    private long _nextTitleCheck;          // When to next check that its title fits its skill (BotTitles)
     private int _embeddedChecks;           // Consecutive checks that found it buried or sealed in
     private Point3D _lastEmbedCheckAt;     // Where the bot stood at the last of those checks
     private string _pendingRescue;         // Rescue reason, waiting until no player can see the move
@@ -417,6 +418,7 @@ public sealed partial class BotBrain
         _nextGreetCheck = Core.TickCount;
         _nextStepAway = Core.TickCount;
         _resumeAt = Core.TickCount;
+        _nextTitleCheck = Core.TickCount + profile.Serial % BotTitles.CheckMs; // Spread over the interval.
         UpdateClock();
     }
 
@@ -797,6 +799,13 @@ public sealed partial class BotBrain
             Stop();
             BotManager.ForgetDeletedBot(this);
             return;
+        }
+
+        // Before the control check: a party companion's skills grow too.
+        if (Core.TickCount - _nextTitleCheck >= 0)
+        {
+            _nextTitleCheck = Core.TickCount + BotTitles.CheckMs;
+            BotTitles.Refresh(Profile, bot);
         }
 
         // Before the control check: a party companion revived in its robe dresses on time too.

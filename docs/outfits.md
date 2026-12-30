@@ -11,7 +11,8 @@ deletes what it wears.
 **Levels.** Adventurers, mages, crafters, miners and builders roll a level when they are
 created (40% novice, 35% journeyman, 20% veteran, 5% master). It sets the main skill; no
 skill starts above 95. A novice's main skill starts at 40, the default `shardfolk.parties.minCombatSkill`,
-so every adventurer and mage can join a party.
+so every adventurer and mage can join a party. These levels are not the words in a bot's title
+("Expert Swordsman"), which are ModernUO's: see [Skill titles](jobs.md#skill-titles).
 
 | Level | Main skill | Adventurer Str | Mage Int |
 |---|---|---|---|

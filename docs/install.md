@@ -123,7 +123,8 @@ forever as characters with no account, so remove them first.
    first (transfer or demolish them), then run `[BotUninstall` again. Or add `houses`
    (`[BotUninstall houses`, then `[BotUninstall confirm houses`) to delete them too, which
    leaves each of their houses without an owner. A kept bot stays in `bots.json` and, after
-   a restart with the module disabled, stands still like any body left behind.
+   a restart with the module disabled, stands still like any body left behind. It loses its
+   [skill title](jobs.md#skill-titles); a title given by staff stays.
 2. **Stop the server.**
 3. **Reverse the patches** before removing the folder: the patched ModernUO files call
    into the module and do not build without it. From the ModernUO root (skip any you never applied):

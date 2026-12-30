@@ -57,6 +57,10 @@ public static class BotConfig
     /// bot's (the lowest serial keeps it). Off: names are left as they are.</summary>
     public static readonly bool FixBotNames = Bool("fixBotNames", true);
 
+    /// <summary>shardfolk.skillTitles: bots show their profession and level as a title, "Expert Swordsman"
+    /// (BotTitles). Off: those titles are removed at start-up. Titles given by staff stay either way.</summary>
+    public static bool SkillTitles { get; internal set; } = Bool("skillTitles", true);
+
     /// <summary>shardfolk.devCommands: registers test-only GM commands ([GoBot).</summary>
     public static readonly bool DevCommands = Bool("devCommands", false);
 
