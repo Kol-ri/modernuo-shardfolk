@@ -6,7 +6,7 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
-- Skill titles: bots show their profession and how good they are at it on the paperdoll and in the mouse-over text, such as "Oda Fern the Expert Swordswoman", so a player can find the right bot for a party. The level words are ModernUO's; the skill goes by job (a fighter's best weapon skill, Magery for a mage, a crafter's trade). Existing bots get theirs at the first start, and it follows their skill. A title given by staff is never changed. See `docs/jobs.md`, "Skill titles".
+- Skill titles: bots show their profession and how good they are at it on the paperdoll and in the mouse-over text, such as "Oda Fern Expert Swordswoman", so a player can find the right bot for a party. The level words are ModernUO's; the skill goes by job (a fighter's best weapon skill, Magery for a mage, a crafter's trade). Existing bots get theirs at the first start, and it follows their skill. A title given by staff is never changed. See `docs/jobs.md`, "Skill titles".
 - New setting: `shardfolk.skillTitles` (true; false = the skill titles are removed at the next start).
 - `[BotUninstall`: a bot that is kept because it owns a house loses its skill title.
 

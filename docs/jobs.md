@@ -44,7 +44,7 @@ in; see [How a bot gets its shop house](../Shardfolk.Market/README.md#how-a-bot-
 ## Skill titles
 
 A bot shows its profession and how good it is at it after its name, on the paperdoll and in the
-mouse-over text: "Oda Fern the Expert Swordswoman". The skill goes by job:
+mouse-over text: "Oda Fern Expert Swordswoman". The skill goes by job:
 
 | Job | Skill | Profession |
 |---|---|---|
@@ -74,7 +74,7 @@ journeyman (55–69) is an Apprentice or a Journeyman here, a veteran (70–84) 
 
 - Existing bots get their title at the first start, new ones when they are created. It follows the
   skill, at most 30 seconds behind while the bot is active.
-- A title that is not exactly of this form was given by staff and is never changed. If staff clear
+- A title that is not exactly a level word and a profession was given by staff and is never changed. If staff clear
   a bot's title, the skill title comes back.
 - The paperdoll has room for 60 characters: a famous bot ("The Distinguished Lord ...") with a long
   name can lose the last letters there. The mouse-over text shows all of it.

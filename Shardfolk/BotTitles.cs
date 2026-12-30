@@ -1,13 +1,13 @@
 // =====================================================================================
 //  Shardfolk / BotTitles.cs
 //
-//  Skill titles: "Oda Fern the Expert Swordswoman" on the paperdoll and in the mouse-over text, so a
+//  Skill titles: "Oda Fern Expert Swordswoman" on the paperdoll and in the mouse-over text, so a
 //  player can tell what a bot does and how well. ModernUO gives real characters such a title from
 //  their highest skill, but only mobiles with the Player flag, which bots lack; and a fighter's
 //  highest skill is often Tactics. So Shardfolk picks the skill by job and writes Mobile.Title,
 //  which ModernUO shows to everyone and saves with the world.
 //
-//  Ours are recognised by their exact form, "the <level> <profession>" (IsOurs). Any other title
+//  Ours are recognised by their exact form, "<level> <profession>" (IsOurs). Any other title
 //  was given by staff and is never touched.
 //
 //  Kept right at start-up, at creation, in BotGrowth.RaiseSkill, and by a check in each brain every
@@ -25,7 +25,6 @@ public static class BotTitles
     /// <summary>How often a brain checks its bot's title.</summary>
     public const int CheckMs = 30000;
 
-    private const string Prefix = "the ";
     private const int LowestFixed = 300; // Below 30.0: no title.
 
     // ModernUO's level words (Misc/Titles.cs, where they are private), one per ten points from 30.
@@ -112,7 +111,7 @@ public static class BotTitles
 
         if (!_made.TryGetValue(key, out var title))
         {
-            _made[key] = title = $"{Prefix}{Levels[level]} {Profession(skill.Info.Title, bot.Female)}";
+            _made[key] = title = $"{Levels[level]} {Profession(skill.Info.Title, bot.Female)}";
         }
 
         return title;
@@ -122,23 +121,18 @@ public static class BotTitles
     private static string Profession(string title, bool female) =>
         female && title.EndsWith("man", StringComparison.Ordinal) ? $"{title.AsSpan(0, title.Length - 3)}woman" : title;
 
-    /// <summary>True if <paramref name="title"/> is exactly "the", a level word and a skill's profession.</summary>
+    /// <summary>True if <paramref name="title"/> is exactly a level word and a skill's profession.</summary>
     public static bool IsOurs(string title)
     {
-        if (title?.StartsWith(Prefix, StringComparison.Ordinal) != true)
+        var text = title.AsSpan();
+        var space = text.IndexOf(' ');
+
+        if (space < 0 || !IsLevel(text[..space]))
         {
             return false;
         }
 
-        var rest = title.AsSpan(Prefix.Length);
-        var space = rest.IndexOf(' ');
-
-        if (space < 0 || !IsLevel(rest[..space]))
-        {
-            return false;
-        }
-
-        var profession = rest[(space + 1)..];
+        var profession = text[(space + 1)..];
 
         foreach (var info in SkillInfo.Table)
         {
