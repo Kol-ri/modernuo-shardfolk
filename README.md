@@ -103,7 +103,7 @@ covers each step in more detail.
 | [Starter setups](docs/starter-setups.md) | Ready settings for a few friends, a small public shard, and a PvP facet |
 | [Data files](docs/data-files.md) | The files bots write, keeping `bots.json` safe, and restoring a backup |
 | [Settings](docs/settings.md) | Every `shardfolk.*` setting, by area |
-| [Bot names and jobs](docs/jobs.md) | Names, jobs, job stats, full packs, forges, crafters |
+| [Bot names and jobs](docs/jobs.md) | Names, jobs, skill titles ("Expert Swordsman"), job stats, full packs, forges, crafters |
 | [Outfits and levels](docs/outfits.md) | Levels, what bots wear, upgrades |
 | [Death and fights](docs/death-and-fights.md) | Ghosts, death robes, corpse runs, self-defence, hunting, danger |
 | [Chat and LLM](docs/chat-and-llm.md) | Who answers, reply cleaning, where-answers, the prompt, rumours, setting up an LLM |
