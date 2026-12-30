@@ -41,6 +41,46 @@ existing bots keep theirs. `[BotCreate "First Last" <job>` picks one.
 With `Shardfolk.Market`, crafters and merchants also save for a house of their own to keep a shop
 in; see [How a bot gets its shop house](../Shardfolk.Market/README.md#how-a-bot-gets-its-shop-house).
 
+## Skill titles
+
+A bot shows its profession and how good it is at it after its name, on the paperdoll and in the
+mouse-over text: "Oda Fern the Expert Swordswoman". The skill goes by job:
+
+| Job | Skill | Profession |
+|---|---|---|
+| adventurer | the best of Swordsmanship, Mace Fighting, Fencing and Archery | Swordsman, Armsman, Fencer, Archer |
+| mage | Magery | Mage |
+| crafter | its speciality's: Blacksmithy, Tailoring, Carpentry, Tinkering, Fletching | Blacksmith, Tailor, Carpenter, Tinker, Bowyer |
+| miner | Mining | Miner |
+| builder | Carpentry | Carpenter |
+| merchant | Item Identification | Merchant |
+| socialite | Musicianship | Bard |
+| any other | its highest skill | that skill's |
+
+The professions are ModernUO's (`Data/skills.json`); one that ends in "man" ends in "woman" for a
+female bot. The level words are ModernUO's too, by the skill without bonuses:
+
+| Skill | Word | Skill | Word |
+|---|---|---|---|
+| 30 | Neophyte | 80 | Adept |
+| 40 | Novice | 90 | Master |
+| 50 | Apprentice | 100 | Grandmaster |
+| 60 | Journeyman | 110 | Elder |
+| 70 | Expert | 120 | Legendary |
+
+Below 30 there is no title. **These words are not the outfit levels** novice, journeyman, veteran and
+master (see [Outfits and levels](outfits.md)), which have wider bands: a bot of outfit level
+journeyman (55–69) is an Apprentice or a Journeyman here, a veteran (70–84) an Expert or an Adept.
+
+- Existing bots get their title at the first start, new ones when they are created. It follows the
+  skill, at most 30 seconds behind while the bot is active.
+- A title that is not exactly of this form was given by staff and is never changed. If staff clear
+  a bot's title, the skill title comes back.
+- The paperdoll has room for 60 characters: a famous bot ("The Distinguished Lord ...") with a long
+  name can lose the last letters there. The mouse-over text shows all of it.
+- `skillTitles` off removes the titles at the next start. They are saved with the world, so before
+  you set `enabled` to `false` and keep the bots, start once with `skillTitles` off.
+
 ## Living costs
 
 Off by default. With `livingCostPercent` above 0, a bot pays that much of its gold above a free

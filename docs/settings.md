@@ -44,6 +44,7 @@ setting names from before 2.0.0 are still read; see [Upgrading from versions bef
 | Key | Default | Meaning |
 |---|---|---|
 | `fixBotNames` | `true` | At start-up, renames bots whose name has a digit, has a job or trade as last name, fails ModernUO's player-name check (over 16 characters with the space, a filtered word), is a real player character's, or repeats another bot's (the lowest serial keeps it). See [Bot names](jobs.md#bot-names). Off: names are left as they are. |
+| `skillTitles` | `true` | Bots show their profession and level as a title, e.g. "the Expert Swordsman" (see [Skill titles](jobs.md#skill-titles)). Off: these titles are removed at the next start. Titles given by staff stay either way. |
 | `disabledJobs` | *(empty)* | Comma-separated jobs never given to new bots, e.g. `socialite`. Existing bots keep theirs. |
 | `raiseStatsOnStartup` | `true` | At start-up, raise any bot's Str/Dex/Int below its job's range (see [Job stats](jobs.md#job-stats)) up to the range minimum. Never lowers a stat or exceeds the stat cap. Logs how many bots changed. |
 | `packFullPercent` | `85` | A bot whose backpack holds this share of its item or weight limit stops gathering, working and shopping: it sells its job's surplus (crafters keep their ingots, mages their reagents) and banks the takings, or carries the surplus and gold above twice its reserve (or above half a full pack's weight, if less) to a banker; with nothing to unload it hangs out. See [Full packs](jobs.md#full-packs). |

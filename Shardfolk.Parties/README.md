@@ -11,6 +11,12 @@ target cursor). After 1–3 seconds the bot answers on its own:
 - Otherwise it **declines** with a line of speech (most crafters, miners and merchants
   are not fighters).
 
+**Whom to invite.** Mouse over a bot or open its paperdoll: its [title](../docs/jobs.md#skill-titles)
+says what it does and how well. Fighters are a Swordsman or Swordswoman, an Armsman or Armswoman
+(maces), a Fencer or an Archer; casters are a Mage. With `minCombatSkill` at 40, any of them that is a
+Novice or higher has the skill to join; a Neophyte (30–39) has not. The order is Neophyte, Novice,
+Apprentice, Journeyman, Expert, Adept, Master, Grandmaster.
+
 A companion stops its job and follows its master on its own faster timer: it fights what
 attacks the party (and, in the Aggressive stance, hostile monsters near the master), casts
 real spells with real reagents, bandages and cures the party, catches up after a

@@ -46,6 +46,7 @@ public static class BotGrowth
 
         bot.Skills[name].BaseFixedPoint += given;
         changes?.Add($"{name} +{given / 10.0:0.0}");
+        BotTitles.Refresh(BotManager.ProfileOf(bot.Serial.Value), bot);
         return given;
     }
 

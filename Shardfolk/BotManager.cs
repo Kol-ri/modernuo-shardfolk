@@ -468,6 +468,15 @@ public static class BotManager
             FixBotNames();
         }
 
+        var retitled = BotTitles.RefreshAll(Profiles);
+
+        if (retitled > 0)
+        {
+            logger.Information(
+                "Shardfolk: skill titles {What} {Count} bots", BotConfig.SkillTitles ? "set or updated on" : "removed from", retitled
+            );
+        }
+
         // Has to run before the first timer tick (see BotHouses), and after bots are renamed: a
         // house can be named after its bot.
         BotHouses.AtStartup(Profiles);
@@ -2241,8 +2250,9 @@ public static class BotManager
             body.Backpack?.DropItem(new Gold(2000)); // Plain bot: flat starting gold
         }
 
-        // After the template: the outfit follows the skills and stats it set.
+        // After the template: the outfit and the title follow the skills and stats it set.
         BotOutfits.DressNew(body, profile);
+        BotTitles.Refresh(profile, body);
 
         BotRhythm.AssignStyle(profile);
 
