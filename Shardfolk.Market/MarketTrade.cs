@@ -105,6 +105,9 @@ public static class MarketTrade
         // What the bot put in, as it was: any change cancels the deal.
         public readonly List<(Item Item, int Amount, int Hue)> BotSide = new();
 
+        /// <summary>Goods that don't stack, as the player put them in, noted just before the trade completes.</summary>
+        public List<Item> Bought;
+
         public string LastComplaint;
 
         /// <summary>Gold over the price the bot has asked about: the player's next accept makes it a tip.</summary>
@@ -1193,6 +1196,8 @@ public static class MarketTrade
             return;
         }
 
+        NoteSingleItems(deal);
+
         // Accept and complete in this same call: nothing runs between the checks above and the transfer.
         trade.To.Accepted = true;
         trade.Update();
@@ -1544,6 +1549,46 @@ public static class MarketTrade
         return goods == offer.Amount ? null : $"That's not {offer.Amount} {MarketGoods.NameOf(offer.Type)}.";
     }
 
+    // Goods that don't stack are known one by one (stacks join others in the pack and are counted in units).
+    // The completed trade empties its containers, so they are noted while they are still in it.
+    private static void NoteSingleItems(Deal deal)
+    {
+        deal.Bought = null;
+
+        if (deal.Offer.Side != MarketSide.BotBuys || MarketGoods.Stacks(deal.Offer.Type))
+        {
+            return;
+        }
+
+        deal.Bought = new List<Item>();
+
+        foreach (var item in deal.Trade.From.Container.Items)
+        {
+            if (item != deal.Trade.From.VirtualCheck)
+            {
+                deal.Bought.Add(item);
+            }
+        }
+    }
+
+    // What a merchant just bought is its stock: it may sell it again.
+    private static void NoteMerchantStock(Deal deal)
+    {
+        if (deal.Bought == null)
+        {
+            MarketGoods.NoteBought(deal.Bot, null, deal.Offer.Type, deal.Offer.Amount);
+            return;
+        }
+
+        foreach (var item in deal.Bought)
+        {
+            if (!item.Deleted && item.Parent == deal.Bot.Backpack)
+            {
+                MarketGoods.NoteBought(deal.Bot, item, item.GetType(), item.Amount);
+            }
+        }
+    }
+
     private static void OnCompleted(Deal deal, long now, int tip)
     {
         var offer = deal.Offer;
@@ -1556,7 +1601,7 @@ public static class MarketTrade
         {
             if (offer.Brain.Profile.Job?.ToLowerInvariant() == "merchant")
             {
-                MarketGoods.NoteBought(deal.Bot, null, offer.Type, offer.Amount);
+                NoteMerchantStock(deal);
             }
 
             offer.Brain.Profile.Remember($"Bought {offer.Amount} {name} from {deal.Player.Name} for {offer.Price}gp.");

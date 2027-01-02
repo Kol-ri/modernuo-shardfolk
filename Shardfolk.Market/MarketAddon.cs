@@ -128,9 +128,15 @@ public sealed class MarketAddon : IBotAddon
             $"Market: {MarketTrade.Completed} trades ({MarketTrade.CompletedGold}gp), {MarketTrade.Cancelled} cancelled, {MarketTrade.OpenDeals} open, {MarketShops.ShopCount} bot shops, {MarketShopHouses.Bought} shop houses bought, {MarketShopHouses.SaverCount} bots saving for one{MarketShopHouses.UpgradeStats()}"
         );
 
-    // Bots pay at most the market bid for a player-vendor listing of a traded type.
-    private static long? VendorCap(Item item)
+    // Bots pay at most the market bid for a player-vendor listing of a traded type, and leave a magic item of
+    // any type there: no price they know counts its magic.
+    internal static long? VendorCap(Item item)
     {
+        if (MarketGoods.IsMagic(item))
+        {
+            return 0;
+        }
+
         if (item == null || !MarketPrices.IsTraded(item.GetType()))
         {
             return null;

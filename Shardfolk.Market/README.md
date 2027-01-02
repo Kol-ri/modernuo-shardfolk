@@ -39,8 +39,9 @@ A lot is priced with its own effect on the reference included: a big lot costs m
 and fetches less each, than a small one, and splitting it up changes little.
 Trades between bots (a bot buying at a bot's shop) do not count.
 
-Bots buying at player vendors pay at most the market bid for a traded type. (For any item,
-with or without this add-on, the core never pays the NPC price or more.)
+Bots buying at player vendors pay at most the market bid for a traded type. They leave magic
+items there, of any type: the market's prices don't count magic. Dyed or exceptional goods they do
+buy. (For any item, with or without this add-on, the core never pays the NPC price or more.)
 
 `Data/Shardfolk/market.json` holds the trade history, the goods merchants bought and each
 bot's shop; it is written with every world save and at shutdown (crash-safe, previous file
@@ -139,17 +140,18 @@ straight away. An offer a bot made unasked lapses without a word.
 One bot answers (a bot named in the line, else the bot the player is talking with, else the
 nearest one that can deal). What bots buy: crafters their trade's materials (up to 500 held),
 mages reagents, adventurers and mages bandages, merchants what is on their want list. What
-bots sell: what they made (crafters), iron ore and ingots (miners), what they bought
-(merchants). Non-stacking goods go one at a time. Now and then a crafter, miner or merchant
+bots sell: what they made (crafters), iron ore and ingots (miners), what they bought from a
+player or at a player vendor (merchants; never a magic item). Non-stacking goods go one at a time. Now and then a crafter, miner or merchant
 with goods to spare offers some to a player standing close by, by its Chattiness (at most one
 such offer per bot every 15 minutes, and per player every 5).
 
 In the trade window the bot puts in exactly its side (the goods, or the gold) and accepts
 only once the player has accepted with exactly theirs: gold coins for the price (no account
 gold, nothing else; more than the price only as a [tip](#friends-and-grudges)), or the goods of the offered type, amount, hue and quality (several
-stacks are fine). It buys only plain goods: hue 0, regular quality, no magic levels, full
-hit points, not blessed, insured, a quest item or a container. Everything is checked again in
-the same moment the trade completes. A bot's pack must have room for what it gets.
+stacks are fine). It buys only plain goods: hue 0, ordinary material (iron, regular leather or
+wood), regular quality, no magic (properties, skill bonuses, resists, slayers, the old magic
+levels), full hit points, not blessed, insured, a quest item or a container. Everything is
+checked again in the same moment the trade completes. A bot's pack must have room for what it gets.
 
 The trade is cancelled, and each side gets its goods back, when it runs over 60 s, the bot's
 side changes, either trader dies, is deleted or hides, the player logs out, opens another
@@ -206,7 +208,8 @@ and tends it:
   not been collected, is free. Trades from hand to hand have no fee.
 - **Stock**: at most 12 listings, only its own goods (made by it, or bought, for a merchant,
   no more of a stacking type than it bought), priced at the bots' asking price for that lot
-  and repriced each visit. A listing that can no longer be priced goes back to the bot.
+  and repriced each visit. A listing that can no longer be priced, or a magic item in a merchant's
+  shop, goes back to the bot's pack; with no room there it stays on the vendor, not for sale.
 - **Orders**: with `Shardfolk.PvP`, a crafter first makes the armour and weapons killers near its shop
   lack and can pay for, if it earns by it: at most two of a kind. What bots buy there does not count
   in the market's history as sold to a player.

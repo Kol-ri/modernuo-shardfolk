@@ -503,8 +503,9 @@ public static class MarketShops
         }
 
         var listings = 0;
+        var isMerchant = brain.Profile.Job?.ToLowerInvariant() == "merchant";
 
-        // Reprice what is there; take back what can no longer be priced.
+        // Reprice what is there; take back what can no longer be priced, and a merchant's magic goods.
         for (var i = pack.Items.Count - 1; i >= 0; i--)
         {
             if (i >= pack.Items.Count)
@@ -520,14 +521,15 @@ public static class MarketShops
                 continue;
             }
 
-            if (TryAsk(brain, item, out var ask))
+            if (!(isMerchant && MarketGoods.IsMagic(item)) && TryAsk(brain, item, out var ask))
             {
                 vi.Price = ask;
                 listings++;
             }
-            else
+            else if (!bot.PlaceInBackpack(item))
             {
-                bot.AddToBackpack(item);
+                // No room in the pack: it waits here, not for sale, until the next visit.
+                vi.Price = -1;
             }
         }
 
@@ -552,7 +554,7 @@ public static class MarketShops
             }
 
             // A merchant puts out no more of a stacking type than it bought.
-            if (brain.Profile.Job?.ToLowerInvariant() == "merchant" && item.Stackable && MarketGoods.BoughtUnits(bot, type) < item.Amount)
+            if (isMerchant && item.Stackable && MarketGoods.BoughtUnits(bot, type) < item.Amount)
             {
                 continue;
             }
