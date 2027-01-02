@@ -6,6 +6,9 @@ version here matches the annotated tag `vX.Y.Z` on `main`.
 
 ## Unreleased
 
+- Fix (`Shardfolk.Market`): bots no longer buy magic items at the plain price. A ring with luck or a sword with hit spells is refused in the trade window and left on a player's vendor, and merchants no longer sell the ones they have. The same goes, in a trade, for weapons, armour, clothing and jewellery of a special material dyed back to no colour, and for damaged clothing. Crafters sell their exceptional goods as before.
+- Fix (`Shardfolk.Market`): a merchant can sell again the single items (a ring, a sword) it bought from a player in a trade. Until now only goods that stack counted as its stock.
+
 ## v2.23.0 (2026-12-30)
 
 - Skill titles: bots show their profession and how good they are at it on the paperdoll and in the mouse-over text, such as "Oda Fern Expert Swordswoman", so a player can find the right bot for a party. The level words are ModernUO's; the skill goes by job (a fighter's best weapon skill, Magery for a mage, a crafter's trade). Existing bots get theirs at the first start, and it follows their skill. A title given by staff is never changed. See `docs/jobs.md`, "Skill titles".

@@ -5,10 +5,10 @@
 //  an item plain enough to buy at the market price, what each bot wants to buy and what it
 //  has spare to sell, and the goods a merchant bought (the only goods it may resell).
 //
-//  A bot buys only plain goods: the exact type (never a subclass), hue 0, regular quality,
-//  no magic levels, full hit points, not blessed, insured, a quest item or a container. It
-//  sells only what it made (crafters), ore and ingots it mined (miners) or goods it bought
-//  (merchants), straight from its backpack.
+//  A bot buys only plain goods: the exact type (never a subclass), hue 0, ordinary material,
+//  regular quality, no magic, full hit points, not blessed, insured, a quest item or a
+//  container. It sells only what it made (crafters), ore and ingots it mined (miners) or goods
+//  it bought and that carry no magic (merchants), straight from its backpack.
 // =====================================================================================
 
 using System;
@@ -186,17 +186,58 @@ public static class MarketGoods
 
     /// <summary>Plain enough for a bot to buy at the market price of its type.</summary>
     public static bool IsPlain(Item item) =>
-        IsTradeable(item) && item.Hue == 0 && item switch
+        IsTradeable(item) && item.Hue == 0 && !IsMagic(item) && item switch
         {
-            BaseWeapon w => w.Quality == WeaponQuality.Regular && w.DamageLevel == WeaponDamageLevel.Regular &&
-                            w.AccuracyLevel == WeaponAccuracyLevel.Regular &&
-                            w.DurabilityLevel == WeaponDurabilityLevel.Regular && w.Slayer == SlayerName.None &&
+            // The material is checked too: a dye can set the hue of a special one back to 0.
+            BaseWeapon w => w.Quality == WeaponQuality.Regular && CraftResources.IsStandard(w.Resource) &&
                             w.HitPoints >= w.MaxHitPoints,
-            BaseArmor a => a.Quality == ArmorQuality.Regular && a.ProtectionLevel == ArmorProtectionLevel.Regular &&
-                           a.Durability == ArmorDurabilityLevel.Regular && a.HitPoints >= a.MaxHitPoints,
-            BaseClothing c => c.Quality == ClothingQuality.Regular,
-            _ => true
+            BaseArmor a => a.Quality == ArmorQuality.Regular && CraftResources.IsStandard(a.Resource) &&
+                           a.HitPoints >= a.MaxHitPoints,
+            BaseClothing c => c.Quality == ClothingQuality.Regular && CraftResources.IsStandard(c.Resource) &&
+                              c.HitPoints >= c.MaxHitPoints,
+            BaseJewel j => CraftResources.IsStandard(j.Resource),
+            _           => true
         };
+
+    // The most resist points crafting alone gives an exceptional piece of armour (BaseArmor.OnCraft):
+    // 15, and one for every 20 of Arms Lore, which ends at 120.
+    private const int CraftedResists = 21;
+
+    /// <summary>
+    /// Does this item carry magic, which the market price of its type does not count? Properties, skill
+    /// bonuses, resists, slayers and the old magic levels. What crafting alone gives an exceptional weapon
+    /// (damage) or piece of armour (resists) is its quality, not magic.
+    /// </summary>
+    public static bool IsMagic(Item item) =>
+        item switch
+        {
+            BaseWeapon w => w.DamageLevel != WeaponDamageLevel.Regular || w.AccuracyLevel != WeaponAccuracyLevel.Regular ||
+                            w.DurabilityLevel != WeaponDurabilityLevel.Regular || HasSlayer(w) ||
+                            !w.WeaponAttributes.IsEmpty || !w.SkillBonuses.IsEmpty || !w.AosElementDamages.IsEmpty ||
+                            !w.Attributes.IsEmpty &&
+                            (w.Quality != WeaponQuality.Exceptional || w.Attributes.Names != (uint)AosAttribute.WeaponDamage),
+            BaseArmor a => a.ProtectionLevel != ArmorProtectionLevel.Regular || a.Durability != ArmorDurabilityLevel.Regular ||
+                           !a.Attributes.IsEmpty || !a.ArmorAttributes.IsEmpty || !a.SkillBonuses.IsEmpty || HasMagicResists(a),
+            BaseClothing c => !c.Attributes.IsEmpty || !c.ClothingAttributes.IsEmpty || !c.SkillBonuses.IsEmpty ||
+                              !c.Resistances.IsEmpty,
+            BaseJewel j => !j.Attributes.IsEmpty || !j.SkillBonuses.IsEmpty || !j.Resistances.IsEmpty,
+            Spellbook b => !b.Attributes.IsEmpty || !b.SkillBonuses.IsEmpty || HasSlayer(b),
+            ISlayer s   => HasSlayer(s), // instruments
+            IAosItem o  => !o.Attributes.IsEmpty,
+            _           => false
+        };
+
+    private static bool HasSlayer(ISlayer item) => item.Slayer != SlayerName.None || item.Slayer2 != SlayerName.None;
+
+    private static bool HasMagicResists(BaseArmor a)
+    {
+        if (a.Quality != ArmorQuality.Exceptional)
+        {
+            return a.PhysicalBonus != 0 || a.FireBonus != 0 || a.ColdBonus != 0 || a.PoisonBonus != 0 || a.EnergyBonus != 0;
+        }
+
+        return a.PhysicalBonus + a.FireBonus + a.ColdBonus + a.PoisonBonus + a.EnergyBonus > CraftedResists;
+    }
 
     /// <summary>Quality as a number for offers and checks; -1 for items without one.</summary>
     public static int QualityOf(Item item) =>
@@ -349,7 +390,7 @@ public static class MarketGoods
 
     /// <summary>
     /// Is this item one the bot may sell? In its backpack (top level), tradeable, a traded type,
-    /// and its own: made by it (crafter), ore or ingots (miner), or bought by it (merchant).
+    /// and its own: made by it (crafter), ore or ingots (miner), or bought by it and not magic (merchant).
     /// </summary>
     public static bool IsOwnGoods(BotBrain brain, PlayerMobile bot, Item item, Func<Item, bool> madeFilter = null)
     {
@@ -363,7 +404,7 @@ public static class MarketGoods
         {
             "crafter"  => (madeFilter ?? BotCrafting.MadeFilter(bot, BotCrafting.SpecOf(brain.Profile)))(item),
             "miner"    => Array.IndexOf(MinerGoods, item.GetType()) >= 0 && item.Hue == 0,
-            "merchant" => IsBought(bot, item),
+            "merchant" => IsBought(bot, item) && !IsMagic(item),
             _          => false
         };
     }
